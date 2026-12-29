@@ -1,6 +1,6 @@
 # My Video
 
-A small Mac app for people who are not comfortable with computers. Choose some photos and videos, mark the parts of the videos worth keeping while watching them, and save one finished video. It works offline, apart from looking for a new version of itself, and never changes the original files. The app speaks Vietnamese; English is included for development.
+A small Mac app for people who are not comfortable with computers. Choose some photos and videos, mark the parts of the videos worth keeping while watching them, and save one finished video. It works offline, apart from looking for a new version of itself, and never changes the original files. Unfinished work is kept when the app is closed. The app speaks Vietnamese; English is included for development.
 
 Works on Macs with Apple silicon and macOS 14 or newer. See [docs/plan.md](docs/plan.md) for the product plan.
 
@@ -35,7 +35,7 @@ Both the installer and the app
 
 ## Publish a release
 
-1. Raise `CFBundleShortVersionString` in `Sources/VideoEditor/Resources/Info.plist`, for example to `1.1`, and commit. Installed apps only offer a release with a higher number.
+1. Raise `CFBundleShortVersionString` in `Sources/VideoEditor/Resources/Info.plist`, for example to `1.2`, add one to `CFBundleVersion`, and commit. Installed apps only offer a release with a higher number.
 2. Run the tests (see below), then `scripts/release.sh`. It builds the app, checks the zip by the same rules as the installer, and writes the folder `build/release-<version>` with `My-Video.zip` and `My-Video.zip.sha256`. It publishes nothing.
 3. Push the commit, then publish. The tag has to be `v` and the same version number, and the two files have to keep their names.
 
@@ -61,9 +61,27 @@ open "build/My Video.app"    # run it
 open -n "build/My Video.app" --args -AppleLanguages "(en)"   # run it in English
 ```
 
-- `Sources/EditorCore`: the engine, without any screens. The edit plan, checking chosen files, joining the kept parts, writing the `.mp4` and saving it safely, and replacing the app with a newer release.
+- `Sources/EditorCore`: the engine, without any screens. The edit plan, checking chosen files, joining the kept parts, writing the `.mp4` and saving it safely, keeping unfinished work, and replacing the app with a newer release.
 - `Sources/VideoEditor`: the SwiftUI app. Its texts are in `Resources/Localizable.xcstrings`.
 - `Tests/EditorCoreTests`: save real files and check every decoded picture and the timing of the sound; stop and fail saves on purpose.
+
+### How large a saved video is
+
+About 27 MB a minute, for every video. Version 1.0 used 12 Mbit/s for the picture and 192 kbit/s for the sound, and the first trial user could not send the result. Now it is 3.5 Mbit/s and 128 kbit/s, still H.264 and AAC, because practically every phone and TV plays those. The trial video (2:13, seaside) went from 194.5 MB to 57.6 MB. That is below the 64 MB [WhatsApp](https://faq.whatsapp.com/823886715479103/) names for slower connections.
+
+Likeness to the original in 1080p (SSIM, 1 is identical), measured on public sample videos:
+
+| Picture, Mbit/s | 12 | 5 | 4 | 3 |
+| --- | --- | --- | --- | --- |
+| Waves | .986 | .961 | .948 | .926 |
+| City street and tram (iPhone), much fine detail | .974 | .939 | .923 | .896 |
+| Lights at night (iPhone) | .993 | .990 | .989 | .989 |
+
+Side by side at twice the size, the saved trial video only differs from the larger one in slightly softer grain in sand and water. A choice of sizes would be one more question the user cannot answer, so there is none. HEVC at 4 looks like H.264 at 5, but older devices cannot play it. A fixed quality instead of a fixed size left busy videos as large as before.
+
+### Where unfinished work is kept
+
+In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: which files were chosen, in which order, and which parts are kept. It never holds a photo or video. The file is written after every change and goes away once the video is saved.
 
 ### Why the engine draws the pictures itself
 

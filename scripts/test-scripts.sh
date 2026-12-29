@@ -12,7 +12,8 @@ cp -R Package.swift README.md install.sh Sources Tests scripts "$box/project/"
 cd "$box/project"
 apps="$box/home/Applications"
 app="$apps/My Video.app"
-release="build/release-1.0"
+version="$(plutil -extract CFBundleShortVersionString raw Sources/VideoEditor/Resources/Info.plist)"
+release="build/release-$version"
 zip="$release/My-Video.zip"
 failures=0
 
@@ -160,7 +161,7 @@ check "refuses a link with the name of the release folder" '[ $? != 0 ] && [ -L 
 
 # A folder that only appears once the release is ready.
 rm "$release"
-break_command codesign '/usr/bin/codesign "$@" || exit 1; case "$*" in *unpacked*) mkdir build/release-1.0; echo mine > build/release-1.0/notes;; esac'
+break_command codesign '/usr/bin/codesign "$@" || exit 1; case "$*" in *unpacked*) mkdir "build/release-'"$version"'"; echo mine > "build/release-'"$version"'/notes";; esac'
 try scripts/release.sh
 check "puts back a release folder that appears late and holds something else" '[ $? != 0 ] && [ "$(ls -A "$release")" = notes ] && [ "$(cat "$release/notes")" = mine ] && '"$nothing_left"
 repair
@@ -172,7 +173,7 @@ github="$box/github"
     -config <(printf '[req]\ndistinguished_name=n\nx509_extensions=e\n[n]\n[e]\nsubjectAltName=DNS:raw.githubusercontent.com,DNS:github.com,DNS:release-assets.githubusercontent.com,DNS:example.com\n') 2>/dev/null
 : > "$github/mode"
 cp install.sh "$github/"
-python3 scripts/stand-in-server.py "$github" 2>/dev/null &
+python3 scripts/stand-in-server.py "$github" "$version" 2>/dev/null &
 server=$!
 for _ in $(seq 50); do [ -s "$github/port" ] && break; sleep 0.1; done
 # The first argument stays the first, because only there `-q` keeps the user's own settings for curl out.
@@ -220,11 +221,11 @@ put_app com.minhtu2501.video-editor
 from_internet
 check "curl install: replaces an earlier copy" '[ $? = 0 ] && [ ! -e "$app/Contents/marker" ] && codesign --verify "$app" && '"$nothing_else"
 
-put_app com.minhtu2501.video-editor 1.0
+put_app com.minhtu2501.video-editor "$version"
 from_internet
 check "curl install: repairs a copy of the same version" '[ $? = 0 ] && [ ! -e "$app/Contents/marker" ] && codesign --verify "$app" && '"$nothing_else"
 
-put_app com.minhtu2501.video-editor 1.0.1
+put_app com.minhtu2501.video-editor "$version.1"
 from_internet
 check "curl install: does not go back to an older version" '[ $? != 0 ] && '"$old_is_there && $nothing_else"
 
@@ -274,7 +275,7 @@ changed() {
     check "curl install: refuses a release that $1" '[ $? != 0 ] && '"$old_is_there && $nothing_else"
 }
 changed "contains another app" 'plutil -replace CFBundleIdentifier -string com.example.other Info.plist'
-changed "contains another version than it says" 'plutil -replace CFBundleShortVersionString -string 1.1 Info.plist'
+changed "contains another version than it says" 'plutil -replace CFBundleShortVersionString -string 98.0 Info.plist'
 changed "needs a newer macOS" 'plutil -replace LSMinimumSystemVersion -string 99.0 Info.plist'
 changed "does not say which macOS it needs" 'plutil -remove LSMinimumSystemVersion Info.plist'
 changed "says something odd about the macOS it needs" 'plutil -replace LSMinimumSystemVersion -string any Info.plist'
@@ -306,7 +307,7 @@ from_internet
 check "curl install: keeps the earlier copy when exchanging it fails" '[ $? != 0 ] && '"$old_is_there && $nothing_else"
 
 # An update inside the app may finish while the installer is still busy.
-make_app "$box/newer" com.minhtu2501.video-editor 1.1 newer
+make_app "$box/newer" com.minhtu2501.video-editor 99.0 newer
 newer_arrives="[ -e '$box/moved' ] || { mv '$app' '$box/moved'; cp -R '$box/newer' '$app'; }"
 newer_is_there='[ "$(cat "$app/Contents/marker")" = newer ]'
 rm -rf "$box/moved"

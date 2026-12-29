@@ -72,9 +72,17 @@ extension PrimitiveButtonStyle where Self == BigButtonStyle {
 
 extension CMTime {
     /// "2 minutes, 15 seconds", never less than one second.
-    var inWords: String {
-        Duration.seconds(max(1, seconds.rounded()))
+    var inWords: String { words(atLeast: 1) }
+
+    func words(atLeast least: Double) -> String {
+        Duration.seconds(max(least, seconds.rounded()))
             .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(.app))
+    }
+
+    /// "2:15", as on any player. Rounded like the words, so that both say the same.
+    var onTheClock: String {
+        let time = Duration.seconds(max(0, seconds.rounded()))
+        return time.formatted(time >= .seconds(3600) ? .time(pattern: .hourMinuteSecond) : .time(pattern: .minuteSecond))
     }
 }
 
@@ -85,6 +93,7 @@ extension ClipProblem {
         case .missing: "This photo or video is no longer where it was. It may have been moved or deleted."
         case .notOnThisMac: "This photo or video is not on this Mac yet. It is still stored online."
         case .unsupported: "This kind of video cannot be used yet."
+        case .changed: "This is not the same video as last time, so all of it is kept again. Please pick the parts once more."
         }
     }
 }

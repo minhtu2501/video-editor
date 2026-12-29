@@ -1,4 +1,4 @@
-import AVKit
+import AVFoundation
 import Combine
 import EditorCore
 import Observation
@@ -13,6 +13,7 @@ final class PlayerModel {
     private(set) var isPlaying = false
     private(set) var time = CMTime.zero
     private(set) var duration = CMTime.zero
+    private(set) var pieces: [Assembly.Piece] = []
 
     @ObservationIgnored let player = AVPlayer()
     @ObservationIgnored private var loading: Task<Void, Never>?
@@ -55,6 +56,7 @@ final class PlayerModel {
         stop()
         state = .loading
         time = .zero
+        pieces = []
         pendingSeek = nil
         lastJump = .zero
         loading = Task {
@@ -62,6 +64,7 @@ final class PlayerModel {
                 let assembly = try await Assembly(clips)
                 try Task.checkCancellation()
                 duration = assembly.composition.duration
+                pieces = assembly.pieces
                 let item = AVPlayerItem(asset: assembly.composition)
                 item.videoComposition = assembly.videoComposition
                 watch(item)
@@ -116,6 +119,14 @@ final class PlayerModel {
         player.play()
     }
 
+    /// Which of the pieces is on screen.
+    var currentPiece: Int { max(0, (pieces.lastIndex { $0.start <= time } ?? 0)) }
+
+    func showPiece(_ offset: Int) {
+        guard pieces.indices.contains(currentPiece + offset) else { return }
+        seek(to: pieces[currentPiece + offset].start)
+    }
+
     func goBack(seconds: Double) {
         seek(to: exactTime - CMTime(seconds: seconds, preferredTimescale: 600))
     }
@@ -135,26 +146,87 @@ final class PlayerModel {
     }
 }
 
-/// The picture only; all controls are the app's own labeled buttons.
+/// Moves to any moment: by mouse, with the arrow keys, and with VoiceOver. Says in plain time where the user is.
+struct SeekBar<Track: View>: View {
+    @Environment(AppModel.self) private var model
+    @FocusState private var isFocused: Bool
+    let duration: CMTime
+    /// What is playing, if that needs saying.
+    var part: Text?
+    /// Drawn above the slider, as wide as the way its knob can go.
+    @ViewBuilder let track: (_ width: CGFloat) -> Track
+
+    var body: some View {
+        let player = model.player, isReady = player.state == .ready
+        let total = max(duration.seconds, 0.001)
+        let place = Binding { min(player.time.seconds, total) } set: {
+            player.seek(to: CMTime(seconds: $0, preferredTimescale: 600))
+        }
+        VStack(alignment: .trailing, spacing: 4) {
+            part.font(.bigBody).lineLimit(1).truncationMode(.middle)
+            HStack(spacing: 16) {
+                Text(verbatim: "\(min(player.time, duration).onTheClock) / \(duration.onTheClock)")
+                    .font(.bigHeading.monospacedDigit())
+                VStack(spacing: 4) {
+                    GeometryReader { geometry in
+                        ZStack(alignment: .leading) {
+                            Rectangle().fill(.primary.opacity(0.18))
+                            track(geometry.size.width)
+                        }
+                        .clipShape(.capsule)
+                    }
+                    .frame(height: 12)
+                    .padding(.horizontal, 9) // lines up with the slider's knob
+                    Slider(value: place, in: 0...total)
+                        .controlSize(.large)
+                        .labelsHidden()
+                        .focusable(false)
+                        .disabled(!isReady)
+                }
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .overlay { if isFocused { RoundedRectangle(cornerRadius: 10).strokeBorder(.primary, lineWidth: 3) } }
+        // One thing to the keyboard and to VoiceOver, so that both have it at the same time.
+        .accessibilityRepresentation {
+            Slider(value: place, in: 0...total) { Text("Place in the video") }
+                .accessibilityValue(value)
+                .accessibilityHint("Press Space to play or pause")
+                .accessibilityAdjustableAction { player.goBack(seconds: $0 == .increment ? -5 : 5) }
+        }
+        .focusable()
+        .focused($isFocused)
+        .focusEffectDisabled()
+        .onAppear { isFocused = true }
+        .onKeyPress(.leftArrow) { player.goBack(seconds: 1); return .handled }
+        .onKeyPress(.rightArrow) { player.goBack(seconds: -1); return .handled }
+        .onKeyPress(.space) { player.togglePlaying(); return .handled }
+    }
+
+    private var value: Text {
+        let place = Text("\(min(model.player.time, duration).words(atLeast: 0)) of \(duration.inWords)")
+        return if let part { place + Text(verbatim: ". ") + part } else { place }
+    }
+}
+
+/// The picture only; all controls are the app's own labeled buttons. (An `AVPlayerView` without controls would still be
+/// a stop for the Tab key.)
 struct PlayerPicture: NSViewRepresentable {
     let player: AVPlayer
 
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
-        view.controlsStyle = .none
-        view.allowsVideoFrameAnalysis = false // would put an unlabeled "scan text" icon on the picture
-        view.player = player
-        view.setAccessibilityElement(false)
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.layer = AVPlayerLayer(player: player)
+        view.wantsLayer = true
         return view
     }
 
-    func updateNSView(_ view: AVPlayerView, context: Context) {}
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 /// The video with a plain message while it is getting ready or if it cannot be played.
 struct PlayerScreen: View {
     @Environment(AppModel.self) private var model
-    @FocusState private var isFocused: Bool
     let loadingMessage: LocalizedStringKey
 
     var body: some View {
@@ -174,7 +246,7 @@ struct PlayerScreen: View {
             case .failed(let problem):
                 VStack(spacing: 16) {
                     Text(problem.message).font(.bigBody).multilineTextAlignment(.center)
-                    Text("Go back to the list, remove it, and choose another one. Your other choices are still here.")
+                    Text("Go back to the list to put it right. Your other choices are still here.")
                         .font(.bigBody).multilineTextAlignment(.center)
                     Button("Back to the List") { model.show(.choose) }.buttonStyle(.big(.primary))
                 }
@@ -185,15 +257,8 @@ struct PlayerScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)
         .clipShape(.rect(cornerRadius: 12))
-        .focusable()
-        .focused($isFocused)
-        .onKeyPress(.space) { player.togglePlaying(); return .handled }
-        .onKeyPress(.leftArrow) { player.goBack(seconds: 1); return .handled }
-        .onKeyPress(.rightArrow) { player.goBack(seconds: -1); return .handled }
-        .onAppear { isFocused = true }
         .accessibilityElement(children: player.state == .ready ? .ignore : .contain)
         .accessibilityLabel("Video")
-        .accessibilityHint("Press Space to play or pause")
     }
 }
 

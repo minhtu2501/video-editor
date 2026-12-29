@@ -356,6 +356,55 @@ import Testing
         expectTones(result.tones(), [usesSecond ? 0.3...0.4 : 0.1...0.2])
     }
 
+    /// Pictures as busy as they get, so that nothing but the settings keeps the file small.
+    @Test func aBusyVideoStaysSmallEnoughToSend() async throws {
+        let seconds = 4
+        let clip = try await noise(seconds: seconds)
+        let url = folder.url.appending(path: "small.mp4")
+        try await MovieWriter.write(try await Assembly([clip]), to: url) { _ in }
+        let bitRate = try #require(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize) * 8 / seconds
+        // The first pictures of a video take more than their share, which only shows in one as short as this.
+        #expect(bitRate < 4_500_000, "\(bitRate)")
+        #expect(bitRate > 2_500_000, "\(bitRate)") // the source really was hard to keep small
+        let original = try clip.url.resourceValues(forKeys: [.fileSizeKey]).fileSize!
+        #expect(original * 8 / seconds > 8_000_000)
+    }
+
+    /// Grain that changes with every picture.
+    private func noise(seconds: Int) async throws -> Clip {
+        let url = folder.url.appending(path: "noise.mov"), width = 1920, height = 1080
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 40_000_000]])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        writer.add(input)
+        writer.startWriting()
+        writer.startSession(atSourceTime: .zero)
+        var random = SystemRandomNumberGenerator()
+        for frame in 0..<seconds * 30 {
+            var buffer: CVPixelBuffer?
+            CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                                [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
+            let picture = try #require(buffer)
+            CVPixelBufferLockBaseAddress(picture, [])
+            for plane in 0..<2 {
+                let base = CVPixelBufferGetBaseAddressOfPlane(picture, plane)!
+                let count = CVPixelBufferGetBytesPerRowOfPlane(picture, plane) * CVPixelBufferGetHeightOfPlane(picture, plane)
+                memset(base, 128, count)
+                guard plane == 0 else { continue }
+                let words = base.assumingMemoryBound(to: UInt64.self)
+                for index in 0..<count / 8 { words[index] = 0x6060_6060_6060_6060 + (random.next() & 0x1F1F_1F1F_1F1F_1F1F) }
+            }
+            CVPixelBufferUnlockBaseAddress(picture, [])
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
+            #expect(adaptor.append(picture, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 30)))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        return try await Clip(at: url)
+    }
+
     @Test func fileIsAnOrdinaryMP4() async throws {
         _ = try await save([try await Fixture(frames: 30, sound: .init(sampleRate: 44_100, channels: 1)).clip(in: folder)])
         let asset = AVURLAsset(url: folder.url.appending(path: "result.mp4"))

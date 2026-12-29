@@ -15,11 +15,19 @@ final class AppModel {
     }
 
     private(set) var step = Step.choose
-    private(set) var session = EditSession()
+    private(set) var session = EditSession() { didSet { keepWork() } }
     private(set) var currentClipID: Clip.ID?
     private(set) var isOpeningFiles = false
     private(set) var saving: Saving?
     var rejections: [Rejection] = []
+    /// Whether the rejections are about work of last time, or about files that were just chosen.
+    private(set) var isAboutLastTime = false
+    /// Clips whose files cannot be used right now. They stay in the list, because a file may come back.
+    private(set) var troubles: [Clip.ID: ClipProblem] = [:]
+    /// Work of last time, until the user has said whether to carry on with it.
+    private(set) var workOfLastTime: EditPlan?
+    /// Where the next video goes.
+    private(set) var folder = URL.moviesDirectory
     var isAskingToClose = false
     private(set) var mayClose = false
     let player = PlayerModel()
@@ -28,8 +36,15 @@ final class AppModel {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var lastDestination: MovieSaver.Destination?
     private var savedPlan: EditPlan?
+    @ObservationIgnored private let unfinished: UnfinishedWork?
+    /// Whether everything the user has decided would survive closing the app.
+    private var isWorkKept = false
 
-    init(updates: UpdateModel = UpdateModel()) { self.updates = updates }
+    init(updates: UpdateModel = UpdateModel(), unfinished: UnfinishedWork? = nil) {
+        self.updates = updates
+        self.unfinished = unfinished
+        workOfLastTime = unfinished?.find()
+    }
 
     var clips: [Clip] { session.plan.clips }
     var currentClip: Clip? { currentClipID.flatMap { session.plan[$0] } }
@@ -37,14 +52,15 @@ final class AppModel {
     var videos: [Clip] { clips.filter { !$0.isPhoto } }
     /// The place of the current clip among the videos.
     var currentIndex: Int? { videos.firstIndex { $0.id == currentClipID } }
-    /// "Photo 2" is the second photo, however many videos come before it.
-    func number(of clip: Clip) -> Int {
-        clips.prefix { $0.id != clip.id }.count { $0.isPhoto == clip.isPhoto } + 1
-    }
-    var canEdit: Bool { (step == .choose || step == .pick) && !isOpeningFiles && !updates.isBusy }
+    /// The place in the list, counting photos and videos alike.
+    func number(of id: Clip.ID) -> Int { (clips.firstIndex { $0.id == id } ?? 0) + 1 }
+    var canEdit: Bool { (step == .choose || step == .pick) && !isOpeningFiles && !updates.isBusy && workOfLastTime == nil }
     var canUndo: Bool { canEdit && session.canUndo }
     var isSaving: Bool { if case .working = saving { true } else { false } }
-    var hasUnsavedWork: Bool { isSaving || (!clips.isEmpty && savedPlan != session.plan) }
+    private var isFinished: Bool { clips.isEmpty || savedPlan == session.plan }
+    /// Whether closing now would lose something.
+    var wouldLoseWork: Bool { isSaving || (!isFinished && !isWorkKept) }
+    var isEverythingChosenKept: Bool { isFinished || isWorkKept }
 
     // MARK: Choosing and arranging
 
@@ -69,19 +85,33 @@ final class AppModel {
         defer { isOpeningFiles = false }
         var added: [Clip] = []
         var turnedDown: [Rejection] = []
-        for url in urls {
+        // The window for choosing files returns them in whatever order it likes.
+        for url in urls.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
             do {
                 added.append(try await Clip(at: url))
             } catch {
                 turnedDown.append(Rejection(name: url.friendlyName, problem: error))
             }
         }
-        session.change { $0.clips += added }
+        isAboutLastTime = false
         rejections = turnedDown
-        if !added.isEmpty { show(.choose) }
+        guard !added.isEmpty else { return }
+        session.change { $0.clips += added }
+        show(.choose)
     }
 
     func move(_ clip: Clip, by offset: Int) { session.change { $0.move(clip.id, by: offset) } }
+    func move(_ id: Clip.ID, toPlaceOf other: Clip.ID) {
+        guard id != other, session.plan[id] != nil else { return }
+        session.change { $0.move(id, toPlaceOf: other) }
+        announce(String(localized: "Now number \(number(of: id)) of \(clips.count)"))
+    }
+    func sort(by order: EditPlan.Order) { session.change { $0.sort(by: order) } }
+    func isSorted(by order: EditPlan.Order) -> Bool {
+        var sorted = session.plan
+        sorted.sort(by: order)
+        return sorted == session.plan
+    }
     func remove(_ clip: Clip) { session.change { $0.clips.removeAll { $0.id == clip.id } } }
 
     func showLonger(_ photo: Clip, by seconds: Int) {
@@ -129,7 +159,8 @@ final class AppModel {
         guard !clips.isEmpty || next == .choose, !videos.isEmpty || next != .pick else { return }
         step = next
         switch next {
-        case .choose, .save: break
+        case .choose: Task { await lookForFiles() }
+        case .save: break
         case .pick: showClip(currentIndex.map { videos[$0].id } ?? videos[0].id)
         case .preview: player.load(clips)
         }
@@ -153,24 +184,86 @@ final class AppModel {
         session = EditSession()
         currentClipID = nil
         saving = nil
+        folder = .moviesDirectory
         show(.choose)
+    }
+
+    // MARK: Keeping unfinished work
+
+    private func keepWork() {
+        guard let unfinished else { return }
+        do {
+            if isFinished { try unfinished.forget() } else { try unfinished.keep(session.plan) }
+            isWorkKept = true
+        } catch {
+            isWorkKept = false // so closing asks first
+        }
+    }
+
+    func carryOn() async {
+        guard let plan = workOfLastTime else { return }
+        isOpeningFiles = true
+        defer { isOpeningFiles = false }
+        workOfLastTime = nil
+        session = EditSession(plan)
+        isAboutLastTime = true
+        rejections = await reopen(plan.clips)
+    }
+
+    /// Nothing is thrown away yet: until something new is chosen, the next start asks again.
+    func startFresh() { workOfLastTime = nil }
+
+    /// Files can go, and come back, at any time.
+    func lookForFiles() async {
+        guard step == .choose, !isOpeningFiles else { return }
+        for clip in clips { if let problem = clip.problemFinding { troubles[clip.id] = problem } }
+        _ = await reopen(clips.filter { troubles[$0.id] != nil && $0.problemFinding == nil })
+    }
+
+    /// Returns what the user should know about.
+    private func reopen(_ clips: [Clip]) async -> [Rejection] {
+        var news: [Rejection] = []
+        for clip in clips {
+            do {
+                let again = try await clip.reopened()
+                troubles[clip.id] = nil
+                session.update(again)
+                if again.moments != clip.moments { news.append(Rejection(name: clip.url.friendlyName, problem: .changed)) }
+            } catch {
+                troubles[clip.id] = error
+                news.append(Rejection(name: clip.url.friendlyName, problem: error))
+            }
+        }
+        return news
     }
 
     // MARK: Saving
 
-    func save() { save(in: .moviesDirectory) }
+    /// Where a video saved now would go, and under which name.
+    var destination: MovieSaver.Destination {
+        MovieSaver.Destination(folder: folder, name: Self.videoName(on: .now, in: .current)).firstFree
+    }
+
+    func save() { save(in: folder) }
+
+    func saveInMovies() {
+        folder = .moviesDirectory
+        save()
+    }
 
     /// Asks for a folder only. A save window with a name field would offer to replace files.
-    func saveSomewhereElse() {
+    func chooseFolder(then act: @escaping @MainActor () -> Void = {}) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.message = String(localized: "Choose the folder to save your video in.")
-        panel.prompt = String(localized: "Save Here")
+        panel.directoryURL = folder
+        panel.message = String(localized: "Choose the folder for your video.")
+        panel.prompt = String(localized: "Use This Folder")
         panel.begin { response in
             guard response == .OK, let folder = panel.url else { return }
-            self.save(in: folder)
+            self.folder = folder
+            act()
         }
     }
 
@@ -202,6 +295,7 @@ final class AppModel {
                     Task { @MainActor in if self.isSaving { self.saving = .working(fraction) } }
                 }
                 savedPlan = plan
+                keepWork()
                 saving = .done(url)
                 announce(String(localized: "Your video is ready!"))
             } catch is CancellationError {
@@ -231,4 +325,6 @@ func announce(_ text: String) { AccessibilityNotification.Announcement(text).pos
 extension URL {
     /// The file's name as a person would say it.
     var friendlyName: String { deletingPathExtension().lastPathComponent }
+    /// A folder's name the way Finder shows it.
+    var folderName: String { FileManager.default.displayName(atPath: path) }
 }

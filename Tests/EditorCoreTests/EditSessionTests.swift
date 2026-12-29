@@ -104,6 +104,51 @@ struct EditSessionTests {
         #expect(plan.clips.map(\.id) == [c.id, a.id, b.id])
     }
 
+    @Test func aDraggedClipTakesThePlaceAndTheOthersMakeRoom() {
+        let clips = ["a", "b", "c", "d"].map { makeClip($0) }
+        func order(_ from: Int, _ to: Int) -> [String] {
+            var plan = EditPlan(clips: clips)
+            plan.move(clips[from].id, toPlaceOf: clips[to].id)
+            return plan.clips.map { $0.url.deletingPathExtension().lastPathComponent }
+        }
+        #expect(order(0, 3) == ["b", "c", "d", "a"])
+        #expect(order(3, 0) == ["d", "a", "b", "c"])
+        #expect(order(1, 2) == ["a", "c", "b", "d"])
+        #expect(order(2, 2) == ["a", "b", "c", "d"])
+    }
+
+    @Test func sortingPutsNumbersInTheirNaturalOrderAndUnknownDatesLast() {
+        func photo(_ name: String, day: Double?) -> Clip {
+            Clip(photo: URL(filePath: "/tmp/\(name).jpg"), taken: day.map { Date(timeIntervalSince1970: $0 * 86_400) })
+        }
+        let clips = [photo("IMG_10", day: 1), photo("IMG_9", day: nil), photo("img_1", day: 3), photo("IMG_2", day: 2), photo("Ảnh", day: 2)]
+        func names(_ plan: EditPlan) -> [String] { plan.clips.map { $0.url.deletingPathExtension().lastPathComponent } }
+        var plan = EditPlan(clips: clips)
+        plan.sort(by: .name)
+        #expect(names(plan) == ["Ảnh", "img_1", "IMG_2", "IMG_9", "IMG_10"])
+        plan.sort(by: .dateTaken) // the same date: stays in the order it had
+        #expect(names(plan) == ["IMG_10", "Ảnh", "IMG_2", "img_1", "IMG_9"])
+    }
+
+    @Test func aFileOpenedAgainIsNothingToUndo() {
+        let clip = makeClip()
+        var marked = clip
+        marked.keepFromHere(at: seconds(8))
+        var session = EditSession(EditPlan(clips: [clip]))
+        #expect(!session.canUndo)
+        session.change { $0[clip.id] = marked }
+        // The same file: marks stay, now and after undoing.
+        session.update(marked)
+        #expect(session.plan.clips == [marked])
+        // Another video by now: no mark may reach past its end, even after undoing.
+        session.change { $0.clips = [] }
+        session.update(Clip(id: clip.id, media: clip.media, duration: seconds(4), pictureStarts: [.zero]))
+        session.undo()
+        #expect(session.plan.clips[0].keptRanges == [range(0, 4)])
+        session.undo()
+        #expect(session.plan.clips[0].keptRanges == [range(0, 4)])
+    }
+
     @Test func undoReversesEveryKindOfChangeInOrder() {
         let a = makeClip("a"), b = makeClip("b")
         var session = EditSession()
@@ -113,6 +158,10 @@ struct EditSessionTests {
             history.append(session.plan)
         }
         change { $0.clips = [a, b] }
+        change { $0.move(b.id, by: -1) }
+        change { $0.move(b.id, toPlaceOf: a.id) }
+        change { $0.move(a.id, toPlaceOf: b.id) }
+        change { $0.sort(by: .name) }
         change { $0.move(b.id, by: -1) }
         change { $0[a.id]?.keepFromHere(at: seconds(1)) }
         change { $0[a.id]?.stopKeepingHere(at: seconds(2)) }

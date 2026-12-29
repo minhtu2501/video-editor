@@ -23,6 +23,12 @@ public enum MovieSaver {
 
         var url: URL { folder.appending(path: name + ".mp4") }
 
+        /// The one a video saved now would get, to be shown beforehand. Saving itself does not rely on it.
+        public var firstFree: Self {
+            var info = stat()
+            return candidates.first { lstat($0.url.path, &info) != 0 } ?? self
+        }
+
         /// "My Video", "My Video 2", "My Video 3"…
         var candidates: some Sequence<Self> {
             (1...).lazy.map { $0 == 1 ? self : Self(folder: folder, name: "\(name) \($0)") }

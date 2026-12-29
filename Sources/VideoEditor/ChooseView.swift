@@ -12,6 +12,23 @@ struct ChooseView: View {
                 ProgressView().controlSize(.large)
                 Text("Opening your photos and videos…").font(.bigBody)
             }
+        } else if let work = model.workOfLastTime {
+            VStack(spacing: 24) {
+                Text("Do you want to carry on with your last video?").font(.bigTitle)
+                Text("It is not finished yet. Photos and videos you chose: \(work.clips.count).")
+                    .font(.bigBody)
+                HStack(spacing: 16) {
+                    Button { Task { await model.carryOn() } } label: { Label("Carry On", systemImage: "arrow.right") }
+                        .buttonStyle(.big(.primary))
+                        .keyboardShortcut(.defaultAction)
+                    Button { model.startFresh() } label: { Label("Start a New Video", systemImage: "plus") }
+                        .buttonStyle(.big())
+                }
+            }
+            .multilineTextAlignment(.center)
+            .padding(40)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom) { UpdateOffer(updates: model.updates) }
         } else if model.clips.isEmpty {
             VStack(spacing: 24) {
                 Text("Make one video from your best moments").font(.bigTitle)
@@ -29,15 +46,7 @@ struct ChooseView: View {
             .safeAreaInset(edge: .bottom) { UpdateOffer(updates: model.updates) }
         } else {
             VStack(spacing: 0) {
-                ScrollView {
-                    LazyVStack(spacing: 16) {
-                        ForEach(model.clips) { clip in
-                            ClipCard(clip: clip, number: model.number(of: clip),
-                                     isFirst: clip.id == model.clips.first?.id, isLast: clip.id == model.clips.last?.id)
-                        }
-                    }
-                    .padding(28)
-                }
+                ClipList()
                 Divider()
                 HStack {
                     Button { model.chooseFiles() } label: { Label("Add More Photos and Videos", systemImage: "plus") }
@@ -59,21 +68,120 @@ struct ChooseView: View {
     }
 }
 
+/// The photos and videos in their order. A card can be dragged to the place of another; near the top or bottom edge the
+/// list moves along.
+private struct ClipList: View {
+    @Environment(AppModel.self) private var model
+    @State private var dragged: Clip.ID?
+    @State private var pointer = CGPoint.zero
+    /// Where the cards on screen are, seen from the top left corner of the list.
+    @State private var frames: [Clip.ID: CGRect] = [:]
+    @State private var height: CGFloat = 0
+
+    private var target: Clip.ID? {
+        guard let dragged, let found = card(at: pointer), found != dragged else { return nil }
+        return found
+    }
+
+    private func card(at point: CGPoint) -> Clip.ID? { frames.first { $0.value.insetBy(dx: 0, dy: -8).contains(point) }?.key }
+
+    var body: some View {
+        ScrollViewReader { scroller in
+            ScrollView {
+                LazyVStack(spacing: 16) {
+                    if model.clips.count > 1 { ordering }
+                    ForEach(model.clips) { clip in
+                        ClipCard(clip: clip, number: model.number(of: clip.id), problem: model.troubles[clip.id],
+                                 isFirst: clip.id == model.clips.first?.id, isLast: clip.id == model.clips.last?.id,
+                                 isTarget: clip.id == target)
+                            .opacity(clip.id == dragged ? 0.4 : 1)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("list")) } action: { frames[clip.id] = $0 }
+                            .onDisappear { frames[clip.id] = nil }
+                    }
+                }
+                .padding(28)
+                .contentShape(.rect)
+                .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("list"))
+                    .onChanged { drag in
+                        if dragged == nil { dragged = card(at: drag.startLocation) }
+                        pointer = drag.location
+                    }
+                    .onEnded { _ in
+                        if let dragged, let target { withAnimation { model.move(dragged, toPlaceOf: target) } }
+                        dragged = nil
+                    })
+            }
+            .coordinateSpace(.named("list"))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .overlay(alignment: .topLeading) {
+                if let clip = dragged.flatMap({ id in model.clips.first { $0.id == id } }) {
+                    Thumbnail(clip: clip, time: clip.keptRanges[0].start)
+                        .frame(width: 200)
+                        .shadow(radius: 8)
+                        .offset(x: pointer.x - 100, y: pointer.y - 56)
+                        .allowsHitTesting(false)
+                }
+            }
+            .task(id: dragged) {
+                while dragged != nil, !Task.isCancelled {
+                    scrollAlong(scroller)
+                    try? await Task.sleep(for: .milliseconds(350))
+                }
+            }
+        }
+        .clipped()
+    }
+
+    /// One card at a time while the pointer is held near an edge.
+    private func scrollAlong(_ scroller: ScrollViewProxy) {
+        let edge: CGFloat = 60, ids = model.clips.map(\.id)
+        let shown = ids.indices.filter { frames[ids[$0]].map { $0.maxY > 0 && $0.minY < height } == true }
+        guard let first = shown.first, let last = shown.last, let top = frames[ids[first]], let bottom = frames[ids[last]] else { return }
+        withAnimation(.linear(duration: 0.3)) {
+            if pointer.y < edge {
+                scroller.scrollTo(ids[top.minY < 0 ? first : max(first - 1, 0)], anchor: .top)
+            } else if pointer.y > height - edge {
+                scroller.scrollTo(ids[bottom.maxY > height ? last : min(last + 1, ids.count - 1)], anchor: .bottom)
+            }
+        }
+    }
+
+    private var ordering: some View {
+        HStack(spacing: 12) {
+            Text("To change the order, drag a photo or video to its new place.").font(.bigBody)
+            Spacer(minLength: 0)
+            Button("Sort by Name") { withAnimation { model.sort(by: .name) } }
+                .disabled(model.isSorted(by: .name))
+            Button("Sort by Date Taken") { withAnimation { model.sort(by: .dateTaken) } }
+                .disabled(model.isSorted(by: .dateTaken))
+        }
+        .buttonStyle(.big())
+    }
+}
+
 private struct ClipCard: View {
     @Environment(AppModel.self) private var model
     let clip: Clip
     let number: Int
+    let problem: ClipProblem?
     let isFirst: Bool
     let isLast: Bool
+    /// Whether a card that is being dragged would take this place.
+    let isTarget: Bool
 
     var body: some View {
         HStack(spacing: 22) {
             Thumbnail(clip: clip, time: clip.keptRanges[0].start).frame(width: 240)
+                .id(problem == nil) // tries again once the file is back
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(clip.isPhoto ? "Photo \(number)" : "Video \(number)").font(.bigHeading)
+                    Text("\(number). \(Text(clip.isPhoto ? "Photo" : "Video"))").font(.bigHeading)
                     Text(clip.url.friendlyName).font(.bigBody).lineLimit(1).truncationMode(.middle)
-                    if clip.isPhoto {
+                    if let problem {
+                        Label { Text(problem.message) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                            .font(.system(size: 20, weight: .semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if clip.isPhoto {
                         Text("Shown for \(clip.duration.inWords)").font(.bigBody)
                     } else {
                         Text(clip.duration.inWords).font(.bigBody)
@@ -81,7 +189,7 @@ private struct ClipCard: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
-                if clip.isPhoto { timeButtons }
+                if clip.isPhoto, problem == nil { timeButtons }
             }
             Spacer(minLength: 0)
             VStack(spacing: 8) {
@@ -99,7 +207,7 @@ private struct ClipCard: View {
         }
         .padding(16)
         .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.25)))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(isTarget ? Color.accentColor : .primary.opacity(0.25), lineWidth: isTarget ? 5 : 1))
     }
 
     private var timeButtons: some View {

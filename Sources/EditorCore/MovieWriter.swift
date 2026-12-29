@@ -9,6 +9,11 @@ enum MovieWriter {
     private static let samplesPerPicture = sampleRate / 30
     private static let bytesPerSample = 4 // two 16-bit channels
 
+    /// Small enough to send: a minute is about 27 MB. Measured on moving water, which is hard to keep small, and on phone
+    /// videos: next to the 12 million used before, the difference is hard to see, even in a still. See the README.
+    static let pictureBitRate = 3_500_000
+    static let soundBitRate = 128_000
+
     static func write(_ assembly: Assembly, to url: URL, progress: @escaping @Sendable (Double) -> Void,
                       finishing: () -> Void = {}) async throws {
         try Task.checkCancellation()
@@ -87,7 +92,7 @@ enum MovieWriter {
                     AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
                 ],
                 AVVideoCompressionPropertiesKey: [
-                    AVVideoAverageBitRateKey: 12_000_000,
+                    AVVideoAverageBitRateKey: pictureBitRate,
                     AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                     AVVideoExpectedSourceFrameRateKey: 30,
                     AVVideoMaxKeyFrameIntervalKey: 60,
@@ -96,7 +101,7 @@ enum MovieWriter {
             videoInput.mediaTimeScale = 30_000
             audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2,
-                AVEncoderBitRateKey: 192_000,
+                AVEncoderBitRateKey: soundBitRate,
             ])
             writer.add(videoInput)
             writer.add(audioInput)

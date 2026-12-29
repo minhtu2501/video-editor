@@ -4,10 +4,11 @@ import UniformTypeIdentifiers
 extension Clip {
     /// Opens a chosen file and checks that this version can handle it.
     public init(at url: URL) async throws(ClipProblem) {
-        try Self.checkIsOnThisMac(url)
+        if let problem = Self.problem(finding: url) { throw problem }
         if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image) {
-            _ = try Photo(url: url).image(largestSide: 480) // really opens it
-            self.init(photo: url)
+            let photo = try Photo(url: url)
+            _ = try photo.image(largestSide: 480) // really opens it
+            self.init(photo: url, taken: photo.taken ?? Self.creationDate(of: url))
             return
         }
         let source = try await SourceTracks(url: url)
@@ -17,18 +18,47 @@ extension Clip {
         } catch {
             throw error as? ClipProblem ?? .unreadable
         }
-        self.init(media: .video(url), duration: source.end - source.origin, pictureStarts: pictureStarts)
+        self.init(media: .video(url), duration: source.end - source.origin, pictureStarts: pictureStarts,
+                  taken: await source.taken ?? Self.creationDate(of: url))
     }
 
+    /// The same clip after its file has been opened again, perhaps days later. If the file holds another video by now, the
+    /// marks mean nothing any more, and the whole video is kept.
+    public func reopened() async throws(ClipProblem) -> Clip {
+        let found = try await Clip(at: url)
+        var clip = self
+        clip.pictureStarts = found.pictureStarts
+        if !isPhoto, found.duration != duration {
+            clip.duration = found.duration
+            clip.moments = []
+        }
+        return clip
+    }
+
+    /// Whether the file can be found, without opening it.
+    public var problemFinding: ClipProblem? { Self.problem(finding: url) }
+
     /// Online-only files look normal in Finder, but opening one would wait for a download.
-    private static func checkIsOnThisMac(_ url: URL) throws(ClipProblem) {
+    private static func problem(finding url: URL) -> ClipProblem? {
         var info = stat()
-        guard stat(url.path, &info) == 0 else { throw .missing }
-        if info.st_flags & UInt32(SF_DATALESS) != 0 { throw .notOnThisMac }
+        guard stat(url.path, &info) == 0 else { return .missing }
+        return info.st_flags & UInt32(SF_DATALESS) != 0 ? .notOnThisMac : nil
+    }
+
+    private static func creationDate(of url: URL) -> Date? {
+        (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate
     }
 }
 
 extension SourceTracks {
+    fileprivate var taken: Date? {
+        get async {
+            let date = try? await asset.load(.creationDate)?.load(.dateValue)
+            // Files without a date often say 1904 or 1970.
+            return date.flatMap { $0.timeIntervalSince1970 > 1 ? $0 : nil }
+        }
+    }
+
     /// When each picture appears in clip time, once everything about the file has been found acceptable.
     fileprivate func checkedPictureStarts() async throws -> [CMTime] {
         guard try await asset.load(.isPlayable), try await !asset.load(.hasProtectedContent),

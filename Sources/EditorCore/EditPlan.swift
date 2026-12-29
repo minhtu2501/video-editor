@@ -22,6 +22,29 @@ public struct EditPlan: Codable, Equatable, Sendable {
               clips.indices.contains(index + offset) else { return }
         clips.swapAt(index, index + offset)
     }
+
+    /// Puts a clip where another one is now. That one and those in between make room.
+    public mutating func move(_ id: Clip.ID, toPlaceOf other: Clip.ID) {
+        guard let from = clips.firstIndex(where: { $0.id == id }), let to = clips.firstIndex(where: { $0.id == other }) else { return }
+        clips.insert(clips.remove(at: from), at: to)
+    }
+
+    public enum Order: Sendable { case name, dateTaken }
+
+    /// Clips that are equal in this respect stay in the order they have.
+    public mutating func sort(by order: Order) {
+        clips = clips.enumerated().sorted { one, other in
+            switch order {
+            case .name:
+                let result = one.element.url.lastPathComponent.localizedStandardCompare(other.element.url.lastPathComponent)
+                if result != .orderedSame { return result == .orderedAscending }
+            case .dateTaken:
+                let dates = (one.element.taken ?? .distantFuture, other.element.taken ?? .distantFuture)
+                if dates.0 != dates.1 { return dates.0 < dates.1 }
+            }
+            return one.offset < other.offset
+        }.map(\.element)
+    }
 }
 
 /// One item on the timeline. All times count from the clip's first picture.
@@ -33,16 +56,19 @@ public struct Clip: Codable, Equatable, Identifiable, Sendable {
 
     public let id: UUID
     public let media: Media
-    public private(set) var duration: CMTime
+    public internal(set) var duration: CMTime
     /// When each picture appears. Phones do not space them evenly.
-    public let pictureStarts: [CMTime]
+    public internal(set) var pictureStarts: [CMTime]
+    /// When it was taken, as far as the file knows.
+    public let taken: Date?
     public var moments: [Moment] = []
 
-    public init(id: UUID = UUID(), media: Media, duration: CMTime, pictureStarts: [CMTime]) {
+    public init(id: UUID = UUID(), media: Media, duration: CMTime, pictureStarts: [CMTime], taken: Date? = nil) {
         self.id = id
         self.media = media
         self.duration = duration
         self.pictureStarts = pictureStarts
+        self.taken = taken
     }
 
     public var url: URL {
@@ -54,8 +80,8 @@ public struct Clip: Codable, Equatable, Identifiable, Sendable {
 
 /// A photo is a clip that is always kept in full. Only how long it is shown can change.
 extension Clip {
-    public init(photo url: URL) {
-        self.init(media: .photo(url), duration: CMTime(value: 5, timescale: 1), pictureStarts: [.zero])
+    public init(photo url: URL, taken: Date? = nil) {
+        self.init(media: .photo(url), duration: CMTime(value: 5, timescale: 1), pictureStarts: [.zero], taken: taken)
     }
 
     public var isPhoto: Bool { if case .photo = media { true } else { false } }
@@ -154,10 +180,10 @@ extension Clip {
 
 /// The current plan plus everything needed to undo each change.
 public struct EditSession: Sendable {
-    public private(set) var plan = EditPlan()
+    public private(set) var plan: EditPlan
     private var past: [EditPlan] = []
 
-    public init() {}
+    public init(_ plan: EditPlan = EditPlan()) { self.plan = plan }
 
     public var canUndo: Bool { !past.isEmpty }
 
@@ -165,6 +191,20 @@ public struct EditSession: Sendable {
         let before = plan
         body(&plan)
         if plan != before { past.append(before) }
+    }
+
+    /// Takes over what was found out about a file that was opened again. Nothing the user could undo.
+    public mutating func update(_ clip: Clip) {
+        plan[clip.id] = clip
+        for index in past.indices {
+            guard var before = past[index][clip.id] else { continue }
+            before.pictureStarts = clip.pictureStarts
+            if !clip.isPhoto, before.duration != clip.duration {
+                before.duration = clip.duration
+                before.moments = []
+            }
+            past[index][clip.id] = before
+        }
     }
 
     /// Returns the clip whose kept parts changed, or nil when clips were added, removed or reordered.

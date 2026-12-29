@@ -10,14 +10,22 @@ struct PickView: View {
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: 24) {
                     VStack(spacing: 14) {
-                        Text("Video \(index + 1) of \(model.videos.count)")
+                        Text("Number \(model.number(of: clip.id)) of \(model.clips.count) in your list: \(clip.url.friendlyName)")
                             .font(.bigHeading)
+                            .lineLimit(1).truncationMode(.middle)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         PlayerScreen(loadingMessage: "Opening your video…")
-                        PositionBar(clip: clip)
+                        SeekBar(duration: clip.duration) { width in
+                            // The kept parts, in green.
+                            ForEach(Array(clip.keptRanges.enumerated()), id: \.offset) { _, range in
+                                Rectangle().fill(Color(red: 0.08, green: 0.55, blue: 0.27))
+                                    .frame(width: max(4, width * range.duration.seconds / clip.duration.seconds))
+                                    .offset(x: width * range.start.seconds / clip.duration.seconds)
+                            }
+                        }
                         controls()
                     }
-                    KeptParts(clip: clip).frame(width: 330)
+                    KeptParts(clip: clip).frame(width: 320)
                 }
                 .padding(.horizontal, 28).padding(.vertical, 18)
                 Divider()
@@ -34,7 +42,7 @@ struct PickView: View {
                 PlayPauseButton()
                 Button { player.goBack(seconds: 5) } label: { Label("Go Back 5 Seconds", systemImage: "gobackward.5") }
                     .buttonStyle(.big())
-                Button { player.startOver() } label: { Label("Start Over", systemImage: "backward.end.fill") }
+                Button { player.startOver() } label: { Label("Play From Start", systemImage: "backward.end.fill") }
                     .buttonStyle(.big())
             }
             .disabled(!isReady)
@@ -71,41 +79,6 @@ struct PickView: View {
             }
         }
         .padding(.horizontal, 28).padding(.vertical, 18)
-    }
-}
-
-/// Where the user is in the clip, with the kept parts drawn in green above it.
-private struct PositionBar: View {
-    @Environment(AppModel.self) private var model
-    let clip: Clip
-
-    var body: some View {
-        let player = model.player
-        let total = max(clip.duration.seconds, 0.001)
-        VStack(spacing: 4) {
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(.primary.opacity(0.18))
-                    ForEach(Array(clip.keptRanges.enumerated()), id: \.offset) { _, range in
-                        Rectangle().fill(Color(red: 0.08, green: 0.55, blue: 0.27))
-                            .frame(width: max(4, geometry.size.width * range.duration.seconds / total))
-                            .offset(x: geometry.size.width * range.start.seconds / total)
-                    }
-                }
-                .clipShape(.capsule)
-            }
-            .frame(height: 12)
-            .padding(.horizontal, 9) // lines up with the slider's knob
-            .accessibilityHidden(true)
-            Slider(value: Binding { min(player.time.seconds, total) } set: {
-                player.seek(to: CMTime(seconds: $0, preferredTimescale: 600))
-            }, in: 0...total)
-            .controlSize(.large)
-            .labelsHidden()
-            .disabled(player.state != .ready)
-            .accessibilityLabel("Place in the video")
-            .accessibilityValue("\(player.time.inWords) of \(clip.duration.inWords)")
-        }
     }
 }
 

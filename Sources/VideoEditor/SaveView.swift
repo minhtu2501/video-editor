@@ -34,7 +34,7 @@ struct SaveView: View {
             .foregroundStyle(Color(red: 0.08, green: 0.55, blue: 0.27))
             .accessibilityHidden(true)
         Text("Your video is ready!").font(.bigTitle)
-        Text("It is saved as “\(url.friendlyName)”.").font(.bigBody)
+        Text("It is saved in the folder “\(url.deletingLastPathComponent().folderName)” with the name “\(url.friendlyName)”.").font(.bigBody)
         HStack(spacing: 12) {
             Button { NSWorkspace.shared.open(url) } label: { Label("Watch Video", systemImage: "play.fill") }
                 .buttonStyle(.big(.primary))
@@ -56,7 +56,7 @@ struct SaveView: View {
         Text("Everything you chose is still here.").font(.bigBody)
         HStack(spacing: 12) {
             if error as? SaveProblem == .unsafeFolder {
-                Button("Save in Movies") { model.save() }
+                Button("Save in Movies") { model.saveInMovies() }
                     .buttonStyle(.big(.primary))
                     .keyboardShortcut(.defaultAction)
             } else {
@@ -64,7 +64,7 @@ struct SaveView: View {
                     .buttonStyle(.big(.primary))
                     .keyboardShortcut(.defaultAction)
             }
-            Button("Save Somewhere Else") { model.saveSomewhereElse() }.buttonStyle(.big())
+            Button("Save Somewhere Else") { model.chooseFolder { model.save() } }.buttonStyle(.big())
             Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
                 .buttonStyle(.big())
         }

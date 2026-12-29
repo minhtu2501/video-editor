@@ -1,27 +1,27 @@
 """Plays GitHub for test-scripts.sh, so that installing can be checked without the real network.
 
-Arguments: a folder with cert.pem and key.pem. Files are served from its "release" folder, the installer from its
-"install.sh" file. What is written in its "mode" file makes the server misbehave. Every request is noted in its
-"requests" file, its port in "port".
+Arguments: a folder with cert.pem and key.pem, and the version of the latest release. Files are served from the folder's
+"release" folder, the installer from its "install.sh" file. What is written in its "mode" file makes the server
+misbehave. Every request is noted in its "requests" file, its port in "port".
 """
 import http.server
 import pathlib
 import ssl
 import sys
 
-folder = pathlib.Path(sys.argv[1])
+folder, version = pathlib.Path(sys.argv[1]), sys.argv[2]
 repo = "/minhtu2501/video-editor/releases/"
 storage = "https://release-assets.githubusercontent.com/"
 # Where the latest release is said to be, and where a file of it is said to be stored.
 wrong_release = {
-    "of another project": "https://github.com/other/video-editor/releases/tag/v1.0",
-    "without a version": f"https://github.com{repo}tag/v1.0/../../../../other/video-editor",
+    "of another project": f"https://github.com/other/video-editor/releases/tag/v{version}",
+    "without a version": f"https://github.com{repo}tag/v{version}/../../../../other/video-editor",
     "not there yet": f"https://github.com{repo[:-1]}",
 }
 wrong_storage = {
     "foreign": "https://example.com/",
     "unencrypted": "http://release-assets.githubusercontent.com/",
-    "from another project": "https://github.com/other/video-editor/releases/download/v1.0/",
+    "from another project": f"https://github.com/other/video-editor/releases/download/v{version}/",
     "from another port": "https://release-assets.githubusercontent.com:444/",
     "with a login": "https://release-assets.githubusercontent.com@example.com/",
 }
@@ -42,8 +42,8 @@ class GitHub(http.server.BaseHTTPRequestHandler):
             else:
                 self.send(data, len(data) + (1 if mode == "installer cut off" else 0))
         elif host == "github.com" and self.path == repo + "latest":
-            self.redirect(wrong_release.get(mode, f"https://github.com{repo}tag/v1.0"))
-        elif host == "github.com" and self.path == repo + "download/v1.0/" + name:
+            self.redirect(wrong_release.get(mode, f"https://github.com{repo}tag/v{version}"))
+        elif host == "github.com" and self.path == repo + f"download/v{version}/" + name:
             self.redirect(wrong_storage.get(mode, storage) + name)
         elif host != "github.com" and (folder / "release" / name).is_file():
             data = (folder / "release" / name).read_bytes()

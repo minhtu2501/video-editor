@@ -14,9 +14,17 @@ public struct Assembly: @unchecked Sendable {
 
     public let composition: AVComposition
     public let videoComposition: AVVideoComposition
+    /// The kept parts in the order they are shown.
+    public let pieces: [Piece]
     let pictureSize: CGSize
     /// How many pictures the result has.
     let pictureCount: Int
+
+    public struct Piece: Equatable, Sendable {
+        public let clip: Clip.ID
+        /// In the joined video.
+        public let start: CMTime
+    }
 
     public init(_ clips: [Clip]) async throws {
         let composition = AVMutableComposition()
@@ -24,6 +32,7 @@ public struct Assembly: @unchecked Sendable {
         else { throw ClipProblem.unreadable }
         var audio: AVMutableCompositionTrack?
         var shots: [Shot] = []
+        var pieces: [Piece] = []
         var pictureCount = 0
 
         var sources: [Source] = []
@@ -47,6 +56,7 @@ public struct Assembly: @unchecked Sendable {
                 let pictures = Self.pictures(for: kept.duration)
                 let duration = CMTimeMultiply(Self.frameDuration, multiplier: Int32(pictures))
                 func show(_ content: Shot.Content) {
+                    pieces.append(Piece(clip: clip.id, start: cursor))
                     shots.append(Shot(timeRange: CMTimeRange(start: cursor, duration: duration), content: content, placement: placement))
                     pictureCount += pictures
                 }
@@ -87,6 +97,7 @@ public struct Assembly: @unchecked Sendable {
         videoComposition.instructions = shots
         self.pictureSize = pictureSize
         self.pictureCount = pictureCount
+        self.pieces = pieces
         self.composition = composition
         self.videoComposition = videoComposition
     }

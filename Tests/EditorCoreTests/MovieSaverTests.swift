@@ -28,6 +28,20 @@ import Testing
         #expect(try await DecodedVideo(second).markers.count == 10)
     }
 
+    /// What the user reads before saving is what the video is called afterwards.
+    @Test func theNameShownBeforehandIsTheNameItGets() async throws {
+        let clip = try await clip()
+        for expected in ["My Video", "My Video 2", "My Video 4"] {
+            if expected == "My Video 4" { // a link that leads nowhere has the name all the same
+                try FileManager.default.createSymbolicLink(at: folder.url.appending(path: "Movies/My Video 3.mp4"),
+                                                           withDestinationURL: URL(filePath: "/nowhere"))
+            }
+            let shown = try destination().firstFree
+            #expect(shown.name == expected)
+            #expect(try await MovieSaver.save([clip], to: shown) == shown.url)
+        }
+    }
+
     @Test func aFileThatAppearsWhileSavingIsNotReplaced() async throws {
         let clip = try await clip(), destination = try destination()
         let taken = destination.folder.appending(path: "My Video.mp4")

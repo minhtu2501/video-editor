@@ -8,4 +8,6 @@ public enum ClipProblem: Error, Equatable, Sendable {
     case notOnThisMac
     /// A kind of video this version does not handle yet.
     case unsupported
+    /// Another video has the name by now, so the marks made in the earlier one are gone.
+    case changed
 }

@@ -1,3 +1,4 @@
+import EditorCore
 import SwiftUI
 
 @main
@@ -15,7 +16,7 @@ enum Main {
 
 struct VideoEditorApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    @State private var model = AppModel()
+    @State private var model = AppModel(unfinished: .standard)
 
     var body: some Scene {
         Window("My Video", id: "main") {
@@ -27,6 +28,9 @@ struct VideoEditorApp: App {
                 .onAppear {
                     delegate.model = model
                     DispatchQueue.main.async { delegate.windowAppeared() }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    Task { await model.lookForFiles() }
                 }
                 .task { await model.updates.check(at: .now) }
         }
@@ -52,7 +56,7 @@ struct VideoEditorApp: App {
     }
 }
 
-/// Closing the window or quitting would lose the user's choices, so it asks first.
+/// Closing the window or quitting asks first when it would lose something.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var model: AppModel?
@@ -76,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return .terminateLater
         }
-        guard let model, model.hasUnsavedWork, !model.mayClose else { return .terminateNow }
+        guard let model, model.wouldLoseWork, !model.mayClose else { return .terminateNow }
         model.isAskingToClose = true
         window?.makeKeyAndOrderFront(nil)
         return .terminateCancel

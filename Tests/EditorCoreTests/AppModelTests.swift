@@ -32,7 +32,7 @@ import Testing
         await model.stopSaving()
         #expect(!model.isSaving)
         #expect(model.step == .preview)
-        #expect(model.hasUnsavedWork)
+        #expect(model.wouldLoseWork)
         #expect(try names(in: movies) == [])
     }
 
@@ -54,7 +54,7 @@ import Testing
         await model.stopSaving()
         guard case .done(let url) = model.saving else { Issue.record("the saved video is not shown"); return }
         #expect(url.lastPathComponent == "My Video.mp4")
-        #expect(!model.hasUnsavedWork)
+        #expect(!model.wouldLoseWork)
     }
 
     /// The player shows 30 pictures per second. When the video has more, some are never on screen, and its clock is
@@ -115,8 +115,11 @@ import Testing
         let model = AppModel()
         await model.open([try photo.writePhoto(in: folder), try await video.write(in: folder), try photo.writePhoto(in: folder),
                           try await video.write(in: folder)])
+        for (place, isPhoto) in [true, false, true, false].enumerated() where model.clips[place].isPhoto != isPhoto {
+            model.move(model.clips[place...].first { $0.isPhoto == isPhoto }!.id, toPlaceOf: model.clips[place].id)
+        }
         #expect(model.clips.map(\.isPhoto) == [true, false, true, false])
-        #expect(model.clips.map(model.number(of:)) == [1, 1, 2, 2])
+        #expect(model.clips.map { model.number(of: $0.id) } == [1, 2, 3, 4])
         let photoID = model.clips[2].id
         model.showLonger(model.clips[2], by: 1)
         model.show(.pick)
@@ -130,6 +133,70 @@ import Testing
         model.undo()
         #expect(model.step == .choose)
         #expect(model.clips.first { $0.id == photoID }?.duration == CMTime(value: 5, timescale: 1))
+    }
+
+    @Test func chosenFilesComeInTheOrderOfTheirNames() async throws {
+        let model = AppModel()
+        let names = ["IMG_10.jpg", "IMG_9.jpg", "img_1.jpg", "IMG_2.jpg"]
+        let urls = try names.map { name in
+            let url = folder.url.appending(path: name)
+            try FileManager.default.moveItem(at: try Fixture().writePhoto(in: folder), to: url)
+            return url
+        }
+        await model.open(Array(urls[..<2]))
+        #expect(model.clips.map(\.url.lastPathComponent) == ["IMG_9.jpg", "IMG_10.jpg"])
+        // Files added later go to the end, and the order made by hand stays.
+        model.move(model.clips[0], by: 1)
+        await model.open(Array(urls[2...]))
+        #expect(model.clips.map(\.url.lastPathComponent) == ["IMG_10.jpg", "IMG_9.jpg", "img_1.jpg", "IMG_2.jpg"])
+        #expect(!model.isSorted(by: .name))
+        model.sort(by: .name)
+        #expect(model.isSorted(by: .name))
+        #expect(model.clips.map(\.url.lastPathComponent) == ["img_1.jpg", "IMG_2.jpg", "IMG_9.jpg", "IMG_10.jpg"])
+        model.undo()
+        #expect(model.clips.map(\.url.lastPathComponent) == ["IMG_10.jpg", "IMG_9.jpg", "img_1.jpg", "IMG_2.jpg"])
+    }
+
+    /// Every kept part is a place to jump to, and the parts are named by where they come from.
+    @Test func thePreviewGoesFromPartToPart() async throws {
+        let model = AppModel(), player = model.player
+        await model.open([try await Fixture(frames: 90).write(in: folder)])
+        model.show(.pick)
+        try await waitUntilReady(player)
+        for (start, end) in [(0.0, 0.5), (1.0, 2.0)] {
+            player.seek(to: CMTime(seconds: start, preferredTimescale: 600)); model.keepFromHere()
+            player.seek(to: CMTime(seconds: end, preferredTimescale: 600)); model.stopKeepingHere()
+        }
+        await model.open([try Fixture().writePhoto(in: folder)])
+        let ids = model.clips.map(\.id)
+        model.show(.preview)
+        try await waitUntilReady(player)
+        #expect(player.pieces.map(\.clip) == [ids[0], ids[0], ids[1]])
+        #expect(player.pieces.map(\.start.seconds) == [0, 0.5, 1.5])
+        #expect(player.duration.seconds == 6.5)
+        #expect(player.currentPiece == 0)
+        player.showPiece(1)
+        #expect(player.currentPiece == 1)
+        #expect(player.time.seconds == 0.5)
+        player.showPiece(1)
+        player.showPiece(1) // there is none
+        #expect(player.currentPiece == 2)
+        player.seek(to: CMTime(value: 1, timescale: 1)) // anywhere in between
+        #expect(player.currentPiece == 1)
+        player.showPiece(-1)
+        #expect(player.time == .zero)
+    }
+
+    private func waitUntilReady(_ player: PlayerModel) async throws {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while player.state != .ready, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(player.state == .ready)
+    }
+
+    @Test func timesReadTheSameInFiguresAndInWords() {
+        #expect([0, 0.4, 11.97, 59.6, 75, 3725].map { CMTime(seconds: $0, preferredTimescale: 600).onTheClock }
+                == ["0:00", "0:00", "0:12", "1:00", "1:15", "1:02:05"])
+        #expect(CMTime(seconds: 11.97, preferredTimescale: 600).inWords.contains("12"))
     }
 
     @Test func photosAloneGoStraightToThePreviewAndBack() async throws {

@@ -7,6 +7,8 @@ struct Photo: Sendable {
     let url: URL
     /// How large the picture is once it is upright.
     let size: CGSize
+    /// By the camera's clock.
+    let taken: Date?
 
     init(url: URL) throws(ClipProblem) {
         self.url = url
@@ -18,6 +20,13 @@ struct Photo: Sendable {
         // From 5 on, the picture is stored lying on its side.
         let isOnItsSide = (details[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
         size = isOnItsSide ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+        let camera = details[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        // Without a time zone, the one of this Mac is the best guess.
+        let zone = camera?[kCGImagePropertyExifOffsetTimeOriginal] as? String
+        format.dateFormat = zone == nil ? "yyyy:MM:dd HH:mm:ss" : "yyyy:MM:dd HH:mm:ssZZZZZ"
+        taken = (camera?[kCGImagePropertyExifDateTimeOriginal] as? String).flatMap { format.date(from: $0 + (zone ?? "")) }
     }
 
     func image(largestSide: Int) throws(ClipProblem) -> CGImage {

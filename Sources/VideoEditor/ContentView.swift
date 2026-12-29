@@ -65,14 +65,16 @@ private extension AppModel.Step {
     }
 }
 
-/// Closing would lose the user's choices, so it asks first.
+/// Shown when closing would lose something: a save under way, or choices that could not be kept.
 private struct ClosingSheet: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text(model.isSaving ? "Your video is still being saved." : "Your video is not saved yet.").font(.bigTitle)
-            Text("If you close now, everything you chose will be lost. Your original photos and videos stay safe.")
+            Text(model.isEverythingChosenKept
+                 ? "If you close now, there will be no finished video yet. What you chose is kept for next time."
+                 : "If you close now, everything you chose will be lost. Your original photos and videos stay safe.")
                 .font(.bigBody)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -95,7 +97,7 @@ private struct RejectionSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Some photos or videos could not be added").font(.bigTitle)
+            Text(model.isAboutLastTime ? "Some of your photos or videos need a look" : "Some photos or videos could not be added").font(.bigTitle)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(model.rejections) { rejection in
@@ -110,17 +112,26 @@ private struct RejectionSheet: View {
             }
             .frame(maxHeight: 320)
             .fixedSize(horizontal: false, vertical: true)
-            Text("What you already added is still here.").font(.bigBody)
-            HStack {
-                Button("Choose Another Photo or Video") {
-                    model.rejections = []
-                    // Let the sheet go away before the file window appears.
-                    Task { model.chooseFiles() }
+            if model.isAboutLastTime {
+                Text("Everything else is as you left it. What cannot be found is marked in your list: put it back where it was, or remove it.")
+                    .font(.bigBody)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Go to the List") { model.rejections = [] }
+                    .buttonStyle(.big(.primary))
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Text("What you already added is still here.").font(.bigBody)
+                HStack {
+                    Button("Choose Another Photo or Video") {
+                        model.rejections = []
+                        // Let the sheet go away before the file window appears.
+                        Task { model.chooseFiles() }
+                    }
+                    .buttonStyle(.big(.primary))
+                    Button("Close") { model.rejections = [] }
+                        .buttonStyle(.big())
+                        .keyboardShortcut(.cancelAction)
                 }
-                .buttonStyle(.big(.primary))
-                Button("Close") { model.rejections = [] }
-                    .buttonStyle(.big())
-                    .keyboardShortcut(.cancelAction)
             }
         }
         .padding(32)
