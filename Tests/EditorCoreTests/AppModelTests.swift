@@ -260,4 +260,10 @@ import Testing
         }
         #expect(seen == [.loading, .ready])
     }
+
+    @Test func progressIsSaidOncePerMilestone() {
+        let seen = zip([0, 0.1, 0.24, 0.26, 0.3, 0.8, 0.96, 0.98], [0.1, 0.24, 0.26, 0.3, 0.8, 0.96, 0.98, 1])
+            .map { AppModel.Milestone(reached: $1, after: $0) }
+        #expect(seen == [nil, nil, .quarter, nil, .threeQuarters, nil, .almostAll, nil])
+    }
 }

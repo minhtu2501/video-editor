@@ -1,48 +1,64 @@
+import AppKit
 import EditorCore
 import SwiftUI
 
 struct SaveView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.isCompact) private var isCompact
 
     var body: some View {
-        VStack(spacing: 26) {
-            switch model.saving {
-            case .working(let fraction): working(fraction)
-            case .done(let url): done(url)
-            case .failed(let error): failed(error)
-            case nil: EmptyView()
+        Fitting {
+            VStack(spacing: 22) {
+                switch model.saving {
+                case .working(let fraction): working(fraction)
+                case .done(let url): done(url)
+                case .failed(let error): failed(error)
+                case nil: EmptyView()
+                }
             }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true) // the picture has a height of its own as well
+            .frame(maxWidth: 820)
+            .padding(.horizontal, 40).padding(.vertical, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: 760)
-        .padding(40)
     }
 
     @ViewBuilder private func working(_ fraction: Double) -> some View {
-        Text("Saving your video…").font(.bigTitle)
+        Text("Saving your video…").textStyle(.title)
         ProgressView(value: fraction)
             .controlSize(.large)
-            .frame(width: 520)
+            .frame(maxWidth: 520)
             .accessibilityLabel("Saving your video…")
-        Text("You can leave this window open and come back later.").font(.bigBody)
+        Text(AppModel.Milestone(reached: fraction, after: 0)?.text ?? "It has just begun.")
+            .textStyle(.heading)
+        Text("Please leave this window open until the video is ready.").textStyle(.body)
         Button("Stop Saving") { Task { await model.stopSaving() } }.buttonStyle(.big())
     }
 
     @ViewBuilder private func done(_ url: URL) -> some View {
-        Image(systemName: "checkmark.circle.fill")
-            .font(.system(size: 72))
-            .foregroundStyle(Color(red: 0.08, green: 0.55, blue: 0.27))
-            .accessibilityHidden(true)
-        Text("Your video is ready!").font(.bigTitle)
-        Text("It is saved in the folder “\(url.deletingLastPathComponent().folderName)” with the name “\(url.friendlyName)”.").font(.bigBody)
-        HStack(spacing: 12) {
+        Thumbnail(clip: Clip(media: .video(url), duration: .zero, pictureStarts: []))
+            .frame(width: isCompact ? 180 : 240)
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 48))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, Palette.keep.color)
+                    .offset(x: 16, y: 16)
+                    .accessibilityHidden(true)
+            }
+        Text("Your video is ready!").textStyle(.title)
+        Text("It is saved in the folder “\(url.deletingLastPathComponent().folderName)” with the name “\(url.friendlyName)”.")
+            .textStyle(.body).fixedSize(horizontal: false, vertical: true)
+        Flow {
             Button { NSWorkspace.shared.open(url) } label: { Label("Watch Video", systemImage: "play.fill") }
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)
             Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Label("Show in Finder", systemImage: "folder") }
                 .buttonStyle(.big())
         }
-        HStack(spacing: 12) {
+        Divider().frame(maxWidth: 520)
+        Flow(spacing: 24) {
             Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
                 .buttonStyle(.big())
             Button { model.startNewVideo() } label: { Label("Make Another Video", systemImage: "plus") }
@@ -51,17 +67,24 @@ struct SaveView: View {
     }
 
     @ViewBuilder private func failed(_ error: any Error) -> some View {
-        Text("Your video could not be saved.").font(.bigTitle)
-        Text(reason(for: error)).font(.bigBody)
-        Text("Everything you chose is still here.").font(.bigBody)
-        // Trying again is a new decision about where the video goes, so it looks the same as the first one.
-        SavePlace()
-        HStack(spacing: 12) {
-            Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
-                .buttonStyle(.big())
-            Button { model.save() } label: { Label("Save Finished Video", systemImage: "square.and.arrow.down") }
+        Text("Your video could not be saved.").textStyle(.title)
+        Warning(text: Text(reason(for: error)))
+        Text("Everything you chose is still here.").textStyle(.body)
+        if error is ClipProblem {
+            // Trying again would only fail again.
+            Button { model.goBackAndChange() } label: { Label("Back to the List", systemImage: "square.grid.2x2") }
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)
+        } else {
+            // Trying again is a new decision about where the video goes, so it looks the same as the first one.
+            Destination()
+            Flow {
+                Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
+                    .buttonStyle(.big())
+                Button { model.save() } label: { Label("Save Finished Video", systemImage: "square.and.arrow.down") }
+                    .buttonStyle(.big(.primary))
+                    .keyboardShortcut(.defaultAction)
+            }
         }
     }
 

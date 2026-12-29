@@ -6,12 +6,16 @@ import UniformTypeIdentifiers
 
 @MainActor @Observable
 final class AppModel {
-    enum Step: Int, CaseIterable { case choose, pick, preview, save }
+    enum Step: Int, CaseIterable, Comparable {
+        case choose, pick, preview, save
+        static func < (one: Self, other: Self) -> Bool { one.rawValue < other.rawValue }
+    }
     enum Saving { case working(Double), done(URL), failed(any Error) }
     struct Rejection: Identifiable {
         let id = UUID()
-        let name: String
+        let url: URL
         let problem: ClipProblem
+        var name: String { url.friendlyName }
     }
 
     private(set) var step = Step.choose
@@ -100,7 +104,7 @@ final class AppModel {
             do {
                 added.append(try await Clip(at: url))
             } catch {
-                turnedDown.append(Rejection(name: url.friendlyName, problem: error))
+                turnedDown.append(Rejection(url: url, problem: error))
             }
         }
         isAboutLastTime = false
@@ -110,12 +114,16 @@ final class AppModel {
         show(.choose)
     }
 
-    func move(_ clip: Clip, by offset: Int) { session.change { $0.move(clip.id, by: offset) } }
+    func move(_ clip: Clip, by offset: Int) {
+        session.change { $0.move(clip.id, by: offset) }
+        sayPlace(of: clip.id)
+    }
     func move(_ id: Clip.ID, toPlaceOf other: Clip.ID) {
         guard id != other, session.plan[id] != nil else { return }
         session.change { $0.move(id, toPlaceOf: other) }
-        announce(String(localized: "Now number \(number(of: id)) of \(clips.count)"))
+        sayPlace(of: id)
     }
+    private func sayPlace(of id: Clip.ID) { announce(String(localized: "Now number \(number(of: id)) of \(clips.count)")) }
     func sort(by order: EditPlan.Order) { session.change { $0.sort(by: order) } }
     func isSorted(by order: EditPlan.Order) -> Bool {
         var sorted = session.plan
@@ -175,6 +183,9 @@ final class AppModel {
         case .preview: player.load(clips)
         }
     }
+
+    /// Without any videos there are no parts to pick, so that step has not been done either.
+    func isDone(_ other: Step) -> Bool { other < step && (other != .pick || !videos.isEmpty) }
 
     func showClip(_ id: Clip.ID) {
         guard var whole = session.plan[id] else { return }
@@ -271,7 +282,7 @@ final class AppModel {
         defer { isOpeningFiles = false }
         let problem = await reopen(clip, at: url, isChosen: true)
         isAboutLastTime = problem == .anotherVideo
-        rejections = problem.map { [Rejection(name: url.friendlyName, problem: $0)] } ?? []
+        rejections = problem.map { [Rejection(url: url, problem: $0)] } ?? []
     }
 
     /// Returns what the user should know about and has not been told yet.
@@ -281,7 +292,7 @@ final class AppModel {
             guard let problem = await reopen(clip, at: clip.url, isChosen: false), troubles[clip.id] != problem else { continue }
             // Another video is already in use, as a whole.
             if problem != .anotherVideo { troubles[clip.id] = problem }
-            news.append(Rejection(name: clip.url.friendlyName, problem: problem))
+            news.append(Rejection(url: clip.url, problem: problem))
         }
         return news
     }
@@ -348,7 +359,7 @@ final class AppModel {
             defer { ProcessInfo.processInfo.endActivity(activity) }
             do {
                 let url = try await MovieSaver.save(plan.clips, to: destination) { fraction in
-                    Task { @MainActor in if self.isSaving { self.saving = .working(fraction) } }
+                    Task { @MainActor in self.saved(fraction) }
                 }
                 savedPlan = plan
                 keepWork()
@@ -361,6 +372,32 @@ final class AppModel {
                 if error as? SaveProblem == .unsafeFolder { folder = .moviesDirectory }
                 saving = .failed(error)
                 announce(String(localized: "Your video could not be saved."))
+            }
+        }
+    }
+
+    private func saved(_ fraction: Double) {
+        guard case .working(let before) = saving else { return }
+        saving = .working(fraction)
+        if let milestone = Milestone(reached: fraction, after: before) { announce(String(localized: milestone.text)) }
+    }
+
+    /// Said along the way, so that nobody has to guess whether anything is still happening.
+    enum Milestone: Double, CaseIterable {
+        case quarter = 0.25, half = 0.5, threeQuarters = 0.75, almostAll = 0.97
+
+        /// The one that has just been passed.
+        init?(reached fraction: Double, after before: Double) {
+            guard let last = Self.allCases.last(where: { fraction >= $0.rawValue }), before < last.rawValue else { return nil }
+            self = last
+        }
+
+        var text: LocalizedStringResource {
+            switch self {
+            case .quarter: "A quarter is done."
+            case .half: "Half of it is done."
+            case .threeQuarters: "Three quarters are done."
+            case .almostAll: "Almost done…"
             }
         }
     }

@@ -105,23 +105,33 @@ struct UpdateOffer: View {
 
     var body: some View {
         if updates.isOffering || updates.problem != nil {
+            let isProblem = updates.problem != nil
             HStack(spacing: 20) {
+                Image(systemName: isProblem ? "exclamationmark.triangle.fill" : "arrow.down.circle.fill")
+                    .textStyle(.title)
+                    .foregroundStyle((isProblem ? Palette.warningInk : Palette.quietInk).color)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(updates.isOffering ? "There is a new version of the app" : "The app could not be updated").font(.bigHeading)
-                    Text(explanation).font(.bigBody).fixedSize(horizontal: false, vertical: true)
+                    Text(isProblem ? "The app could not be updated" : "There is a new version of the app").textStyle(.heading).fixedSize(horizontal: false, vertical: true)
+                    Text(explanation).textStyle(.body).fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
-                Spacer(minLength: 0)
-                if updates.isOffering || updates.problem == .download {
-                    Button(updates.isOffering ? "Update" : "Try Again") { Task { await updates.update() } }
+                VStack(spacing: 8) {
+                    if !isProblem || updates.problem == .download {
+                        Button(isProblem ? "Try Again" : "Update") { Task { await updates.update() } }
+                            .buttonStyle(.big(.primary, fillsWidth: true))
+                    }
+                    Button("Later") { updates.later() }
                 }
-                Button("Later") { updates.later() }
+                .buttonStyle(.big(fillsWidth: true))
+                .fixedSize(horizontal: true, vertical: false)
             }
-            .buttonStyle(.big())
             .padding(20)
-            .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.25)))
-            .padding(.horizontal, 28).padding(.bottom, 20)
+            .foregroundStyle((isProblem ? Palette.warningInk : Palette.ink).color)
+            .background((isProblem ? Palette.warning : Palette.surface).color, in: .rect(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder((isProblem ? Palette.warningEdge : Palette.quietEdge).color))
+            .frame(maxWidth: 1040)
         }
     }
 
@@ -139,10 +149,11 @@ struct UpdateProgress: View {
     var body: some View {
         VStack(spacing: 20) {
             ProgressView().controlSize(.large)
-            Text("Updating the app…").font(.bigTitle)
-            Text("Please leave this window open. The app opens again when it is done.").font(.bigBody)
+            Text("Updating the app…").textStyle(.title)
+            Text("Please leave this window open. The app opens again when it is done.").textStyle(.body)
         }
         .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(40)
     }
 }

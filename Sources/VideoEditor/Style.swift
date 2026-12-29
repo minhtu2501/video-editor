@@ -1,14 +1,127 @@
+import AppKit
 import CoreMedia
 import EditorCore
 import SwiftUI
 
-extension Font {
-    static let bigTitle = Font.system(size: 32, weight: .bold)
-    static let bigHeading = Font.system(size: 23, weight: .semibold)
-    static let bigBody = Font.system(size: 20)
+/// Sizes for eyes that are not young any more. They grow with the text size set for the Mac, see `TextScale`.
+enum TextStyle {
+    case title, heading, body, label, small
+
+    var size: CGFloat {
+        switch self {
+        case .title: 32
+        case .heading: 23
+        case .body, .label: 20
+        case .small: 18
+        }
+    }
+
+    var weight: Font.Weight {
+        switch self {
+        case .title: .bold
+        case .heading, .label: .semibold
+        case .body, .small: .regular
+        }
+    }
 }
 
-/// Large, high-contrast, always labeled in words. Tab reaches it and Space presses it on every Mac;
+extension View {
+    func textStyle(_ style: TextStyle) -> some View { modifier(ScaledText(style: style)) }
+}
+
+private struct ScaledText: ViewModifier {
+    @Environment(\.textScale) private var scale
+    let style: TextStyle
+
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: style.size * scale, weight: style.weight))
+            // Vietnamese letters carry their marks above and below.
+            .lineSpacing(style == .body || style == .small ? 4 : 0)
+    }
+}
+
+/// How much larger than usual the user wants text on this Mac (System Settings > Accessibility > Display > Text size).
+/// macOS only applies that to some of Apple's own apps and offers other apps no way to ask, so this reads the setting.
+/// If it is ever kept in another way, the text stays as it is now, which is large already.
+enum TextScale {
+    static var current: CGFloat {
+        let key = "FontSizeCategory"
+        // Launching with `-FontSizeCategory '{global = AX1;}'` tries out a size without touching the Mac's setting.
+        let setting = UserDefaults.standard.dictionary(forKey: key)
+            ?? CFPreferencesCopyAppValue(key as CFString, "com.apple.universalaccess" as CFString) as? [String: Any]
+        return scale(for: setting?["global"] as? String)
+    }
+
+    /// Goes less far than for the small text of other apps.
+    static func scale(for category: String?) -> CGFloat {
+        switch category?.replacing("UICTContentSizeCategory", with: "").replacing("Accessibility", with: "AX") {
+        case "XL": 1.1
+        case "XXL": 1.2
+        case "XXXL": 1.3
+        case "AX1", "AXM": 1.4
+        case "AX2", "AX3", "AX4", "AX5", "AXL", "AXXL", "AXXXL", "AXXXXL": 1.5
+        default: 1
+        }
+    }
+
+    /// The largest sizes need a larger window, or the buttons would push each other out of sight. In the smallest one text
+    /// is a fifth larger than usual.
+    static func fitting(_ scale: CGFloat, in window: CGSize) -> CGFloat {
+        min(scale, max(1.2, min(window.width / 800, window.height / 560)))
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var textScale: CGFloat = 1
+    /// Whether the window is so low that everything around the video has to be closer together.
+    @Entry var isCompact = false
+}
+
+/// A colour for light and one for dark appearance.
+struct Shade: Sendable {
+    let light: UInt32
+    let dark: UInt32
+
+    var color: Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let value = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            func part(_ shift: UInt32) -> CGFloat { CGFloat(value >> shift & 0xFF) / 255 }
+            return NSColor(srgbRed: part(16), green: part(8), blue: part(0), alpha: 1)
+        })
+    }
+}
+
+/// Text on its own ground has a contrast of at least 7:1, which is recommended for low vision, and 4.5:1 on a button that
+/// cannot be pressed. Edges of things that can be used have at least 3:1. `StyleTests` measures all of them.
+enum Palette {
+    static let canvas = Shade(light: 0xF7F6F2, dark: 0x1E1F22)
+    static let surface = Shade(light: 0xFFFFFF, dark: 0x2A2C31)
+    static let ink = Shade(light: 0x1C1C1E, dark: 0xF2F2F0)
+    static let quietInk = Shade(light: 0x55534D, dark: 0xC2C3C7)
+    static let edge = Shade(light: 0x85827A, dark: 0x8A8D94)
+    /// Around cards, where the contents tell enough.
+    static let quietEdge = Shade(light: 0xB9B6AE, dark: 0x5A5D64)
+
+    static let onFill = Shade(light: 0xFFFFFF, dark: 0xFFFFFF)
+    static let primary = Shade(light: 0x05479E, dark: 0x1B52A6)
+    static let keep = Shade(light: 0x085929, dark: 0x0F6130)
+    static let stop = Shade(light: 0x8C1A14, dark: 0x9C231C)
+    /// Around the ones above. In the dark they would hardly stand out otherwise.
+    static let fillEdge = Shade(light: 0x1C1C1E, dark: 0x9DA7B8)
+    static let disabledFill = Shade(light: 0xE6E4DE, dark: 0x3A3D43)
+    static let disabledInk = Shade(light: 0x5F5D57, dark: 0xB4B6BB)
+
+    static let warning = Shade(light: 0xFFF1D0, dark: 0x3B2E12)
+    static let warningInk = Shade(light: 0x6B4200, dark: 0xFFD98A)
+    static let warningEdge = Shade(light: 0x9A6200, dark: 0xC99A3A)
+    static let removeInk = Shade(light: 0x9B1C1C, dark: 0xFFA59D)
+
+    static let track = Shade(light: 0xD9D7D0, dark: 0x3A3D43)
+    static let kept = Shade(light: 0x178A44, dark: 0x4CC077)
+}
+
+/// Large, high-contrast, always labeled in words. Tab reaches it, and Space or Return presses it on every Mac;
 /// a plain SwiftUI button only does that after the user turns on a setting for it.
 struct BigButtonStyle: PrimitiveButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
@@ -22,44 +135,51 @@ struct BigButtonStyle: PrimitiveButtonStyle {
             .buttonStyle(BigButtonLook(kind: kind, fillsWidth: fillsWidth))
             .focusable(false)
             .overlay {
-                if isFocused { RoundedRectangle(cornerRadius: 14).strokeBorder(.primary, lineWidth: 3).padding(-6) }
+                if isFocused { RoundedRectangle(cornerRadius: 14).strokeBorder(Palette.ink.color, lineWidth: 3).padding(-6) }
             }
             .focusable(isEnabled)
             .focused($isFocused)
             .focusEffectDisabled()
-            .onKeyPress(.space) { configuration.trigger(); return .handled }
+            .onKeyPress(keys: [.space, .return]) { _ in configuration.trigger(); return .handled }
     }
 }
 
 struct BigButtonLook: ButtonStyle {
-    enum Kind { case primary, keep, stop, plain }
+    enum Kind { case primary, keep, stop, plain, remove, step }
     let kind: Kind
     let fillsWidth: Bool
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isCompact) private var isCompact
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 10)
         configuration.label
-            .font(.system(size: 20, weight: .semibold))
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 18)
-            .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 48)
-            .foregroundStyle(fill == nil ? Color.primary : .white)
-            .background(fill ?? Color(nsColor: .controlBackgroundColor), in: shape)
-            .overlay(shape.strokeBorder(.primary.opacity(fill == nil ? 0.55 : 0), lineWidth: 1.5))
+            .textStyle(kind == .step ? .small : .label)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, kind == .step ? 12 : 16).padding(.vertical, 6)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: kind == .step ? 40 : isCompact ? 44 : fill == nil ? 46 : 52)
+            .foregroundStyle((isEnabled ? ink : Palette.disabledInk).color)
+            .background((isEnabled ? fill ?? Palette.surface : Palette.disabledFill).color, in: shape)
+            .overlay { if isEnabled { shape.strokeBorder((fill == nil ? Palette.edge : Palette.fillEdge).color, lineWidth: 1.5) } }
             .contentShape(shape)
             .brightness(configuration.isPressed ? -0.12 : 0)
-            .opacity(isEnabled ? 1 : 0.4)
     }
 
-    /// White text on each of these is well above the 7:1 contrast recommended for low vision.
-    private var fill: Color? {
+    private var ink: Shade {
         switch kind {
-        case .primary: Color(red: 0.02, green: 0.28, blue: 0.62)
-        case .keep: Color(red: 0.03, green: 0.35, blue: 0.16)
-        case .stop: Color(red: 0.55, green: 0.10, blue: 0.08)
-        case .plain: nil
+        case .primary, .keep, .stop: Palette.onFill
+        case .plain, .step: Palette.ink
+        case .remove: Palette.removeInk
+        }
+    }
+
+    private var fill: Shade? {
+        switch kind {
+        case .primary: Palette.primary
+        case .keep: Palette.keep
+        case .stop: Palette.stop
+        case .plain, .remove, .step: nil
         }
     }
 }
@@ -68,6 +188,33 @@ extension PrimitiveButtonStyle where Self == BigButtonStyle {
     static func big(_ kind: BigButtonLook.Kind = .plain, fillsWidth: Bool = false) -> BigButtonStyle {
         BigButtonStyle(kind: kind, fillsWidth: fillsWidth)
     }
+}
+
+/// Something that needs a look. Told by its sign and its words, not only by its colour.
+struct Warning: View {
+    let text: Text
+
+    var body: some View {
+        Label { text } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+            .textStyle(.label)
+            .foregroundStyle(Palette.warningInk.color)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Palette.warning.color, in: .rect(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.warningEdge.color))
+    }
+}
+
+extension View {
+    func card() -> some View {
+        background(Palette.surface.color, in: .rect(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Palette.quietEdge.color))
+    }
+}
+
+/// Moves things on screen, unless the user has asked the Mac for less motion.
+@MainActor func animated(_ animation: Animation = .default, _ body: () -> Void) {
+    withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : animation, body)
 }
 
 extension CMTime {
@@ -96,24 +243,6 @@ extension ClipProblem {
         case .unsupported: "This kind of video cannot be used yet."
         case .anotherVideo: "This is not the same video as before. All of it is kept now, so please pick the parts once more."
         case .anotherPhoto: "This is not the same photo as before. The photo you choose will stay in the same place and be shown for the same length of time."
-        }
-    }
-}
-
-/// Where the video will be, before anything is written, and a way to change that.
-struct SavePlace: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let destination = model.destination
-        HStack(spacing: 12) {
-            Text("Your video will be saved in the folder “\(destination.folder.folderName)” with the name “\(destination.name)”.")
-                .font(.bigBody)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button { model.chooseFolder() } label: { Label("Choose Another Folder", systemImage: "folder") }
-                .buttonStyle(.big())
         }
     }
 }

@@ -92,6 +92,28 @@ struct EditSessionTests {
         #expect(clip.isKeptInFull)
     }
 
+    // MARK: Moving the edges of a part
+
+    /// A clip of ten seconds with the given parts.
+    private func clip(keeping parts: (Double, Double)...) -> Clip {
+        var clip = makeClip()
+        for part in parts {
+            clip.keepFromHere(at: seconds(part.0))
+            clip.stopKeepingHere(at: seconds(part.1))
+        }
+        return clip
+    }
+
+    @Test func thePlanKnowsItsLengthAndWhereToGoOnAfterRemoving() {
+        var plan = EditPlan(clips: [clip(keeping: (1, 3), (5, 6)), makeClip("b"), Clip(photo: URL(filePath: "/tmp/c.jpg"))])
+        let ids = plan.clips.map(\.id)
+        #expect(plan.duration == seconds(18))
+        #expect(ids.map(plan.neighbor) == [ids[1], ids[2], ids[1]])
+        plan.clips.removeLast(2)
+        #expect(plan.neighbor(of: ids[0]) == nil)
+        #expect(EditPlan().duration == .zero)
+    }
+
     @Test func clipsMoveUpAndDownAndStopAtTheEdges() {
         let a = makeClip("a"), b = makeClip("b"), c = makeClip("c")
         var plan = EditPlan(clips: [a, b, c])

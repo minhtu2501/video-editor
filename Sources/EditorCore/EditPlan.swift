@@ -17,6 +17,15 @@ public struct EditPlan: Codable, Equatable, Sendable {
         }
     }
 
+    /// How long the video will be, up to a part of a picture for each kept part.
+    public var duration: CMTime { clips.reduce(.zero) { $0 + $1.keptDuration } }
+
+    /// Where to go on after a clip has been removed: to the one after it, or else before it.
+    public func neighbor(of id: Clip.ID) -> Clip.ID? {
+        guard let index = clips.firstIndex(where: { $0.id == id }) else { return nil }
+        return clips.indices.contains(index + 1) ? clips[index + 1].id : index > 0 ? clips[index - 1].id : nil
+    }
+
     public mutating func move(_ id: Clip.ID, by offset: Int) {
         guard let index = clips.firstIndex(where: { $0.id == id }),
               clips.indices.contains(index + offset) else { return }

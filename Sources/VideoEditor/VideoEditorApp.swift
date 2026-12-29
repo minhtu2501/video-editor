@@ -17,12 +17,14 @@ enum Main {
 struct VideoEditorApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var model = AppModel(unfinished: .standard)
+    @State private var textScale = TextScale.current
 
     var body: some Scene {
         Window("My Video", id: "main") {
             ContentView()
                 .environment(model)
                 .environment(\.locale, .app)
+                .environment(\.textScale, textScale)
                 // Fits a 13-inch Mac set to its largest text, which leaves about 1024 x 600.
                 .frame(minWidth: 1000, minHeight: 540)
                 .onAppear {
@@ -30,6 +32,7 @@ struct VideoEditorApp: App {
                     DispatchQueue.main.async { delegate.windowAppeared() }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    textScale = TextScale.current // may have been changed meanwhile
                     Task { await model.lookForFiles() }
                 }
                 .task { await model.updates.check(at: .now) }
@@ -50,6 +53,18 @@ struct VideoEditorApp: App {
                 Button("Undo") { model.undo() }
                     .keyboardShortcut("z")
                     .disabled(!model.canUndo)
+            }
+            // The same as the buttons, wherever the keyboard is at the moment.
+            CommandMenu("Video") {
+                Button("Play or Pause") { model.player.togglePlaying() }
+                    .keyboardShortcut("p")
+                    .disabled(![.pick, .preview].contains(model.step) || model.player.state != .ready)
+                Button("Keep From Here") { model.keepFromHere() }
+                    .keyboardShortcut("k")
+                    .disabled(model.step != .pick || !model.canKeepFromHere)
+                Button("Stop Keeping Here") { model.stopKeepingHere() }
+                    .keyboardShortcut("l")
+                    .disabled(model.step != .pick || !model.canStopKeepingHere)
             }
             CommandGroup(replacing: .help) {}
         }

@@ -157,13 +157,17 @@ final class PlayerModel {
 /// Moves to any moment: by mouse, with the arrow keys, and with VoiceOver. Says in plain time where the user is.
 struct SeekBar<Track: View>: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.textScale) private var scale
     @FocusState private var isFocused: Bool
     @State private var wasReady = false
     let duration: CMTime
-    /// What is playing, if that needs saying.
+    /// What is playing, if VoiceOver should say that as well.
     var part: Text?
-    /// Drawn above the slider, as wide as the way its knob can go.
+    /// Drawn on the bar, as wide as the way its knob can go.
     @ViewBuilder let track: (_ width: CGFloat) -> Track
+
+    /// Easy to hit and to hold on to, also with an unsteady hand.
+    private let knob: CGFloat = 28
 
     var body: some View {
         let player = model.player, isReady = player.state == .ready
@@ -171,31 +175,36 @@ struct SeekBar<Track: View>: View {
         let place = Binding { min(player.time.seconds, total) } set: {
             player.seek(to: CMTime(seconds: $0, preferredTimescale: 600))
         }
-        VStack(alignment: .trailing, spacing: 4) {
-            part.font(.bigBody).lineLimit(1).truncationMode(.middle)
-            HStack(spacing: 16) {
-                Text(verbatim: "\(min(player.time, duration).onTheClock) / \(duration.onTheClock)")
-                    .font(.bigHeading.monospacedDigit())
-                VStack(spacing: 4) {
-                    GeometryReader { geometry in
-                        ZStack(alignment: .leading) {
-                            Rectangle().fill(.primary.opacity(0.18))
-                            track(geometry.size.width)
-                        }
-                        .clipShape(.capsule)
+        HStack(spacing: 14) {
+            Text(verbatim: "\(min(player.time, duration).onTheClock) / \(duration.onTheClock)")
+                .textStyle(.heading).monospacedDigit()
+                .fixedSize()
+            GeometryReader { geometry in
+                let width = max(geometry.size.width - knob, 1)
+                ZStack(alignment: .leading) {
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(Palette.track.color)
+                        track(width).padding(.leading, knob / 2)
                     }
-                    .frame(height: 12)
-                    .padding(.horizontal, 9) // lines up with the slider's knob
-                    Slider(value: place, in: 0...total)
-                        .controlSize(.large)
-                        .labelsHidden()
-                        .focusable(false)
-                        .disabled(!isReady)
+                    .frame(height: 20)
+                    .clipShape(.capsule)
+                    .overlay(Capsule().strokeBorder(Palette.edge.color))
+                    Circle().fill(isReady ? .white : Palette.disabledFill.color)
+                        .overlay(Circle().strokeBorder(isReady ? Color.black : Palette.edge.color, lineWidth: 4))
+                        .frame(width: knob, height: knob)
+                        .offset(x: width * place.wrappedValue / total)
                 }
+                .frame(maxHeight: .infinity)
+                .contentShape(.rect)
+                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                    isFocused = true
+                    place.wrappedValue = total * min(max((drag.location.x - knob / 2) / width, 0), 1)
+                }, isEnabled: isReady)
             }
+            .frame(height: knob)
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .overlay { if isFocused { RoundedRectangle(cornerRadius: 10).strokeBorder(.primary, lineWidth: 3) } }
+        .overlay { if isFocused { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.ink.color, lineWidth: 3) } }
         // One thing to the keyboard and to VoiceOver, so that both have it at the same time.
         .accessibilityRepresentation {
             Slider(value: place, in: 0...total) { Text("Place in the video") }
@@ -253,25 +262,26 @@ struct PlayerScreen: View {
             case .loading:
                 VStack(spacing: 16) {
                     ProgressView().controlSize(.large)
-                    Text(loadingMessage).font(.bigBody)
+                    Text(loadingMessage).textStyle(.body)
                 }
                 .environment(\.colorScheme, .dark)
             case .failed(let problem):
                 VStack(spacing: 16) {
-                    Text(problem.message).font(.bigBody).multilineTextAlignment(.center)
+                    Warning(text: Text(problem.message))
                     Text("Go back to the list to put it right. Your other choices are still here.")
-                        .font(.bigBody).multilineTextAlignment(.center)
+                        .textStyle(.body).multilineTextAlignment(.center)
                     Button("Back to the List") { model.show(.choose) }.buttonStyle(.big(.primary))
                 }
                 .padding(32)
                 .environment(\.colorScheme, .dark)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, minHeight: 180, maxHeight: .infinity)
         .background(.black)
         .clipShape(.rect(cornerRadius: 12))
         .accessibilityElement(children: player.state == .ready ? .ignore : .contain)
         .accessibilityLabel("Video")
+        .accessibilityAction { player.togglePlaying() }
     }
 }
 

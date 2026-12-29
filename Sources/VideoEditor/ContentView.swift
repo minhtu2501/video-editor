@@ -1,12 +1,16 @@
+import EditorCore
 import SwiftUI
 
 struct ContentView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.textScale) private var wanted
+    @State private var size = CGSize.zero
 
     var body: some View {
         @Bindable var model = model
+        let scale = TextScale.fitting(wanted, in: size)
         VStack(spacing: 0) {
-            StepBar().padding(.horizontal, 28).padding(.vertical, 16)
+            StepBar()
             Divider()
             Group {
                 switch model.step {
@@ -18,9 +22,11 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .foregroundStyle(Palette.ink.color)
+        .background(Palette.canvas.color)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .sheet(isPresented: Binding { !model.rejections.isEmpty } set: { if !$0 { model.rejections = [] } }) {
-            RejectionSheet()
+            RejectionSheet(room: size.height)
         }
         .sheet(isPresented: $model.isAskingToClose) {
             // macOS refuses to quit while the sheet is still up.
@@ -28,29 +34,59 @@ struct ContentView: View {
         } content: {
             ClosingSheet()
         }
+        .environment(\.isCompact, size.height < 700 * scale)
+        .environment(\.textScale, scale)
     }
 }
 
 /// Says where the user is in the four steps, with Undo always in the same place.
 private struct StepBar: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.isCompact) private var isCompact
+    @Environment(\.textScale) private var scale
 
     var body: some View {
-        HStack(spacing: 22) {
-            ForEach(AppModel.Step.allCases, id: \.self) { step in
-                let isCurrent = step == model.step
-                Text("\(step.rawValue + 1). \(Text(step.title))")
-                    .font(.system(size: 18, weight: isCurrent ? .bold : .regular))
-                    .underline(isCurrent)
-                    .foregroundStyle(isCurrent ? .primary : .secondary)
-                    .fixedSize()
-                    .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        HStack(spacing: 16) {
+            Flow(ends: .leading, spacing: 6) {
+                ForEach(AppModel.Step.allCases, id: \.self) { StepLabel(step: $0) }
             }
-            Spacer()
-            Button { model.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
-                .buttonStyle(.big())
-                .disabled(!model.canUndo)
+            .environment(\.textScale, isCompact ? min(scale, 1.1) : scale) // stays in one line
+            .accessibilityElement(children: .contain)
+            Spacer(minLength: 0)
+            // Only where there is something it could undo.
+            if model.step <= .pick, !model.clips.isEmpty, !model.isAskingAboutLastTime {
+                Button { model.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                    .buttonStyle(.big())
+                    .disabled(!model.canUndo)
+                    .fixedSize()
+            }
         }
+        .frame(minHeight: 46)
+        .padding(.horizontal, 28).padding(.vertical, isCompact ? 4 : 14)
+    }
+}
+
+private struct StepLabel: View {
+    @Environment(AppModel.self) private var model
+    let step: AppModel.Step
+
+    var body: some View {
+        let title = Text("\(step.rawValue + 1). \(Text(step.title))"), shape = RoundedRectangle(cornerRadius: 10)
+        let isCurrent = step == model.step
+        HStack(spacing: 6) {
+            if model.isDone(step) { Image(systemName: "checkmark") }
+            title
+        }
+        .textStyle(.small)
+        .fontWeight(isCurrent ? .bold : .regular)
+        .foregroundStyle((isCurrent ? Palette.ink : Palette.quietInk).color)
+        .padding(.horizontal, isCurrent ? 12 : 8)
+        .frame(minHeight: 40)
+        .background(isCurrent ? Palette.surface.color : .clear, in: shape)
+        .overlay { if isCurrent { shape.strokeBorder(Palette.ink.color, lineWidth: 2) } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 }
 
@@ -65,69 +101,112 @@ private extension AppModel.Step {
     }
 }
 
+/// The buttons that lead on, at the bottom of each screen.
+struct BottomBar<Content: View>: View {
+    @Environment(\.isCompact) private var isCompact
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Flow(ends: .apart) { content }
+            .padding(.horizontal, 28).padding(.vertical, isCompact ? 8 : 16)
+    }
+}
+
+/// A question that has to be answered before anything else.
+struct Question<Buttons: View>: View {
+    @Environment(\.textScale) private var scale
+    let title: LocalizedStringKey
+    let text: LocalizedStringKey
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text(title).textStyle(.title)
+            Text(text).textStyle(.body)
+            // Far enough apart that nobody hits the wrong one.
+            Flow(ends: .apart, spacing: 24) { buttons }
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(32)
+        .frame(width: 720 * min(scale, 1.25))
+        .foregroundStyle(Palette.ink.color)
+        .background(Palette.canvas.color)
+    }
+}
+
 /// Shown when closing would lose something: a save under way, or choices that could not be kept.
 private struct ClosingSheet: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text(model.isSaving ? "Your video is still being saved." : "Your video is not saved yet.").font(.bigTitle)
-            Text(model.isEverythingChosenKept
+        Question(title: model.isSaving ? "Your video is still being saved." : "Your video is not saved yet.",
+                 text: model.isEverythingChosenKept
                  ? "If you close now, there will be no finished video yet. What you chose is kept for next time."
-                 : "If you close now, everything you chose will be lost. Your original photos and videos stay safe.")
-                .font(.bigBody)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("Keep Working") { model.isAskingToClose = false }
-                    .buttonStyle(.big(.primary))
-                    .keyboardShortcut(.defaultAction)
-                Button("Close Anyway") { Task { await model.closeAnyway() } }
-                    .buttonStyle(.big())
-            }
+                 : "If you close now, everything you chose will be lost. Your original photos and videos stay safe.") {
+            Button("Keep Working") { model.isAskingToClose = false }
+                .buttonStyle(.big(.primary))
+                .keyboardShortcut(.defaultAction)
+            Button("Close Anyway") { Task { await model.closeAnyway() } }
+                .buttonStyle(.big())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(32)
-        .frame(width: 680)
     }
 }
 
 /// Lists the files that could not be used and offers another try. The edit so far is untouched.
 private struct RejectionSheet: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.textScale) private var scale
+    @State private var height: CGFloat = 0
+    /// Return presses the button that has the focus. To begin with that is the one that leads on, not the first in the list.
+    @FocusState private var leadsOn: Bool
+    /// How high the window behind it is.
+    let room: CGFloat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text(model.isAboutLastTime ? "Some of your photos or videos need a look" : "Some photos or videos could not be added").font(.bigTitle)
+            Text(model.isAboutLastTime ? "Some of your photos or videos need a look" : "Some photos or videos could not be added").textStyle(.title)
+                .fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(model.rejections) { rejection in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(rejection.name).font(.bigHeading)
-                            Text(rejection.problem.message).font(.bigBody)
+                        VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(rejection.name).textStyle(.heading)
+                                Text(rejection.problem.message).textStyle(.body)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .accessibilityElement(children: .combine)
                         }
-                        .accessibilityElement(children: .combine)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(Palette.warningInk.color)
+                        .background(Palette.warning.color, in: .rect(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.warningEdge.color))
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
-            .frame(maxHeight: 320)
-            .fixedSize(horizontal: false, vertical: true)
+            // The buttons below stay on the screen, also on a small one.
+            .frame(height: min(height, max(120, room - 64 - 245 * scale)))
             if model.isAboutLastTime {
                 Text("Everything else is as you left it. If a photo or video is marked in your list, choose it again, or remove it.")
-                    .font(.bigBody)
+                    .textStyle(.body)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Go to the List") { model.rejections = [] }
                     .buttonStyle(.big(.primary))
                     .keyboardShortcut(.defaultAction)
+                    .focused($leadsOn)
             } else {
-                Text("What you already added is still here.").font(.bigBody)
-                HStack {
+                Text("What you already added is still here.").textStyle(.body)
+                Flow(ends: .apart) {
                     Button("Choose Another Photo or Video") {
                         model.rejections = []
                         // Let the sheet go away before the file window appears.
                         Task { model.chooseFiles() }
                     }
                     .buttonStyle(.big(.primary))
+                    .focused($leadsOn)
                     Button("Close") { model.rejections = [] }
                         .buttonStyle(.big())
                         .keyboardShortcut(.cancelAction)
@@ -135,6 +214,9 @@ private struct RejectionSheet: View {
             }
         }
         .padding(32)
-        .frame(width: 680)
+        .frame(width: 720 * min(scale, 1.25))
+        .foregroundStyle(Palette.ink.color)
+        .background(Palette.canvas.color)
+        .task { leadsOn = true }
     }
 }

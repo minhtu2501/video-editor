@@ -4,66 +4,108 @@ import SwiftUI
 
 struct PickView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.isCompact) private var isCompact
+    @Environment(\.textScale) private var scale
 
     var body: some View {
         if let clip = model.currentClip, let index = model.currentIndex {
+            let gap: CGFloat = isCompact ? 8 : 14, ring: CGFloat = 7 // room for the line around the button with the focus
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: 24) {
-                    VStack(spacing: 14) {
-                        Text("Number \(model.number(of: clip.id)) of \(model.clips.count) in your list: \(clip.url.friendlyName)")
-                            .font(.bigHeading)
-                            .lineLimit(1).truncationMode(.middle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        PlayerScreen(loadingMessage: "Opening your video…")
-                        SeekBar(duration: clip.duration) { width in
-                            // The kept parts, in green.
-                            ForEach(Array(clip.keptRanges.enumerated()), id: \.offset) { _, range in
-                                Rectangle().fill(Color(red: 0.08, green: 0.55, blue: 0.27))
-                                    .frame(width: max(4, width * range.duration.seconds / clip.duration.seconds))
-                                    .offset(x: width * range.start.seconds / clip.duration.seconds)
+                    VStack(spacing: 0) {
+                        Fitting {
+                            VStack(spacing: gap) {
+                                heading(for: clip, index: index)
+                                PlayerScreen(loadingMessage: "Opening your video…")
+                                    .overlay(alignment: .topLeading) { keepingNow(clip) }
+                                SeekBar(duration: clip.duration) { width in
+                                    // The kept parts, in green.
+                                    ZStack(alignment: .leading) {
+                                        ForEach(Array(clip.keptRanges.enumerated()), id: \.offset) { _, range in
+                                            Rectangle().fill(Palette.kept.color)
+                                                .frame(width: max(4, width * range.duration.seconds / clip.duration.seconds))
+                                                .offset(x: width * range.start.seconds / clip.duration.seconds)
+                                        }
+                                    }
+                                }
+                                playingButtons
                             }
+                            .padding(.top, gap).padding(.bottom, ring)
                         }
-                        controls()
+                        // What this screen is for stays in sight, however little room there is.
+                        keepingButtons.padding(.top, max(6, gap - ring)).padding(.bottom, gap)
                     }
-                    KeptParts(clip: clip).frame(width: 320)
+                    KeptParts(clip: clip).frame(width: (isCompact ? 290 : 320) * min(scale, 1.2)).padding(.vertical, gap)
                 }
-                .padding(.horizontal, 28).padding(.vertical, 18)
+                .padding(.horizontal, 28)
                 Divider()
                 navigation(index: index)
             }
         }
     }
 
-    private func controls() -> some View {
-        let player = model.player
-        let isReady = player.state == .ready
-        return VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                PlayPauseButton()
-                Button { player.goBack(seconds: 5) } label: { Label("Go Back 5 Seconds", systemImage: "gobackward.5") }
-                    .buttonStyle(.big())
-                Button { player.startOver() } label: { Label("Play From Start", systemImage: "backward.end.fill") }
-                    .buttonStyle(.big())
+    private func heading(for clip: Clip, index: Int) -> some View {
+        // With photos in between, the number in the list does not tell how many videos are left.
+        let videos = Text("Video \(index + 1) of \(model.videos.count)").textStyle(.body).foregroundStyle(Palette.quietInk.color).fixedSize()
+        func line(_ title: Text, _ hasVideos: Bool) -> some View {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                title.textStyle(.heading).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                if hasVideos { videos }
             }
-            .disabled(!isReady)
-            HStack(spacing: 12) {
-                Button { model.keepFromHere() } label: { Label("Keep From Here", systemImage: "scissors") }
-                    .buttonStyle(.big(.keep))
-                    .keyboardShortcut("k")
-                    .disabled(!model.canKeepFromHere)
-                Button { model.stopKeepingHere() } label: { Label("Stop Keeping Here", systemImage: "stop.fill") }
-                    .buttonStyle(.big(.stop))
-                    .keyboardShortcut("l")
-                    .disabled(!model.canStopKeepingHere)
-            }
+        }
+        // The name is what tells one video from another, so it goes before the numbers when there is little room.
+        return ViewThatFits(in: .horizontal) {
+            line(Text("Number \(model.number(of: clip.id)) of \(model.clips.count) in your list: \(clip.url.friendlyName)"),
+                 model.videos.count < model.clips.count)
+            line(Text(verbatim: clip.url.friendlyName), true)
         }
     }
 
+    /// While a part has no end yet. Lies on the picture, so that nothing moves when it comes and goes.
+    @ViewBuilder private func keepingNow(_ clip: Clip) -> some View {
+        if let moment = clip.unfinishedMoment, model.player.state == .ready {
+            Label("Keeping from \(moment.start.onTheClock)", systemImage: "record.circle")
+                .textStyle(.label)
+                .foregroundStyle(Palette.onFill.color)
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .background(Palette.keep.color, in: .capsule)
+                .overlay(Capsule().strokeBorder(.white, lineWidth: 1.5))
+                .padding(10)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true) // the part itself says it
+        }
+    }
+
+    private var playingButtons: some View {
+        let player = model.player
+        return Flow {
+            PlayPauseButton()
+            Button { player.goBack(seconds: 5) } label: { Label("Back 5 Seconds", systemImage: "gobackward.5") }
+            Button { player.goBack(seconds: -5) } label: { Label("Ahead 5 Seconds", systemImage: "goforward.5") }
+            Button { player.startOver() } label: { Label("From Start", systemImage: "backward.end.fill") }
+        }
+        .buttonStyle(.big())
+        .disabled(player.state != .ready)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var keepingButtons: some View {
+        Flow {
+            Button { model.keepFromHere() } label: { Label("Keep From Here", systemImage: "flag.fill") }
+                .buttonStyle(.big(.keep))
+                .disabled(!model.canKeepFromHere)
+            Button { model.stopKeepingHere() } label: { Label("Stop Keeping Here", systemImage: "stop.fill") }
+                .buttonStyle(.big(.stop))
+                .disabled(!model.canStopKeepingHere)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     private func navigation(index: Int) -> some View {
-        HStack(spacing: 12) {
+        BottomBar {
             Button { model.show(.choose) } label: { Label("Back to the List", systemImage: "square.grid.2x2") }
                 .buttonStyle(.big())
-            Spacer()
             if index > 0 {
                 Button { model.showNeighbor(-1) } label: { Label("Previous Video", systemImage: "arrow.left") }
                     .buttonStyle(.big())
@@ -78,7 +120,6 @@ struct PickView: View {
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(.horizontal, 28).padding(.vertical, 18)
     }
 }
 
@@ -88,13 +129,14 @@ private struct KeptParts: View {
     let clip: Clip
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Parts you are keeping").font(.bigHeading)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Parts you are keeping").textStyle(.heading)
             if clip.isKeptInFull {
                 KeptSummary(clip: clip)
                 Text("To keep only the best parts, play the video and press “Keep From Here” when a good part starts.")
-                    .font(.bigBody)
-                Spacer()
+                    .textStyle(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             } else {
                 ScrollViewReader { scroller in
                     ScrollView {
@@ -106,7 +148,7 @@ private struct KeptParts: View {
                     }
                     // Keep the part being marked in view.
                     .onChange(of: clip.unfinishedMoment?.id) { _, id in
-                        if let id { withAnimation { scroller.scrollTo(id) } }
+                        if let id { animated { scroller.scrollTo(id) } }
                     }
                 }
             }
@@ -117,35 +159,40 @@ private struct KeptParts: View {
     private func card(for moment: Moment, number: Int) -> some View {
         let range = clip.range(of: moment)
         return VStack(alignment: .leading, spacing: 10) {
-            Thumbnail(clip: clip, time: moment.start).frame(width: 180)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Part \(number): \(range.duration.inWords)").font(.system(size: 20, weight: .semibold))
-                if moment.end == nil {
-                    Text("Keeps going to the end of the video. Press “Stop Keeping Here” where the good part ends.")
-                        .font(.system(size: 18))
-                        .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                Thumbnail(clip: clip, time: moment.start).frame(width: 112)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Part \(number)").textStyle(.label)
+                    Text(verbatim: "\(range.start.onTheClock) – \(range.end.onTheClock)").textStyle(.body).monospacedDigit()
                 }
+                .fixedSize()
             }
-            .accessibilityElement(children: .combine)
-            let watch = Button { model.player.play(range) } label: { Label("Watch", systemImage: "play.fill") }
-                .accessibilityLabel("Watch, part \(number)")
-                .disabled(model.player.state != .ready)
-            if clip.moments.count > 1 {
-                HStack(spacing: 8) {
-                    watch
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Part \(number): \(range.duration.inWords)")
+            .accessibilityValue("From \(range.start.words(atLeast: 0)) to \(range.end.words(atLeast: 0))")
+            if moment.end == nil {
+                Text("Keeps going to the end of the video. Press “Stop Keeping Here” where the good part ends.")
+                    .textStyle(.small)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Flow(ends: .leading, spacing: 8) {
+                Button { model.player.play(range) } label: { Label("Watch", systemImage: "play.fill") }
+                    .accessibilityLabel("Watch, part \(number)")
+                    .disabled(model.player.state != .ready)
+                if clip.moments.count > 1 {
                     Button { model.remove(moment) } label: { Label("Remove", systemImage: "xmark") }
+                        .buttonStyle(.big(.remove))
                         .accessibilityLabel("Remove, part \(number)")
                 }
-            } else {
-                // Without its last part the clip is kept in full again, which "Remove" would not tell.
-                watch
-                Button { model.remove(moment) } label: { Label("Keep the Whole Video", systemImage: "arrow.uturn.backward") }
+                if clip.moments.count == 1 {
+                    // Without its last part the clip is kept in full again, which "Remove" would not tell.
+                    Button { model.remove(moment) } label: { Label("Keep the Whole Video", systemImage: "arrow.uturn.backward") }
+                }
             }
         }
         .buttonStyle(.big())
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.25)))
+        .card()
     }
 }
