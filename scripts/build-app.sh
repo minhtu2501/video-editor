@@ -13,32 +13,37 @@ app="$folder/My Video.app"
 id=com.minhtu2501.video-editor
 
 is_ours() { [ ! -L "$1" ] && [ "$(plutil -extract CFBundleIdentifier raw "$1/Contents/Info.plist" 2>/dev/null)" = "$id" ]; }
+is_there() { [ -e "$1" ] || [ -L "$1" ]; }
+# Tells this very item from any other, whatever its name. Does not follow links.
+identity() { stat -f %d:%i "$1" 2>/dev/null; }
 
-# Everything below runs while holding a lock, which the system lets go of however this ends.
-if [ "${MY_VIDEO_LOCKED:-}" != yes ]; then
-    status=0
-    MY_VIDEO_LOCKED=yes lockf -ks -t 0 "${TMPDIR:-/tmp}/$id.lock" "$PWD/scripts/build-app.sh" "$@" || status=$?
-    [ "$status" != 75 ] || fail "Another build or installation is still running."
-    exit "$status"
-fi
+hold_lock "$@"
 
 make_folder "$folder"
-[ ! -e "$app" ] && [ ! -L "$app" ] || is_ours "$app" || fail "“$app” is a different app."
+! is_there "$app" || is_ours "$app" || fail "“${app}” is a different app."
 
 work="$(mktemp -d "$folder/.my-video.XXXXXX")"
+new="${work}/new/My Video.app"
+new_identity=""
+old_identity=""
 finish() {
-    # Stopped halfway through the swap: bring the earlier copy back.
-    if [ -e "$work/old" ] && [ "${swapped:-}" != yes ]; then
-        rename_to "$work/old" "$app" || { echo "The earlier copy is safe in “$work/old”." >&2; return; }
+    # From the moment of the exchange, `new` may hold something that belongs to someone else. Only delete what is
+    # certainly the app just built or the earlier copy it took the place of.
+    if [ -n "$new_identity" ] && is_there "$new"; then
+        local found; found="$(identity "$new")" || found=unknown
+        if [ "$found" != "$new_identity" ] && ! { [ "$found" = "$old_identity" ] && is_ours "$new"; }; then
+            echo "Something else had the name “${app}”. It is safe in “${work}/new”." >&2
+            exit 1
+        fi
     fi
     rm -rf "$work"
+    [ "${complete:-}" = yes ] || exit 1 # bash may otherwise end some errors as a success
 }
 trap finish EXIT
 
 swift build -c release --arch arm64 --product VideoEditor
 binary="$(swift build -c release --arch arm64 --product VideoEditor --show-bin-path)/VideoEditor"
 
-new="$work/new/My Video.app"
 mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
 cp "$binary" "$new/Contents/MacOS/"
 cp Sources/VideoEditor/Resources/Info.plist "$new/Contents/"
@@ -49,7 +54,20 @@ codesign --force --sign - "$new"
 codesign --verify --strict "$new"
 is_ours "$new"
 
-if [ -e "$app" ]; then rename_to "$app" "$work/old"; fi
-rename_to "$new" "$app"
-swapped=yes
+if is_there "$app"; then
+    old_identity="$(identity "$app")"
+    is_ours "$app" || fail "“${app}” is a different app."
+    new_identity="$(identity "$new")"
+    move swap "$new" "$app" || fail "The new app could not take the place of the earlier one."
+    if [ "$(identity "$new")" != "$old_identity" ] || ! is_ours "$new"; then
+        # Something else took the name just before. Put it back, unless the name has changed hands yet again.
+        [ "$(identity "$app")" = "$new_identity" ] && move swap "$new" "$app" || exit 1
+        [ "$(identity "$new")" = "$new_identity" ] || exit 1
+        fail "Something else took the name “${app}”."
+    fi
+else
+    new_identity="$(identity "$new")"
+    move new "$new" "$app" || fail "The new app could not be put in place."
+fi
+complete=yes
 echo "Built $app"

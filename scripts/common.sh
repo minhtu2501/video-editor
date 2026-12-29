@@ -10,5 +10,14 @@ make_folder() {
     [ "$(cd "$1" 2>/dev/null && pwd -P)" = "$1" ] || fail "“$1” points to another place."
 }
 
-# Gives something exactly this name. `mv` would put it inside a folder that has the name already.
-rename_to() { perl -e 'rename $ARGV[0], $ARGV[1] or die "Could not make $ARGV[1]: $!\n"' "$1" "$2"; }
+# Moves something in a single step; see move.swift. `mv` would put it inside a folder that has the name already.
+move() { swift scripts/move.swift "$@"; }
+
+# Runs the calling script again while holding a lock, which the system lets go of however that ends.
+hold_lock() {
+    [ "${MY_VIDEO_LOCKED:-}" != yes ] || return 0
+    local status=0
+    MY_VIDEO_LOCKED=yes lockf -ks -t 0 "${TMPDIR:-/tmp}/com.minhtu2501.video-editor.lock" "$PWD/scripts/$(basename "$0")" "$@" || status=$?
+    [ "$status" != 75 ] || fail "Another build or installation is still running."
+    exit "$status"
+}

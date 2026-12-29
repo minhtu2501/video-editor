@@ -17,7 +17,7 @@ failures=0
 # Runs a script with the temporary home, and with the commands in $box/broken failing.
 try() { HOME="$box/home" PATH="$box/broken:$PATH" "$@" >"$box/log" 2>&1; }
 check() {
-    if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; sed 's/^/      /' "$box/log"; failures=$((failures + 1)); fi
+    if eval "$2" && ! grep -q "unbound variable\|syntax error" "$box/log"; then echo "ok    $1"; else echo "FAIL  $1"; sed 's/^/      /' "$box/log"; failures=$((failures + 1)); fi
 }
 # A stand-in for an app that is already installed.
 put_app() {
@@ -50,15 +50,53 @@ try scripts/install.sh
 check "keeps the earlier copy when building fails" '[ $? != 0 ] && '"$old_is_there && $nothing_left"
 repair
 
-# Lets the earlier copy be moved away and then fails to put the new one in its place.
-break_command perl 'case "$3" in *new/*) exit 1;; esac; exec /usr/bin/perl "$@"'
-try scripts/install.sh
-check "brings the earlier copy back when putting the new one in place fails" '[ $? != 0 ] && '"$old_is_there && $nothing_left"
-repair
+# In the checks below another program changes the name, or a step fails, just before the given step of the script.
+before() { break_command swift 'case "$*" in '"$1"') '"$2"';; esac; exec /usr/bin/swift "$@"'; }
+mkdir -p "$box/theirs/Contents"
+plutil -create xml1 "$box/theirs/Contents/Info.plist"
+plutil -insert CFBundleIdentifier -string com.example.other "$box/theirs/Contents/Info.plist"
+echo theirs > "$box/theirs/Contents/marker"
+they_take_the_name="mv '$app' '$box/moved'; cp -R '$box/theirs' '$app'"
+theirs_is_there='[ "$(cat "$app/Contents/marker")" = theirs ] && [ "$(cat "$box/moved/Contents/marker")" = old ]'
 
-break_command perl 'case "$3" in *new/*) mkdir -p "$4/theirs";; esac; exec /usr/bin/perl "$@"'
+before '*move.swift\ swap*' 'exit 1'
 try scripts/install.sh
-check "keeps both when something else takes the name in the middle" '[ $? != 0 ] && [ "$(ls "$app")" = theirs ] && [ -z "$(ls "$app/theirs")" ] && [ "$(cat "$apps"/.my-video.*/old/Contents/marker)" = old ]'
+check "keeps the earlier copy when exchanging it fails" '[ $? != 0 ] && '"$old_is_there && $nothing_left"
+
+before '*--show-bin-path*' "$they_take_the_name"
+try scripts/install.sh
+check "leaves alone another app that takes the name during the build" '[ $? != 0 ] && '"$theirs_is_there && $nothing_left"
+rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
+
+before '*move.swift\ swap*' "[ -e '$box/moved' ] || { $they_take_the_name; }"
+try scripts/install.sh
+check "puts back another app that takes the name at the last moment" '[ $? != 0 ] && '"$theirs_is_there && $nothing_left"
+rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
+
+before '*move.swift\ swap*' "[ ! -e '$box/moved' ] || exit 1; $they_take_the_name"
+try scripts/install.sh
+check "keeps another app and says where when it cannot be put back" '[ $? != 0 ] && [ "$(cat "$apps"/.my-video.*/new/*/Contents/marker)" = theirs ] && grep -q "\.my-video\..*/new" "$box/log"'
+rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
+theirs_is_kept='[ "$(cat "$apps"/.my-video.*/new/*/Contents/marker)" = theirs ] && grep -q "\.my-video\..*/new" "$box/log"'
+
+before '*move.swift\ swap*' "[ -e '$box/new' ] || { $they_take_the_name; /usr/bin/swift \"\$@\"; mv '$app' '$box/new'; mkdir '$app'; echo later > '$app/marker'; exit 0; }"
+try scripts/install.sh
+check "keeps both when the name changes hands again before putting back" '[ $? != 0 ] && [ "$(cat "$app/marker")" = later ] && '"$theirs_is_kept"
+rm -rf "$box/moved" "$box/new"; put_app com.minhtu2501.video-editor
+
+before '*move.swift\ swap*' "$they_take_the_name; /usr/bin/swift \"\$@\"; kill -TERM \$PPID; exit 0"
+try scripts/install.sh
+check "keeps another app when stopped right after the exchange" '[ $? != 0 ] && '"$theirs_is_kept"
+rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
+
+before '*move.swift\ swap*' "[ -e '$box/moved' ] || { cp -R '$app' '$box/moved'; mv '$app' '$box/first'; mv '$box/moved' '$app'; mv '$box/first' '$box/moved'; echo second > '$app/Contents/marker'; }"
+try scripts/install.sh
+check "puts back a different copy of this app too" '[ $? != 0 ] && [ "$(cat "$app/Contents/marker")" = second ] && '"$nothing_left"
+rm -rf "$box/moved" "$apps"; mkdir "$apps"
+
+before '*move.swift\ new*' "mkdir '$app'"
+try scripts/install.sh
+check "leaves alone an empty folder that takes the name during a first install" '[ $? != 0 ] && [ -d "$app" ] && [ -z "$(ls -A "$app")" ] && '"$nothing_left"
 repair
 put_app com.minhtu2501.video-editor
 
@@ -93,6 +131,11 @@ echo old > "$zip"
 break_command ditto 'exit 1'
 try scripts/share.sh
 check "keeps the earlier zip when packing fails" '[ $? != 0 ] && [ "$(cat "$zip")" = old ] && '"$nothing_left"
+repair
+
+break_command ditto "env -u MY_VIDEO_LOCKED scripts/build-app.sh && touch '$box/got-in'; exec /usr/bin/ditto \"\$@\""
+try scripts/share.sh
+check "lets no other build in while packing" '[ $? = 0 ] && [ ! -e "$box/got-in" ] && '"$nothing_left"
 repair
 
 try scripts/share.sh
