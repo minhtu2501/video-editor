@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import EditorCore
 
-struct MovieSaverTests {
+@Suite(.serialized) struct MovieSaverTests {
     let folder = try! TemporaryFolder()
 
     private func clip(frames: Int = 10) async throws -> Clip { try await Fixture(frames: frames, sound: .init()).clip(in: folder) }
@@ -161,6 +161,20 @@ struct MovieSaverTests {
             }
         }
         await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(try saved == [])
+    }
+
+    /// The first moments matter most: that is when stopping once got stuck forever.
+    @Test(.timeLimit(.minutes(1))) func stoppingAtAnyMomentIsQuick() async throws {
+        let clip = try await clip(frames: 300), destination = try destination()
+        for milliseconds in 0..<60 {
+            let task = Task { try await MovieSaver.save([clip], to: destination) }
+            try await Task.sleep(for: .milliseconds(milliseconds))
+            task.cancel()
+            let stopped = ContinuousClock.now
+            await #expect(throws: CancellationError.self) { try await task.value }
+            #expect(ContinuousClock.now - stopped < .seconds(2))
+        }
         #expect(try saved == [])
     }
 

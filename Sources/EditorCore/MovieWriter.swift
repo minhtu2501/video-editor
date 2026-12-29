@@ -16,10 +16,10 @@ enum MovieWriter {
         let job = try Job(assembly, url: url)
         do {
             try await withTaskCancellationHandler {
-                async let pictures: Void = job.feed(job.videoInput) {
+                async let pictures: Void = job.feed(job.videoInput, from: job.videoReader) {
                     try job.nextPicture(of: pictureCount, progress: progress)
                 }
-                async let sound: Void = job.feed(job.audioInput) {
+                async let sound: Void = job.feed(job.audioInput, from: job.audioReader) {
                     try job.nextSound(of: pictureCount * samplesPerPicture)
                 }
                 _ = await (pictures, sound)
@@ -34,12 +34,15 @@ enum MovieWriter {
         }
     }
 
-    /// Each input and its counters are only touched from its own queue; the reader and writer allow that.
+    /// Pictures and sound each have their own reader, input and counters, only touched from their own queue. With one
+    /// reader for both, each would wait for the other, and stopping could get stuck: a reader must not be cancelled
+    /// while something is being read from it.
     private final class Job: @unchecked Sendable {
         let writer: AVAssetWriter
         let videoInput: AVAssetWriterInput
         let audioInput: AVAssetWriterInput
-        private let reader: AVAssetReader
+        let videoReader: AVAssetReader
+        let audioReader: AVAssetReader
         private let videoOutput: AVAssetReaderVideoCompositionOutput
         private let audioOutput: AVAssetReaderAudioMixOutput?
         private let soundFormat: CMAudioFormatDescription
@@ -54,13 +57,14 @@ enum MovieWriter {
 
         init(_ assembly: Assembly, url: URL) throws {
             let composition = assembly.composition
-            reader = try AVAssetReader(asset: composition)
+            videoReader = try AVAssetReader(asset: composition)
+            audioReader = try AVAssetReader(asset: composition)
             videoOutput = AVAssetReaderVideoCompositionOutput(
                 videoTracks: composition.tracks(withMediaType: .video),
                 videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
             videoOutput.videoComposition = assembly.videoComposition
             videoOutput.alwaysCopiesSampleData = false
-            reader.add(videoOutput)
+            videoReader.add(videoOutput)
 
             let pcm: [String: Any] = [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2,
@@ -70,7 +74,7 @@ enum MovieWriter {
             soundFormat = AVAudioFormat(settings: pcm)!.formatDescription
             let soundTracks = composition.tracks(withMediaType: .audio)
             audioOutput = soundTracks.isEmpty ? nil : AVAssetReaderAudioMixOutput(audioTracks: soundTracks, audioSettings: pcm)
-            if let audioOutput { reader.add(audioOutput) }
+            if let audioOutput { audioReader.add(audioOutput) }
 
             writer = try AVAssetWriter(url: url, fileType: .mp4)
             writer.shouldOptimizeForNetworkUse = true
@@ -98,11 +102,7 @@ enum MovieWriter {
             writer.add(videoInput)
             writer.add(audioInput)
 
-            guard reader.startReading() else { throw reader.error ?? SaveProblem.failed }
-            guard writer.startWriting() else {
-                reader.cancelReading()
-                throw writer.error ?? SaveProblem.failed
-            }
+            guard writer.startWriting() else { throw writer.error ?? SaveProblem.failed }
             writer.startSession(atSourceTime: .zero)
         }
 
@@ -111,14 +111,13 @@ enum MovieWriter {
         private var isFinishing = false
         private var failure: (any Error)? { lock.withLock { firstFailure } }
 
-        /// Ends both sides. Pictures and sound wait for each other inside the reader, so neither may stop alone.
+        /// Both sides notice this before their next picture or stretch of sound.
         func stop(because error: any Error) {
             lock.withLock {
                 if firstFailure == nil { firstFailure = error }
                 // Not while feeding: the writer must not be cancelled in the middle of an `append`.
                 if isFinishing { writer.cancelWriting() }
             }
-            reader.cancelReading()
         }
 
         /// Completes the file, or throws if anything stopped the work before the file was complete.
@@ -138,11 +137,14 @@ enum MovieWriter {
         /// Feeds an input whenever it has room, until `next` runs out. Reading blocks its thread, so this
         /// stays off Swift's shared threads. It polls because the callback of `requestMediaDataWhenReady`
         /// never comes back once writing stops.
-        func feed(_ input: AVAssetWriterInput, next: @escaping @Sendable () throws -> CMSampleBuffer?) async {
-            nonisolated(unsafe) let input = input
+        func feed(_ input: AVAssetWriterInput, from reader: AVAssetReader,
+                  next: @escaping @Sendable () throws -> CMSampleBuffer?) async {
+            nonisolated(unsafe) let input = input, reader = reader
             await withCheckedContinuation { continuation in
                 DispatchQueue(label: "EditorCore.MovieWriter", qos: .userInitiated).async {
                     do {
+                        // Nothing to read when there is no sound at all.
+                        if !reader.outputs.isEmpty, !reader.startReading() { throw reader.error ?? SaveProblem.failed }
                         while self.failure == nil {
                             guard self.writer.status == .writing else { throw self.writer.error ?? SaveProblem.failed }
                             guard input.isReadyForMoreMediaData else { usleep(2000); continue }
@@ -152,6 +154,7 @@ enum MovieWriter {
                     } catch {
                         self.stop(because: error)
                     }
+                    if reader.status == .reading { reader.cancelReading() }
                     continuation.resume()
                 }
             }
@@ -167,7 +170,7 @@ enum MovieWriter {
                     guard let image = sample.imageBuffer else { throw SaveProblem.failed }
                     waitingPicture = (Int(sample.presentationTimeStamp.convertScale(30, method: .default).value), image)
                 } else {
-                    guard reader.status != .failed, reader.status != .cancelled else { throw reader.error ?? SaveProblem.failed }
+                    guard videoReader.status != .failed else { throw videoReader.error ?? SaveProblem.failed }
                     picturesAreOver = true
                 }
             }
@@ -189,7 +192,7 @@ enum MovieWriter {
                     let start = sample.presentationTimeStamp.convertScale(CMTimeScale(sampleRate), method: .default).value
                     waitingSound = (Int(start), try sample.dataBuffer?.dataBytes() ?? Data())
                 } else {
-                    if reader.status == .failed || reader.status == .cancelled { throw reader.error ?? SaveProblem.failed }
+                    if audioReader.status == .failed { throw audioReader.error ?? SaveProblem.failed }
                     soundIsOver = true
                 }
             }
