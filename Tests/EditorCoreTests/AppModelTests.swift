@@ -344,30 +344,44 @@ import Testing
     // MARK: The saved video
 
     /// "Watch", "Send" and "Show in Finder" ask this first.
-    @Test(arguments: ["touched", "deleted", "renamed", "replaced"]) func onlyTheSavedVideoItselfIsSent(fate: String) async throws {
+    @Test(arguments: ["tagged", "moved and put back", "deleted", "renamed", "replaced", "replaced by a copy", "replaced by a link", "changed"]) func onlyTheSavedVideoItselfIsSent(fate: String) async throws {
         let model = try await modelWithOneVideo(frames: 30), files = FileManager.default
         _ = try startSaving(model)
         while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
         guard case .done(let url) = model.saving, let video = model.savedVideo else { Issue.record("not saved"); return }
         #expect(model.isSavedVideoThere() && video.url == url)
-        _ = try await video.thumbnail()
+        _ = try await video.poster()
         let elsewhere = folder.url.appending(path: "elsewhere.mp4")
         switch fate {
-        case "touched": try files.setAttributes([.modificationDate: Date.distantPast], ofItemAtPath: url.path)
+        case "tagged": try #require(setxattr(url.path, "com.apple.metadata:_kMDItemUserTags", "x", 1, 0, 0) == 0)
+        case "moved and put back":
+            try files.moveItem(at: url, to: elsewhere)
+            #expect(model.savedVideo?.isThere == false)
+            try files.moveItem(at: elsewhere, to: url)
         case "deleted": try files.removeItem(at: url)
         case "renamed": try files.moveItem(at: url, to: elsewhere)
+        case "replaced by a copy":
+            try files.moveItem(at: url, to: elsewhere)
+            try files.copyItem(at: elsewhere, to: url)
+        case "replaced by a link":
+            try files.moveItem(at: url, to: elsewhere)
+            try files.createSymbolicLink(at: url, withDestinationURL: elsewhere)
+        case "changed":
+            let file = try FileHandle(forUpdating: url)
+            try file.write(contentsOf: Data([0]))
+            try file.close()
         default:
             try files.removeItem(at: url)
             try files.copyItem(at: try await Fixture(id: 2, frames: 30, fileType: .mp4).write(in: folder), to: url)
         }
-        if fate == "touched" { return #expect(model.isSavedVideoThere()) } // still the same
+        if ["tagged", "moved and put back"].contains(fate) { return #expect(model.isSavedVideoThere()) } // still the same
         #expect(!model.isSavedVideoThere())
         guard case .gone(url) = model.saving else { Issue.record("\(model.saving as Any)"); return }
-        await #expect(throws: ClipProblem.self) { _ = try await video.thumbnail() } // no picture of another one
+        await #expect(throws: ClipProblem.self) { _ = try await video.poster() } // no picture of another one
         // It can be saved once more, and what has the name by now stays.
         model.save()
         _ = await model.stopSaving()
-        #expect(files.fileExists(atPath: url.path) == (fate == "replaced"))
+        #expect(files.fileExists(atPath: url.path) == (!["deleted", "renamed"].contains(fate)))
         #expect(model.clips.count == 1)
     }
 

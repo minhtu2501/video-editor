@@ -903,19 +903,19 @@
         }
       }
     },
-    "It was in the folder “%@” with the name “%@”. It may have been moved, renamed or deleted." : {
+    "It was in the folder “%@” with the name “%@”. It may have been moved, renamed, changed or deleted." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It was in the folder “%1$@” with the name “%2$@”. It may have been moved, renamed or deleted."
+            "value" : "It was in the folder “%1$@” with the name “%2$@”. It may have been moved, renamed, changed or deleted."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Video từng nằm trong thư mục “%1$@” với tên “%2$@”. Có thể video đã được chuyển đi, đổi tên hoặc bị xóa."
+            "value" : "Video từng nằm trong thư mục “%1$@” với tên “%2$@”. Có thể video đã được chuyển đi, đổi tên, thay đổi hoặc bị xóa."
           }
         }
       }

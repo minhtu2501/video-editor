@@ -18,9 +18,9 @@ import Testing
 
     @Test func savingTwiceMakesTwoFilesAndNothingElse() async throws {
         let clip = try await clip()
-        let first = try await MovieSaver.save([clip], to: destination())
+        let first = try await MovieSaver.save([clip], to: destination()).url
         let before = try Data(contentsOf: first)
-        let second = try await MovieSaver.save([clip], to: destination())
+        let second = try await MovieSaver.save([clip], to: destination()).url
         #expect(first.lastPathComponent == "My Video.mp4")
         #expect(second.lastPathComponent == "My Video 2.mp4")
         #expect(try saved == ["My Video 2.mp4", "My Video.mp4"])
@@ -38,7 +38,7 @@ import Testing
             }
             let shown = try destination().firstFree
             #expect(shown.name == expected)
-            #expect(try await MovieSaver.save([clip], to: shown) == shown.url)
+            #expect(try await MovieSaver.save([clip], to: shown).url == shown.url)
         }
     }
 
@@ -49,8 +49,8 @@ import Testing
             if stage == .publishing { try? Data("someone else's".utf8).write(to: taken) }
         }
         #expect(try String(contentsOf: taken, encoding: .utf8) == "someone else's")
-        #expect(published.lastPathComponent == "My Video 2.mp4")
-        #expect(try await DecodedVideo(published).markers.count == 10)
+        #expect(published.url.lastPathComponent == "My Video 2.mp4")
+        #expect(try await DecodedVideo(published.url).markers.count == 10)
         #expect(try saved == ["My Video 2.mp4", "My Video.mp4"])
     }
 
@@ -61,7 +61,7 @@ import Testing
         #expect(await failure(of: clip, to: destination) as? ClipProblem == .missing)
         try FileManager.default.moveItem(at: hidden, to: clip.url)
         try Data("someone else's".utf8).write(to: taken)
-        #expect(try await MovieSaver.save([clip], to: destination).lastPathComponent == "My Video 2.mp4")
+        #expect(try await MovieSaver.save([clip], to: destination).url.lastPathComponent == "My Video 2.mp4")
         #expect(try String(contentsOf: taken, encoding: .utf8) == "someone else's")
     }
 
@@ -85,10 +85,31 @@ import Testing
         }
         let clip = Clip(media: .video(original), duration: made.duration, pictureStarts: made.pictureStarts)
         let before = try Data(contentsOf: original)
-        let url = try await MovieSaver.save([clip], to: destination)
+        let url = try await MovieSaver.save([clip], to: destination).url
         #expect(url.lastPathComponent == destination.name + " 2.mp4")
         #expect(try Data(contentsOf: original) == before)
         #expect(try saved == [destination.name + " 2.mp4", "My Video.mp4"].sorted())
+    }
+
+    /// A long video, of which `FileStamp` only reads some places. The other file differs in one of the places in between, or in
+    /// nothing at all.
+    @Test(arguments: [false, true]) func anotherFileIsNeverTakenForTheSavedVideo(isExactCopy: Bool) async throws {
+        let url = try destination().folder.appending(path: "My Video.mp4"), other = folder.url.appending(path: "other.mp4")
+        var data = try Data(contentsOf: try await Fixture(frames: 30, fileType: .mp4).write(in: folder))
+        let end = data.count
+        data += withUnsafeBytes(of: UInt32(13_000_000).bigEndian) { Data($0) } + Data("free".utf8) + Data(count: 13_000_000 - 8) // unused room
+        try data.write(to: url)
+        let video = try #require(SavedVideo(finished: url)), stamp = try FileStamp(of: url)
+        #expect(video.isThere)
+        if !isExactCopy { data[end + 4_500_000] = 1 }
+        try data.write(to: other)
+        let date = try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate]!
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: other.path)
+        #expect(rename(other.path, url.path) == 0)
+        #expect(try stamp == FileStamp(of: url)) // which is why that one is not asked
+        #expect(!video.isThere)
+        await #expect(throws: ClipProblem.missing) { _ = try await video.poster() }
+        #expect(try await DecodedVideo(url).markers.count == 30)
     }
 
     /// Most USB sticks: they have no way to name a file without risking the one already there.
@@ -229,7 +250,7 @@ import Testing
                 if reached == .published { withUnsafeCurrentTask { $0?.cancel() } }
             }
         }
-        #expect(try await task.value.lastPathComponent == "My Video.mp4")
+        #expect(try await task.value.url.lastPathComponent == "My Video.mp4")
         #expect(try saved == ["My Video.mp4"])
     }
 
@@ -269,7 +290,7 @@ import Testing
         #expect(!name.unicodeScalars.contains { $0 == "/" || $0 == ":" })
         // Saving there would go wrong if a separator were left.
         try FileManager.default.createDirectory(at: folder.appending(path: "Test"), withIntermediateDirectories: false)
-        let url = try await MovieSaver.save([try await clip()], to: .init(folder: folder, name: name)) { _ in }
+        let url = try await MovieSaver.save([try await clip()], to: .init(folder: folder, name: name)) { _ in }.url
         let visible = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
         #expect(visible.map(\.lastPathComponent).sorted() == ["Test", url.lastPathComponent].sorted())
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "Test").path).isEmpty)
@@ -280,7 +301,7 @@ import Testing
         #expect(name.utf8.count <= 200 && name.allSatisfy { $0 == "ễ" })
         let destination = MovieSaver.Destination(folder: try destination().folder, name: name)
         let clip = try await clip()
-        #expect(try await MovieSaver.save([clip], to: destination) { _ in }.lastPathComponent == name + ".mp4")
-        #expect(try await MovieSaver.save([clip], to: destination) { _ in }.lastPathComponent == name + " 2.mp4")
+        #expect(try await MovieSaver.save([clip], to: destination) { _ in }.url.lastPathComponent == name + ".mp4")
+        #expect(try await MovieSaver.save([clip], to: destination) { _ in }.url.lastPathComponent == name + " 2.mp4")
     }
 }

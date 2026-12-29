@@ -57,7 +57,7 @@ public enum MovieSaver {
     }
 
     public static func save(_ clips: [Clip], to destination: Destination,
-                            progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> URL {
+                            progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> SavedVideo {
         try await save(clips, to: destination, progress: progress) { _ in }
     }
 
@@ -66,7 +66,7 @@ public enum MovieSaver {
 
     static func save(_ clips: [Clip], to destination: Destination,
                      progress: @escaping @Sendable (Double) -> Void,
-                     reaching: (Stage) -> Void) async throws -> URL {
+                     reaching: (Stage) -> Void) async throws -> SavedVideo {
         // On the same disk as the result, so that publishing is a single rename. A folder of its own,
         // because AVFoundation adds scratch files next to the one it writes.
         let workFolder = destination.folder.appending(path: ".unfinished-\(UUID())")
@@ -78,9 +78,9 @@ public enum MovieSaver {
             try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: false)
             let unfinished = workFolder.appending(path: "video.mp4")
             try await MovieWriter.write(try await Assembly(clips), to: unfinished, progress: progress) { reaching(.finishing) }
-            let url = try publish(unfinished, to: destination) { reaching(.publishing) }
+            let video = try publish(unfinished, to: destination) { reaching(.publishing) }
             reaching(.published)
-            return url
+            return video
         } catch {
             throw problem(for: error)
         }
@@ -88,11 +88,13 @@ public enum MovieSaver {
 
     /// Gives the finished file the first free name, in one step that fails if the name is taken.
     /// Until that step stopping leaves nothing behind. Once the file has its name it is saved, and stays.
-    private static func publish(_ finished: URL, to destination: Destination, trying: () -> Void) throws -> URL {
+    private static func publish(_ finished: URL, to destination: Destination, trying: () -> Void) throws -> SavedVideo {
+        // Before it has a name that others know.
+        guard let video = SavedVideo(finished: finished) else { throw SaveProblem.failed }
         for candidate in destination.candidates {
             trying()
             try Task.checkCancellation()
-            if renamex_np(finished.path, candidate.url.path, UInt32(RENAME_EXCL)) == 0 { return candidate.url }
+            if renamex_np(finished.path, candidate.url.path, UInt32(RENAME_EXCL)) == 0 { return video.named(candidate.url) }
             switch errno {
             case EEXIST: continue
             case ENOTSUP: throw SaveProblem.unsafeFolder

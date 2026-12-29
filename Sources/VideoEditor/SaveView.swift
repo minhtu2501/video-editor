@@ -39,7 +39,7 @@ struct SaveView: View {
     }
 
     @ViewBuilder private func done(_ url: URL) -> some View {
-        Group { if let video = model.savedVideo { Thumbnail(clip: video) } }
+        Group { if let video = model.savedVideo { Thumbnail(of: video) } }
             .frame(width: isCompact ? 180 : 240)
             .overlay(alignment: .bottomTrailing) {
                 Image(systemName: "checkmark.circle.fill")
@@ -77,7 +77,7 @@ struct SaveView: View {
     /// Someone may have moved the video on purpose, so this does not call it lost.
     @ViewBuilder private func gone(_ url: URL) -> some View {
         Text("The video is no longer where it was saved.").textStyle(.title)
-        Warning(text: Text("It was in the folder “\(url.deletingLastPathComponent().folderName)” with the name “\(url.friendlyName)”. It may have been moved, renamed or deleted."))
+        Warning(text: Text("It was in the folder “\(url.deletingLastPathComponent().folderName)” with the name “\(url.friendlyName)”. It may have been moved, renamed, changed or deleted."))
         Text("If you cannot find it, save it again. Everything you chose is still here.").textStyle(.body)
         saveAgain
         Button { isAskingToStartNew = true } label: { Label("Make Another Video", systemImage: "plus") }

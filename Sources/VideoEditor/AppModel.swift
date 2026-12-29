@@ -49,7 +49,7 @@ final class AppModel {
     /// What the user had decided when the last video was saved, its name included.
     private var saved: (plan: EditPlan, name: String?)?
     /// That video, to tell it from anything else that gets its name later.
-    private(set) var savedVideo: Clip?
+    private(set) var savedVideo: SavedVideo?
     @ObservationIgnored private let unfinished: UnfinishedWork?
     /// Whether everything the user has decided would survive closing the app.
     private var isWorkKept = false
@@ -425,13 +425,13 @@ final class AppModel {
                                                                  reason: "Saving a video")
             defer { ProcessInfo.processInfo.endActivity(activity) }
             do {
-                let url = try await MovieSaver.save(plan.clips, to: destination) { fraction in
+                let video = try await MovieSaver.save(plan.clips, to: destination) { fraction in
                     Task { @MainActor in self.show(progress: fraction) }
                 }
-                savedVideo = Clip(saved: url)
+                savedVideo = video
                 saved = (plan, name)
                 keepWork()
-                saving = .done(url)
+                saving = .done(video.url)
                 announce(String(localized: "Your video is ready!"))
             } catch is CancellationError {
                 saving = nil
@@ -448,7 +448,7 @@ final class AppModel {
     /// is unfinished again, so that it can be saved once more.
     func isSavedVideoThere() -> Bool {
         guard case .done(let url) = saving else { return false }
-        if savedVideo?.isFileTheSame == true { return true }
+        if savedVideo?.isThere == true { return true }
         saved = nil
         keepWork()
         saving = .gone(url)

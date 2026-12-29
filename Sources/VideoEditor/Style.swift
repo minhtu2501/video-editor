@@ -250,9 +250,19 @@ extension ClipProblem {
 
 /// The photo, or a still from the video, shown while the user looks for the right one.
 struct Thumbnail: View {
-    let clip: Clip
-    var time = CMTime.zero
+    private let time: CMTime
+    private let picture: @Sendable () async throws -> CGImage
     @State private var image: CGImage?
+
+    init(clip: Clip, time: CMTime = .zero) {
+        self.time = time
+        picture = { try await clip.thumbnail(at: time) }
+    }
+
+    init(of video: SavedVideo) {
+        time = .zero
+        picture = { try await video.poster() }
+    }
 
     var body: some View {
         ZStack {
@@ -261,7 +271,7 @@ struct Thumbnail: View {
         }
         .aspectRatio(16 / 9, contentMode: .fit)
         .clipShape(.rect(cornerRadius: 8))
-        .task(id: time) { image = try? await clip.thumbnail(at: time) }
+        .task(id: time) { image = try? await picture() }
         .accessibilityHidden(true)
     }
 }
