@@ -1277,19 +1277,19 @@
         }
       }
     },
-    "The new version does not open. The earlier one is kept in “%@”. Please ask someone to install the app again." : {
+    "The update did not finish. The earlier version is kept in “%@”. Please ask someone to install the app again." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The new version does not open. The earlier one is kept in “%@”. Please ask someone to install the app again."
+            "value" : "The update did not finish. The earlier version is kept in “%@”. Please ask someone to install the app again."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bản mới không mở được. Bản trước vẫn còn trong “%@”. Hãy nhờ người khác cài lại ứng dụng."
+            "value" : "Việc cập nhật chưa hoàn tất. Bản trước vẫn còn trong “%@”. Hãy nhờ người khác cài lại ứng dụng."
           }
         }
       }

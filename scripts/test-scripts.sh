@@ -313,6 +313,11 @@ from_internet
 check "curl install: puts back another app that takes the name at the last moment" '[ $? != 0 ] && '"$theirs_is_there && $nothing_else"
 rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
 
+break_command osascript "staged=\"\${@: -2:1}\"; mv \"\$staged\" '$box/moved'; cp -R '$box/theirs' \"\$staged\"; exec /usr/bin/osascript \"\$@\""
+from_internet
+check "curl install: keeps the earlier copy and says where when the new one is replaced at the last moment" '[ $? != 0 ] && [ "$(cat "$apps"/.my-video.*/new/*/Contents/marker)" = old ] && grep -q "\.my-video\..*/new" "$box/log"'
+rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
+
 break_command osascript "$they_take_the_name; /usr/bin/osascript \"\$@\"; kill -TERM \$PPID; exit 0"
 from_internet
 check "curl install: keeps another app when stopped right after the exchange" '[ $? != 0 ] && '"$theirs_is_kept"

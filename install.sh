@@ -68,11 +68,11 @@ is_bounded() {
 
 finish() {
     # From the moment of the exchange, `new` may hold something that belongs to someone else. Only delete what is
-    # certainly the app just downloaded or the earlier copy it took the place of.
+    # certainly the app just downloaded, or the earlier copy once that app has taken its place.
     if [ -n "$new_identity" ] && is_there "$new"; then
         found="$(identity "$new")" || found=unknown
-        if [ "$found" != "$new_identity" ] && ! { [ "$found" = "$old_identity" ] && is_ours "$new"; }; then
-            echo "Có thứ khác mang tên “${app}”. Nó vẫn còn nguyên trong “${stage}/new”." >&2
+        if [ "$found" != "$new_identity" ] && ! { [ "$found" = "$old_identity" ] && [ "$(identity "$app")" = "$new_identity" ]; }; then
+            echo "“${app}” vừa bị thay đổi. Thứ có ở đó trước đấy vẫn còn nguyên trong “${stage}/new”." >&2
             stage=""
         fi
     fi

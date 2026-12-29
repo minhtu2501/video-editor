@@ -287,6 +287,24 @@ final class MemoryDefaults: UserDefaults {
         #expect(try names() == ["My Video.app"])
     }
 
+    @Test func theOldVersionIsKeptWhenTheNewOneIsReplacedAtTheLastMoment() async throws {
+        var updater = try installed()
+        let moved = folder.url.appending(path: "moved.app"), other = folder.url.appending(path: "other.app")
+        try makeApp(at: other, version: "2.0")
+        updater.swap = { one, two in
+            try? FileManager.default.moveItem(at: one, to: moved)
+            try? FileManager.default.moveItem(at: other, to: one)
+            return AppUpdater.swap(one, two)
+        }
+        StandInGitHub.play(StandInGitHub.release(try zipped()))
+        let release = try #require(try await updater.newerRelease())
+        var kept: URL?
+        do {
+            try await updater.install(release) { _ in Issue.record("opened something that was not checked") }
+        } catch UpdateProblem.notRestored(let place) { kept = place }
+        #expect(version(of: try #require(kept)) == "1.0")
+    }
+
     @Test func anotherAppIsKeptWhenItCannotBePutBack() async throws {
         var updater = try installed()
         let app = app, moved = folder.url.appending(path: "moved.app"), other = folder.url.appending(path: "other.app")

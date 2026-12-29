@@ -58,7 +58,7 @@ public enum UpdateProblem: Error, Equatable, Sendable {
     case exchange
     /// The new version did not open, so the old one is back in its place.
     case launch
-    /// The new version did not open, and the old one could not be put back. It is kept here.
+    /// The new version did not open or was tampered with, and the old one could not be put back. It is kept here.
     case notRestored(URL)
 }
 
@@ -161,7 +161,9 @@ public struct AppUpdater: Sendable {
         guard let new = unpacked, let info = Info(place), info.id == installed.id, info.version == release.version,
               info.runsHere, Self.isForThisProcessor(place), Self.isSound(place) else { throw UpdateProblem.wrongFile }
         try Task.checkCancellation()
-        guard Info(app) == installed, exchange(place, holding: new, for: old) else { throw UpdateProblem.exchange }
+        guard Info(app) == installed, exchange(place, holding: new, for: old) else {
+            throw Identity(place) == old ? UpdateProblem.notRestored(place) : .exchange
+        }
         do { try await open(app) } catch {
             throw exchange(place, holding: old, for: new) ? UpdateProblem.launch : .notRestored(place)
         }

@@ -124,7 +124,7 @@ struct UpdateOffer: View {
         case nil: "Updating takes a moment, then the app opens again. Your photos and videos are not changed."
         case .download: "Nothing has changed, and you can keep using the app. Check the internet connection, then try again."
         case .wrongFile, .exchange, .launch: "Nothing has changed, and you can keep using the app. Please try again another day."
-        case .notRestored(let place): "The new version does not open. The earlier one is kept in “\(place.path)”. Please ask someone to install the app again."
+        case .notRestored(let place): "The update did not finish. The earlier version is kept in “\(place.path)”. Please ask someone to install the app again."
         }
     }
 }
