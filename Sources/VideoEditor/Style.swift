@@ -94,7 +94,8 @@ extension ClipProblem {
         case .noAccess: "This Mac does not let the app open this photo or video."
         case .notOnThisMac: "This photo or video is not on this Mac yet. It is still stored online."
         case .unsupported: "This kind of video cannot be used yet."
-        case .changed: "This is not the same video as before. All of it is kept now, so please pick the parts once more."
+        case .anotherVideo: "This is not the same video as before. All of it is kept now, so please pick the parts once more."
+        case .anotherPhoto: "This is not the same photo as before. Choose the photo you want. It keeps its place in the list, and is shown for as long as you decided."
         }
     }
 }

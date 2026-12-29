@@ -188,7 +188,11 @@ final class AppModel {
         showClip(videos[currentIndex + offset].id)
     }
 
-    func goBackAndChange() { show(videos.isEmpty ? .choose : .pick) }
+    func goBackAndChange() {
+        // A file that got in the way of saving can only be put right in the list.
+        if step == .save, case .failed(let error) = saving, error is ClipProblem { return show(.choose) }
+        show(videos.isEmpty ? .choose : .pick)
+    }
 
     func startNewVideo() {
         session = EditSession()
@@ -233,8 +237,8 @@ final class AppModel {
         defer { isLookingForFiles = false }
         let isSomethingWrong = hasFailed
         let news = await reopen(clips.filter { isSomethingWrong || troubles[$0.id] != nil || !$0.isFileUntouched })
-        // Anything else is marked in the list, but this has already changed what is kept.
-        let changed = news.filter { $0.problem == .changed }
+        // Anything else is only marked in the list.
+        let changed = news.filter { [.anotherVideo, .anotherPhoto].contains($0.problem) }
         guard !changed.isEmpty else { return }
         isAboutLastTime = true
         rejections += changed
@@ -254,6 +258,7 @@ final class AppModel {
         panel.allowedContentTypes = [clip.isPhoto ? .image : .movie]
         panel.message = String(localized: "Choose “\(clip.url.friendlyName)” again.")
         panel.prompt = String(localized: "Choose")
+        panel.directoryURL = clip.url.deletingLastPathComponent()
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             Task { await self.use(url, for: clip.id) }
@@ -264,33 +269,38 @@ final class AppModel {
         guard !updates.isBusy, let clip = session.plan[id] else { return }
         isOpeningFiles = true
         defer { isOpeningFiles = false }
-        let problem = await reopen(clip, at: url)
-        isAboutLastTime = problem == .changed
+        let problem = await reopen(clip, at: url, isChosen: true)
+        isAboutLastTime = problem == .anotherVideo
         rejections = problem.map { [Rejection(name: url.friendlyName, problem: $0)] } ?? []
     }
 
-    /// Returns what the user should know about.
+    /// Returns what the user should know about and has not been told yet.
     private func reopen(_ clips: [Clip]) async -> [Rejection] {
         var news: [Rejection] = []
         for clip in clips {
-            guard let problem = await reopen(clip, at: clip.url) else { continue }
-            if problem != .changed { troubles[clip.id] = problem }
+            guard let problem = await reopen(clip, at: clip.url, isChosen: false), troubles[clip.id] != problem else { continue }
+            // Another video is already in use, as a whole.
+            if problem != .anotherVideo { troubles[clip.id] = problem }
             news.append(Rejection(name: clip.url.friendlyName, problem: problem))
         }
         return news
     }
 
-    private func reopen(_ clip: Clip, at url: URL) async -> ClipProblem? {
-        do {
-            let found = try await Clip(at: url)
-            guard found.isPhoto == clip.isPhoto else { return .unsupported }
-            let isAnother = clip.isAnother(than: found)
-            troubles[clip.id] = nil
-            session.update(clip.id, with: found)
-            return isAnother && !clip.isPhoto ? .changed : nil
-        } catch {
-            return error
-        }
+    private func reopen(_ clip: Clip, at url: URL, isChosen: Bool) async -> ClipProblem? {
+        let found: Clip
+        do { found = try await Clip(at: url) } catch { return isChosen || isStillUsed(clip) ? error : nil }
+        guard isChosen || isStillUsed(clip) else { return nil }
+        guard found.isPhoto == clip.isPhoto else { return .unsupported }
+        let isAnother = clip.isAnother(than: found)
+        if isAnother, clip.isPhoto, !isChosen { return .anotherPhoto }
+        troubles[clip.id] = nil
+        session.update(clip.id, with: found)
+        return isAnother && !clip.isPhoto ? .anotherVideo : nil
+    }
+
+    /// Opening a file takes a while, and the user may have chosen another one for the clip by then.
+    private func isStillUsed(_ clip: Clip) -> Bool {
+        session.plan[clip.id].map { $0.media == clip.media && $0.file == clip.file } == true
     }
 
     // MARK: Saving

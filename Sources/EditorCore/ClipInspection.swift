@@ -26,10 +26,9 @@ extension Clip {
     /// Whether nothing has happened to the file since it was opened. Does not open it.
     public var isFileUntouched: Bool { file?.isUntouched(at: url) == true && !Self.isOnlyOnline(url) }
 
-    /// Marks made in one video mean nothing in another. A photo has none, so any photo of that name will do.
-    func checkForAnotherVideo() throws(ClipProblem) {
-        guard !isPhoto, let file, !file.isUntouched(at: url), !Self.isOnlyOnline(url) else { return }
-        guard try FileStamp(of: url).contents == file.contents else { throw .changed }
+    /// Marks made in one video mean nothing in another, and nobody chose a photo that merely has the name of the chosen one.
+    func checkForAnotherFile() throws(ClipProblem) {
+        if let file, try !file.isStillTrue(of: url) { throw isPhoto ? .anotherPhoto : .anotherVideo }
     }
 
     /// Online-only files look normal in Finder, but opening one would wait for a download.
@@ -117,7 +116,7 @@ extension SourceTracks {
 extension Clip {
     /// A small still of the picture shown at `time`.
     public func thumbnail(at time: CMTime = .zero) async throws -> CGImage {
-        if case .photo(let url) = media { return try Photo(url: url).image(largestSide: 480) }
+        if case .photo(let url) = media { return try Photo(url: url, file: file).image(largestSide: 480) }
         let source = try await SourceTracks(url: url)
         let generator = AVAssetImageGenerator(asset: source.asset)
         generator.requestedTimeToleranceBefore = .zero

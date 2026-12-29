@@ -85,7 +85,7 @@ extension Clip {
     /// Whether the clip that was opened just now shows something else, whatever its file is called.
     public func isAnother(than found: Clip) -> Bool {
         guard let file, let other = found.file else { return !isPhoto && duration != found.duration }
-        return file.contents != other.contents
+        return file != other
     }
 
     /// Goes on with a file that was opened again, perhaps in another place. The marks only stay if it is the same video.

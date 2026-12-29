@@ -5,13 +5,16 @@ import ImageIO
 /// A still picture, read the way any photo app shows it: turned upright, and no larger than needed.
 struct Photo: Sendable {
     let url: URL
+    /// What the file was like when the user chose it.
+    let file: FileStamp?
     /// How large the picture is once it is upright.
     let size: CGSize
     /// By the camera's clock.
     let taken: Date?
 
-    init(url: URL) throws(ClipProblem) {
+    init(url: URL, file stamp: FileStamp? = nil) throws(ClipProblem) {
         self.url = url
+        self.file = stamp
         guard let file = CGImageSourceCreateWithURL(url as CFURL, nil),
               let details = CGImageSourceCopyPropertiesAtIndex(file, 0, nil) as? [CFString: Any],
               let width = details[kCGImagePropertyPixelWidth] as? Double, width > 0,
@@ -37,6 +40,8 @@ struct Photo: Sendable {
                   kCGImageSourceThumbnailMaxPixelSize: largestSide,
               ] as CFDictionary)
         else { throw ClipProblem(with: url) }
+        // A photo is read when it is about to be shown, long after everything was checked.
+        if let stamp = self.file, try !stamp.isStillTrue(of: url) { throw .anotherPhoto }
         return image
     }
 

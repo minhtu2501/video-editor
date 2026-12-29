@@ -342,19 +342,19 @@
         }
       }
     },
-    "Everything else is as you left it. What cannot be found is marked in your list: choose it again, or remove it." : {
+    "Everything else is as you left it. If a photo or video is marked in your list, choose it again, or remove it." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Everything else is as you left it. What cannot be found is marked in your list: choose it again, or remove it."
+            "value" : "Everything else is as you left it. If a photo or video is marked in your list, choose it again, or remove it."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Những thứ khác vẫn như lần trước. Ảnh hoặc video không tìm thấy được đánh dấu trong danh sách: hãy chọn lại, hoặc bỏ ra."
+            "value" : "Những thứ khác vẫn như lần trước. Nếu có ảnh hoặc video được đánh dấu trong danh sách, hãy chọn lại, hoặc bỏ ra."
           }
         }
       }
@@ -920,19 +920,19 @@
         }
       }
     },
-    "One of your videos is not the same as before. Go back to the list to see which one." : {
+    "One of your photos or videos is not the same as before. Go back to the list to see which one." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "One of your videos is not the same as before. Go back to the list to see which one."
+            "value" : "One of your photos or videos is not the same as before. Go back to the list to see which one."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Có một video không còn giống lúc trước. Hãy về danh sách để xem đó là video nào."
+            "value" : "Có một ảnh hoặc video không còn giống lúc trước. Hãy về danh sách để xem đó là ảnh hoặc video nào."
           }
         }
       }
@@ -1681,6 +1681,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Máy Mac này không cho ứng dụng mở ảnh hoặc video này."
+          }
+        }
+      }
+    },
+    "This is not the same photo as before. Choose the photo you want. It keeps its place in the list, and is shown for as long as you decided." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is not the same photo as before. Choose the photo you want. It keeps its place in the list, and is shown for as long as you decided."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đây không còn là ảnh lúc trước. Hãy chọn ảnh bạn muốn dùng. Ảnh vẫn ở đúng chỗ trong danh sách và hiện đủ lâu như bạn đã chọn."
           }
         }
       }

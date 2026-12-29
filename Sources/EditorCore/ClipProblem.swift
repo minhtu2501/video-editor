@@ -13,7 +13,9 @@ public enum ClipProblem: Error, Equatable, Sendable {
     /// A kind of video this version does not handle yet.
     case unsupported
     /// Another video has the name by now, so the marks made in the earlier one mean nothing.
-    case changed
+    case anotherVideo
+    /// Another photo has the name by now. It is not used unless the user chooses it.
+    case anotherPhoto
 
     init(opening error: Int32) {
         self = switch error {

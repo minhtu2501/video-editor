@@ -38,10 +38,10 @@ public struct Assembly: @unchecked Sendable {
         var sources: [Source] = []
         for clip in clips {
             try Task.checkCancellation()
-            try clip.checkForAnotherVideo()
+            try clip.checkForAnotherFile()
             switch clip.media {
             case .video(let url): sources.append(.video(try await SourceTracks(url: url)))
-            case .photo(let url): sources.append(.photo(try Photo(url: url)))
+            case .photo(let url): sources.append(.photo(try Photo(url: url, file: clip.file)))
             }
         }
         let pictureSize = Self.pictureSize(for: zip(clips, sources).map { clip, source in

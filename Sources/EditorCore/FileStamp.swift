@@ -2,12 +2,32 @@ import CryptoKit
 import Foundation
 
 /// What a file was like when it was opened, to tell later whether it still holds the same photo or video.
+/// Only the contents decide that. They stay the same when the file is moved, copied or put back from somewhere else.
 public struct FileStamp: Codable, Hashable, Sendable {
-    private let size: Int64
-    /// In nanoseconds since 1970.
-    private let modified: Int64
-    /// Stays the same when the file is moved, copied or put back from somewhere else.
-    let contents: Data
+    private let contents: Data
+    private let trace: Trace
+
+    /// What the disk says about a file. As long as all of it is the same, nobody has touched the file. The size and the
+    /// date are not enough: another file can have the same ones, and any app can set the date.
+    private struct Trace: Codable, Equatable {
+        let device: Int32
+        let number: UInt64
+        let size: Int64
+        /// In nanoseconds since 1970.
+        let modified: Int64
+        /// The last time anything about the file changed, its name and dates included. No app can set this one.
+        let touched: Int64
+
+        init(_ info: stat) {
+            device = info.st_dev
+            number = info.st_ino
+            size = info.st_size
+            modified = Self.nanoseconds(info.st_mtimespec)
+            touched = Self.nanoseconds(info.st_ctimespec)
+        }
+
+        private static func nanoseconds(_ time: timespec) -> Int64 { Int64(time.tv_sec) * 1_000_000_000 + Int64(time.tv_nsec) }
+    }
 
     init(of url: URL) throws(ClipProblem) {
         let file = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
@@ -15,8 +35,8 @@ public struct FileStamp: Codable, Hashable, Sendable {
         defer { close(file) }
         var info = stat()
         guard fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw .unreadable }
-        size = info.st_size
-        modified = Self.modified(info)
+        trace = Trace(info)
+        let size = info.st_size
 
         // Reading a long video in full would take too long. Its table of pictures is at one of the ends, and any other
         // video, or the same one after a change, has a different one.
@@ -43,10 +63,15 @@ public struct FileStamp: Codable, Hashable, Sendable {
     /// A quick look, without opening the file.
     func isUntouched(at url: URL) -> Bool {
         var info = stat()
-        return stat(url.path, &info) == 0 && info.st_size == size && Self.modified(info) == modified
+        return stat(url.path, &info) == 0 && Trace(info) == trace
     }
 
-    private static func modified(_ info: stat) -> Int64 {
-        Int64(info.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(info.st_mtimespec.tv_nsec)
+    /// Whether the file still holds the same. Only opens it if it was touched.
+    func isStillTrue(of url: URL) throws(ClipProblem) -> Bool {
+        if isUntouched(at: url) { return true }
+        return try FileStamp(of: url) == self
     }
+
+    public static func == (one: Self, other: Self) -> Bool { one.contents == other.contents }
+    public func hash(into hasher: inout Hasher) { hasher.combine(contents) }
 }

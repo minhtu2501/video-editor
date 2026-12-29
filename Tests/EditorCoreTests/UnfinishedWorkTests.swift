@@ -40,6 +40,12 @@ import Testing
         try #require(player.state == .ready)
     }
 
+    private func waitForNews(in model: AppModel) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while model.rejections.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(!model.rejections.isEmpty)
+    }
+
     @Test func everythingIsBackAfterCarryingOn() async throws {
         let before = openApp()
         #expect(before.workOfLastTime == nil)
@@ -101,7 +107,7 @@ import Testing
         close(before)
         let model = openApp()
         await model.carryOn()
-        #expect(model.rejections.map(\.problem) == [.changed])
+        #expect(model.rejections.map(\.problem) == [.anotherVideo])
         #expect(model.troubles.isEmpty)
         #expect(model.clips[0].keptRanges == [CMTimeRange(start: .zero, duration: other.pictureEdges.last!)])
         #expect(model.clips[0].pictureStarts == other.pictureEdges.dropLast())
@@ -127,11 +133,11 @@ import Testing
         }
         try FileManager.default.moveItem(at: try await Fixture(id: 2, frames: 60).write(in: folder), to: video)
         // Neither preview nor saving use the old marks.
-        await #expect(throws: ClipProblem.changed) { _ = try await Assembly([marked]) }
-        await #expect(throws: ClipProblem.changed) { _ = try await MovieSaver.save([marked], to: .init(folder: folder.url, name: "x")) }
+        await #expect(throws: ClipProblem.anotherVideo) { _ = try await Assembly([marked]) }
+        await #expect(throws: ClipProblem.anotherVideo) { _ = try await MovieSaver.save([marked], to: .init(folder: folder.url, name: "x")) }
         model.show(.choose)
-        while model.rejections.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(model.rejections.map(\.problem) == [.changed])
+        try await waitForNews(in: model)
+        #expect(model.rejections.map(\.problem) == [.anotherVideo])
         #expect(model.clips[0].isKeptInFull)
         _ = try await Assembly(model.clips)
         // Undoing does not bring the marks back.
@@ -152,12 +158,150 @@ import Testing
         model.show(.choose)
         while !model.clips[0].isFileUntouched { try await Task.sleep(for: .milliseconds(5)) }
         #expect(model.clips[0].moments == marks)
-        // Nothing is lost when a photo is another one. It is still shown as long as the user said.
+        // Nor is a copy of a photo another photo.
+        let picture = try Data(contentsOf: photo)
         try FileManager.default.removeItem(at: photo)
-        try FileManager.default.moveItem(at: try Fixture(id: 2).writePhoto(in: folder), to: photo)
-        while !model.clips[1].isFileUntouched { await model.lookForFiles() }
+        try picture.write(to: photo)
+        #expect(!model.clips[1].isFileUntouched)
+        _ = try await Assembly(model.clips)
+        await model.lookForFiles()
+        #expect(model.clips[1].isFileUntouched)
         #expect(model.clips[1].duration == CMTime(value: 7, timescale: 1))
         #expect(model.rejections.isEmpty)
+        #expect(model.troubles.isEmpty)
+    }
+
+    /// Size and date do not tell videos apart. The other one either takes the place of the first or is written over it.
+    @Test(arguments: [false, true])
+    func anotherVideoOfTheSameSizeAndDateIsNoticed(isWrittenOver: Bool) async throws {
+        let model = openApp()
+        let (_, video) = try await workOnSomething(in: model)
+        let marked = model.clips[0]
+        var before = stat(), after = stat()
+        try #require(stat(video.path, &before) == 0)
+        // Filled up with a box that players skip.
+        var other = try Data(contentsOf: try await Fixture(id: 2, frames: 12).write(in: folder))
+        let missing = Int(before.st_size) - other.count
+        try #require(missing >= 8)
+        other += withUnsafeBytes(of: UInt32(missing).bigEndian) { Data($0) } + Data("free".utf8) + Data(count: missing - 8)
+        if isWrittenOver {
+            let file = try FileHandle(forWritingTo: video)
+            try file.write(contentsOf: other)
+            try file.close()
+        } else {
+            try FileManager.default.moveItem(at: video, to: folder.url.appending(path: "first.mov"))
+            try other.write(to: video)
+        }
+        try #require(utimensat(AT_FDCWD, video.path, [before.st_atimespec, before.st_mtimespec], 0) == 0)
+        try #require(stat(video.path, &after) == 0)
+        #expect(after.st_size == before.st_size)
+        #expect(after.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec && after.st_mtimespec.tv_nsec == before.st_mtimespec.tv_nsec)
+        #expect((after.st_ino == before.st_ino) == isWrittenOver)
+
+        await #expect(throws: ClipProblem.anotherVideo) { _ = try await Assembly([marked]) }
+        model.show(.choose)
+        try await waitForNews(in: model)
+        #expect(model.rejections.map(\.name) == [video.friendlyName])
+        #expect(model.rejections.map(\.problem) == [.anotherVideo])
+        #expect(model.clips[0].isKeptInFull)
+    }
+
+    private func replace(_ photo: URL, with other: Fixture) throws {
+        try FileManager.default.removeItem(at: photo)
+        try FileManager.default.moveItem(at: try other.writePhoto(in: folder), to: photo)
+    }
+
+    @Test func anotherPhotoUnderTheSameNameIsOnlyUsedOnceItIsChosen() async throws {
+        let before = openApp()
+        let (photo, video) = try await workOnSomething(in: before)
+        let first = try Data(contentsOf: photo)
+        try replace(photo, with: Fixture(id: 2))
+        close(before)
+        for _ in 0..<2 { // the same at every start
+            let undecided = openApp()
+            await undecided.carryOn()
+            #expect(undecided.rejections.map(\.name) == [photo.friendlyName])
+            #expect(undecided.rejections.map(\.problem) == [.anotherPhoto])
+            #expect(undecided.isAboutLastTime)
+            #expect(undecided.clips.map(\.id) == before.clips.map(\.id))
+            #expect(undecided.clips.map(\.duration) == before.clips.map(\.duration))
+            close(undecided)
+        }
+        let model = openApp()
+        await model.carryOn()
+        let id = model.clips[1].id
+        #expect(model.troubles == [id: .anotherPhoto])
+        await #expect(throws: ClipProblem.anotherPhoto) { _ = try await model.clips[1].thumbnail() }
+        await #expect(throws: ClipProblem.anotherPhoto) { _ = try await Assembly(model.clips) }
+        // Told once, but marked for as long as it lasts.
+        model.rejections = []
+        await model.lookForFiles()
+        #expect(model.rejections.isEmpty)
+        #expect(model.troubles == [id: .anotherPhoto])
+
+        // The first one is put back.
+        let other = folder.url.appending(path: "other.jpg")
+        try FileManager.default.moveItem(at: photo, to: other)
+        try first.write(to: photo)
+        await model.lookForFiles()
+        #expect(model.troubles.isEmpty)
+        _ = try await Assembly(model.clips)
+
+        // Or the other one is what the user wants, in its new place or in this one.
+        for url in [other, photo] {
+            if url == photo { try replace(photo, with: Fixture(id: 3)) }
+            await model.use(url, for: id)
+            #expect(model.rejections.isEmpty)
+            #expect(model.troubles.isEmpty)
+            #expect(model.clips.map(\.url) == [video, url])
+            #expect(model.clips[1].id == id)
+            #expect(model.clips[1].duration == CMTime(value: 7, timescale: 1))
+            _ = try await model.clips[1].thumbnail()
+            _ = try await Assembly(model.clips)
+        }
+        #expect(offer(after: model)?.clips.last?.duration == CMTime(value: 7, timescale: 1))
+    }
+
+    @Test func aPhotoReplacedAfterThePreviewIsNotSaved() async throws {
+        let model = openApp()
+        let (photo, _) = try await workOnSomething(in: model)
+        model.show(.preview)
+        try await waitUntilReady(model.player)
+        model.show(.save)
+        try replace(photo, with: Fixture(id: 2))
+        let films = folder.url.appending(path: "films")
+        try FileManager.default.createDirectory(at: films, withIntermediateDirectories: false)
+        model.save(to: .init(folder: films, name: "My Video"))
+        while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        guard case .failed(ClipProblem.anotherPhoto) = model.saving else { Issue.record("\(model.saving as Any)"); return }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: films.path).isEmpty)
+        // Going back leads to where it can be put right.
+        model.goBackAndChange()
+        #expect(model.step == .choose)
+        try await waitForNews(in: model)
+        #expect(model.rejections.map(\.name) == [photo.friendlyName])
+        #expect(model.rejections.map(\.problem) == [.anotherPhoto])
+        #expect(model.troubles == [model.clips[1].id: .anotherPhoto])
+    }
+
+    /// Draws a picture the way the preview does.
+    private nonisolated func draw(_ assembly: Assembly, at time: CMTime) async throws {
+        let pictures = AVAssetImageGenerator(asset: assembly.composition)
+        pictures.videoComposition = assembly.videoComposition
+        _ = try await pictures.image(at: time)
+    }
+
+    /// A photo is only read when its turn comes, which can be long after a save or a preview has begun.
+    @Test func aPhotoReplacedDuringASaveOrPreviewIsNotShown() async throws {
+        let photo = try Fixture().writePhoto(in: folder)
+        let clips = [try await Fixture(frames: 60).clip(in: folder), try await Clip(at: photo)]
+        let assembly = try await Assembly(clips), turn = CMTime(value: 4, timescale: 1)
+        try await draw(assembly, at: turn)
+        try replace(photo, with: Fixture(id: 2))
+        await #expect(throws: ClipProblem.anotherPhoto) {
+            try await MovieWriter.write(assembly, to: folder.url.appending(path: "x.mp4")) { _ in }
+        }
+        await #expect(throws: (any Error).self) { try await draw(assembly, at: turn) }
     }
 
     @Test func aFileThatMayNotBeOpenedOrWasMovedCanBeChosenAgain() async throws {
@@ -189,11 +333,11 @@ import Testing
         #expect(model.rejections.map(\.problem) == [.unsupported])
         #expect(model.clips[0].url == moved)
         await model.use(try await Fixture(id: 2, frames: 60).write(in: folder), for: model.clips[0].id)
-        #expect(model.rejections.map(\.problem) == [.changed])
+        #expect(model.rejections.map(\.problem) == [.anotherVideo])
         #expect(model.clips[0].isKeptInFull)
     }
 
-    /// Taking away the permission leaves no trace in the file, so only opening it shows it.
+    /// Whether or not the app is allowed to open a file does not always show from outside.
     @Test(arguments: [true, false]) func theListSaysWhatStoppedAPreviewOrASave(isSaving: Bool) async throws {
         let model = openApp()
         let (_, video) = try await workOnSomething(in: model)

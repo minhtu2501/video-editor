@@ -206,7 +206,7 @@ private struct ClipCard: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
-                if problem == .missing || problem == .noAccess {
+                if let problem, [.missing, .noAccess, .anotherPhoto].contains(problem) {
                     Button { model.chooseAgain(clip) } label: { Label("Choose It Again", systemImage: "folder") }
                         .buttonStyle(.big())
                         .accessibilityLabel(clip.isPhoto ? "Choose again, photo \(number)" : "Choose again, video \(number)")

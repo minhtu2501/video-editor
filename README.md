@@ -85,7 +85,8 @@ In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: 
 
 - Only one open copy of the app uses it, the first one. A second one says in its list that the choices cannot be kept, and asks before it closes. Before an update opens the new version, the old one lets go of the file.
 - A file that cannot be read, for example because it is damaged or from a later version of the app, is never replaced. The app says so, and renames it to `unfinished-unreadable-….json` once something new is chosen.
-- For each video it also notes a checksum of parts of the file. The marks are only used while the video is still the same one, wherever it is and whatever its date. Otherwise the whole video is kept and the app says so.
+- For each photo and video it also notes a checksum, for large files of parts of the file. Only that decides whether it is still the same one, wherever it is and whatever its date. If another video has the name by now, its marks are dropped, the whole video is kept, and the app says so. If it is another photo, the app names it and neither shows nor saves it until the user has chosen a photo again.
+- To avoid reading every file each time, the app first looks at what the disk says about it: which file it is, its size, its date, and when anything about it last changed. Only if one of these is different does it compare the checksum.
 
 ### Why the engine draws the pictures itself
 
