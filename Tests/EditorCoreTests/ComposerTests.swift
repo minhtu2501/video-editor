@@ -64,16 +64,32 @@ import Testing
     }
 
     /// The pictures macOS hands over belong to macOS, which may show them again.
-    @Test func convertingLeavesTheSourcePictureAsItWas() throws {
+    @Test(arguments: ["all labels", "no labels", "one label", "labels that stay with the picture", "a colour space", "a colour space that stays with the picture"])
+    func convertingLeavesTheSourcePictureAsItWas(having labels: String) throws {
         let source = Marker(clip: 1, frame: 1).draw(size: CGSize(width: 64, height: 64), deep: true)
-        StoredColors.ordinary.label(source)
-        let before = CVBufferCopyAttachments(source, .shouldPropagate) as NSDictionary?
+        CVBufferRemoveAllAttachments(source)
+        func set(_ key: CFString, _ value: CFTypeRef, _ mode: CVAttachmentMode = .shouldPropagate) { CVBufferSetAttachment(source, key, value, mode) }
+        let colorSpace = CGColorSpace(name: CGColorSpace.displayP3)!
+        switch labels {
+        case "all labels": StoredColors.ordinary.label(source)
+        case "one label": set(kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2)
+        case "labels that stay with the picture":
+            set(kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldNotPropagate)
+            set(kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+        case "a colour space": set(kCVImageBufferCGColorSpaceKey, colorSpace)
+        case "a colour space that stays with the picture": set(kCVImageBufferCGColorSpaceKey, colorSpace, .shouldNotPropagate)
+        default: break
+        }
+        func attachments() -> [NSDictionary] {
+            [CVAttachmentMode.shouldPropagate, .shouldNotPropagate].map { CVBufferCopyAttachments(source, $0) as NSDictionary? ?? [:] }
+        }
+        let before = attachments()
         let hlg = StoredColors(primaries: kCVImageBufferColorPrimaries_ITU_R_2020 as String,
                                transfer: kCVImageBufferTransferFunction_ITU_R_2100_HLG as String,
                                matrix: kCVImageBufferYCbCrMatrix_ITU_R_2020 as String)
         let converted = try ColorConverter().ordinary(source, storedIn: hlg)
         #expect(converted !== source)
-        #expect(CVBufferCopyAttachments(source, .shouldPropagate) as NSDictionary? == before)
+        #expect(attachments() == before)
     }
 
     @Test func iPhoneLikeFilesReallyCarryDolbyVision() async throws {

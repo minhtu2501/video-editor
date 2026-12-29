@@ -117,6 +117,9 @@ extension StoredColors {
         ] as CFDictionary)?.takeRetainedValue()
     }
 
+    /// Everything `label` changes.
+    static let keys = [kCVImageBufferCGColorSpaceKey, kCVImageBufferColorPrimariesKey, kCVImageBufferTransferFunctionKey, kCVImageBufferYCbCrMatrixKey]
+
     func label(_ buffer: CVPixelBuffer) {
         // This one would win over the other three.
         CVBufferRemoveAttachment(buffer, kCVImageBufferCGColorSpaceKey)
@@ -157,9 +160,15 @@ final class ColorConverter {
     func ordinary(_ picture: CVPixelBuffer, storedIn colors: StoredColors) throws -> CVPixelBuffer {
         if colors == .ordinary { return picture }
         // The picture belongs to macOS, so it gets its own labels back afterwards.
-        let labels = CVBufferCopyAttachments(picture, .shouldPropagate)
+        let labels = StoredColors.keys.map { key in
+            var mode = CVAttachmentMode.shouldPropagate
+            return (key, CVBufferCopyAttachment(picture, key, &mode), mode)
+        }
         defer {
-            if let labels { CVBufferSetAttachments(picture, labels, .shouldPropagate) }
+            for (key, value, mode) in labels {
+                CVBufferRemoveAttachment(picture, key)
+                if let value { CVBufferSetAttachment(picture, key, value, mode) }
+            }
         }
         colors.label(picture)
         let result = try emptyPicture(like: picture)
