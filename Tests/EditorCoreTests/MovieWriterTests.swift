@@ -154,7 +154,7 @@ import Testing
     @Test(arguments: [20, 10])
     func aRoundedFileLengthDoesNotAddAPicture(frames: Int) async throws {
         let url = try await Fixture(frames: frames, sound: .init(tones: [0.1...0.2]), lengthScale: 1000).write(in: folder)
-        let clip = try await Clip(videoAt: url)
+        let clip = try await Clip(at: url)
         #expect(clip.duration != CMTime(value: CMTimeValue(frames), timescale: 30))
         let result = try await save([clip, clip, clip])
         #expect(result.markers == (1...3).flatMap { _ in self.frames(1, 0..<frames) })
@@ -167,7 +167,7 @@ import Testing
         let sound = Fixture.Sound(isAAC: false, tones: [0...9], delay: 1.137)
         let fixture = Fixture(frameDuration: CMTime(value: 10, timescale: 600), frames: 80, sound: sound, stretch: Fixture.phoneRhythm)
         let edges = fixture.pictureEdges, start = edges[23], end = edges[23 + length]
-        var clip = try await Clip(videoAt: fixture.write(in: folder))
+        var clip = try await Clip(at: fixture.write(in: folder))
         clip.keepFromHere(at: start)
         clip.stopKeepingHere(at: end)
         let result = try await save([clip, clip])
@@ -270,12 +270,56 @@ import Testing
         #expect(try await save([long, short], areas: [11: Self.wideInUpright]).size == Self.upright)
     }
 
+    private func photo(_ id: Int, _ size: CGSize, turns: Int = 0, mirrored: Bool = false, seconds: Int) async throws -> Clip {
+        var clip = try await Clip(at: Fixture(id: id, size: size, turns: turns, mirrored: mirrored).writePhoto(in: folder))
+        while clip.duration.seconds > Double(seconds) { clip.showLonger(by: -1) }
+        while clip.duration.seconds < Double(seconds) { clip.showLonger(by: 1) }
+        return clip
+    }
+
+    @Test(arguments: 0..<4, [false, true])
+    func photosAreShownUprightAndWhole(turns: Int, mirrored: Bool) async throws {
+        for (shape, expected) in [(wide, Self.landscape), (tall, Self.upright)] {
+            let result = try await save([photo(11, shape, turns: turns, mirrored: mirrored, seconds: 2)])
+            #expect(result.size == expected)
+            #expect(result.markers == Array(repeating: Marker(clip: 11, frame: 9), count: 60))
+            #expect(result.cornersFit.allSatisfy { $0 })
+            #expect(result.left.count == 96_000 && result.left.allSatisfy { $0 == 0 })
+        }
+    }
+
+    @Test func photosAndVideosFollowEachOtherWithTheSoundInPlace() async throws {
+        let video = try await Fixture(id: 2, frames: 30, sound: .init(tones: [0.2...0.4])).clip(in: folder)
+        let clips = [try await photo(13, tall, turns: 1, seconds: 2), video, try await photo(11, wide, seconds: 3), video,
+                     try await photo(9, wide, seconds: 2), try await photo(15, wide, seconds: 2)]
+        let result = try await save(clips, areas: [13: Self.tallInLandscape])
+        func shown(_ id: Int, _ seconds: Int) -> [Marker] { Array(repeating: Marker(clip: id, frame: 9), count: seconds * 30) }
+        #expect(result.size == Self.landscape)
+        #expect(result.markers == shown(13, 2) + frames(2, 0..<30) + shown(11, 3) + frames(2, 0..<30) + shown(9, 2) + shown(15, 2))
+        #expect(result.pictureTimes == (0..<330).map { CMTime(value: $0, timescale: 30) })
+        #expect(result.duration == CMTime(value: 11, timescale: 1))
+        #expect(result.left.count == 11 * 48_000)
+        expectTones(result.tones(), [2.2...2.4, 6.2...6.4])
+    }
+
+    @Test func photosCountForTheOrientationAsLongAsTheyAreShown() async throws {
+        let video = try await corners(11, wide, frames: 90, keeping: 0)
+        #expect(try await save([video, photo(13, tall, seconds: 4)], areas: [11: Self.wideInUpright]).size == Self.upright)
+        #expect(try await save([video, photo(13, tall, seconds: 3)], areas: [13: Self.tallInLandscape]).size == Self.landscape)
+    }
+
+    @Test func photoThatWentAwayIsMissing() async throws {
+        let clip = try await photo(11, wide, seconds: 2)
+        try FileManager.default.removeItem(at: clip.url)
+        await #expect(throws: ClipProblem.missing) { try await save([clip]) }
+    }
+
     /// A player shows and plays the first track that is switched on, so that is the one to keep.
     @Test(arguments: [[true, true], [false, true]])
     func theFirstTrackThatIsSwitchedOnIsUsed(enabled: [Bool]) async throws {
         let first = try await Fixture(id: 1, frames: 15, sound: .init(isAAC: false, tones: [0.1...0.2])).write(in: folder)
         let second = try await Fixture(id: 2, frames: 15, sound: .init(isAAC: false, tones: [0.3...0.4])).write(in: folder)
-        let clip = try await Clip(videoAt: combine([(first, enabled[0]), (second, enabled[1])], in: folder))
+        let clip = try await Clip(at: combine([(first, enabled[0]), (second, enabled[1])], in: folder))
         let result = try await save([clip])
         let usesSecond = enabled == [false, true]
         #expect(result.markers == frames(usesSecond ? 2 : 1, 0..<15))

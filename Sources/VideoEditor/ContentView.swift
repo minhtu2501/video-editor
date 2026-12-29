@@ -57,7 +57,7 @@ private struct StepBar: View {
 private extension AppModel.Step {
     var title: LocalizedStringKey {
         switch self {
-        case .choose: "Choose videos"
+        case .choose: "Choose photos and videos"
         case .pick: "Pick the parts to keep"
         case .preview: "Watch it"
         case .save: "Save"
@@ -72,7 +72,7 @@ private struct ClosingSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text(model.isSaving ? "Your video is still being saved." : "Your video is not saved yet.").font(.bigTitle)
-            Text("If you close now, the parts you chose will be lost. Your original videos stay safe.")
+            Text("If you close now, everything you chose will be lost. Your original photos and videos stay safe.")
                 .font(.bigBody)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -95,7 +95,7 @@ private struct RejectionSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Some videos could not be added").font(.bigTitle)
+            Text("Some photos or videos could not be added").font(.bigTitle)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(model.rejections) { rejection in
@@ -110,12 +110,12 @@ private struct RejectionSheet: View {
             }
             .frame(maxHeight: 320)
             .fixedSize(horizontal: false, vertical: true)
-            Text("The videos you already added are still here.").font(.bigBody)
+            Text("What you already added is still here.").font(.bigBody)
             HStack {
-                Button("Choose Another Video") {
+                Button("Choose Another Photo or Video") {
                     model.rejections = []
                     // Let the sheet go away before the file window appears.
-                    Task { model.chooseVideos() }
+                    Task { model.chooseFiles() }
                 }
                 .buttonStyle(.big(.primary))
                 Button("Close") { model.rejections = [] }

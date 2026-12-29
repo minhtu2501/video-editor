@@ -21,7 +21,7 @@ import Testing
     ]
 
     private func clip(_ light: Fixture.Light, size: CGSize = CGSize(width: 640, height: 360), turns: Int = 0) async throws -> Clip {
-        try await Clip(videoAt: Fixture(size: size, turns: turns, frames: 12, codec: light == .ordinary ? .h264 : .hevc,
+        try await Clip(at: Fixture(size: size, turns: turns, frames: 12, codec: light == .ordinary ? .h264 : .hevc,
                                         light: light, showsStripes: true).write(in: folder))
     }
 
@@ -89,6 +89,15 @@ import Testing
         #expect(format.extensions[.yCbCrMatrix] == .yCbCrMatrix(.itu_R_709_2))
     }
 
+    /// Shown by any app that respects colour labels, the photo in the video looks like the photo itself.
+    @Test func photosKeepTheirColours() async throws {
+        let photo = try await Clip(at: Fixture(size: CGSize(width: 2400, height: 1350), showsStripes: true).writePhoto(as: .png, in: folder))
+        let asset = AVURLAsset(url: try await save(try await Assembly([photo])))
+        let generator = AVAssetImageGenerator(asset: asset)
+        let found = stripes(of: try await generator.image(at: CMTime(value: 1, timescale: 1)).image.pixels(in: CGColorSpace(name: CGColorSpace.sRGB)!))
+        #expect(zip(found, Self.ordinary).allSatisfy { distance($0, $1) <= 4 }, "\(found)")
+    }
+
     /// The stills come from another part of macOS that converts HDR a shade darker. Unconverted ones would be 30 off.
     @Test(arguments: [Fixture.Light.ordinary, .hlg, .pq], [0, 7])
     func stillsHaveAboutTheSameColoursAsTheVideo(light: Fixture.Light, frame: Int64) async throws {
@@ -99,9 +108,11 @@ import Testing
 
     @MainActor @Test func previewShowsWhatIsSaved() async throws {
         let assembly = try await Assembly([clip(.hlg, size: CGSize(width: 360, height: 640), turns: 1), clip(.ordinary),
-                                           clip(.pq), clip(.ordinary, size: CGSize(width: 360, height: 640), turns: 3)])
+                                           clip(.pq), clip(.ordinary, size: CGSize(width: 360, height: 640), turns: 3),
+                                           Clip(at: Fixture(size: CGSize(width: 1200, height: 900), showsStripes: true).writePhoto(in: folder)),
+                                           Clip(at: Fixture(size: CGSize(width: 1600, height: 900), turns: 2, showsStripes: true).writePhoto(in: folder))])
         let saved = try await pictures(of: save(assembly))
-        #expect(saved.count == 48)
+        #expect(saved.count == 348)
 
         let item = AVPlayerItem(asset: assembly.composition)
         item.videoComposition = assembly.videoComposition
@@ -110,7 +121,7 @@ import Testing
         let player = AVPlayer(playerItem: item)
         let deadline = ContinuousClock.now + .seconds(20)
         while item.status == .unknown, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
-        for index in [0, 11, 12, 13, 24, 30, 36, 47, 3] {
+        for index in [0, 11, 12, 13, 24, 30, 36, 47, 48, 120, 197, 198, 340, 3] {
             let time = CMTime(value: CMTimeValue(index), timescale: 30)
             _ = await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
             while !output.hasNewPixelBuffer(forItemTime: time), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }

@@ -17,7 +17,7 @@ final class AppModel {
     private(set) var step = Step.choose
     private(set) var session = EditSession()
     private(set) var currentClipID: Clip.ID?
-    private(set) var isOpeningVideos = false
+    private(set) var isOpeningFiles = false
     private(set) var saving: Saving?
     var rejections: [Rejection] = []
     var isAskingToClose = false
@@ -30,20 +30,27 @@ final class AppModel {
 
     var clips: [Clip] { session.plan.clips }
     var currentClip: Clip? { currentClipID.flatMap { session.plan[$0] } }
-    var currentIndex: Int? { clips.firstIndex { $0.id == currentClipID } }
-    var canEdit: Bool { (step == .choose || step == .pick) && !isOpeningVideos }
+    /// Photos have no parts to pick, so only these are shown one by one.
+    var videos: [Clip] { clips.filter { !$0.isPhoto } }
+    /// The place of the current clip among the videos.
+    var currentIndex: Int? { videos.firstIndex { $0.id == currentClipID } }
+    /// "Photo 2" is the second photo, however many videos come before it.
+    func number(of clip: Clip) -> Int {
+        clips.prefix { $0.id != clip.id }.count { $0.isPhoto == clip.isPhoto } + 1
+    }
+    var canEdit: Bool { (step == .choose || step == .pick) && !isOpeningFiles }
     var canUndo: Bool { canEdit && session.canUndo }
     var isSaving: Bool { if case .working = saving { true } else { false } }
     var hasUnsavedWork: Bool { isSaving || (!clips.isEmpty && savedPlan != session.plan) }
 
     // MARK: Choosing and arranging
 
-    func chooseVideos() {
+    func chooseFiles() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
-        panel.allowedContentTypes = [.movie]
-        panel.message = String(localized: "Choose a video. You can add more afterwards.")
+        panel.allowedContentTypes = [.movie, .image]
+        panel.message = String(localized: "Choose photos and videos. You can add more afterwards.")
         panel.prompt = String(localized: "Choose")
         // Not `runModal()`: that would freeze the button for VoiceOver until the panel closes.
         panel.begin { response in
@@ -53,13 +60,13 @@ final class AppModel {
     }
 
     func open(_ urls: [URL]) async {
-        isOpeningVideos = true
-        defer { isOpeningVideos = false }
+        isOpeningFiles = true
+        defer { isOpeningFiles = false }
         var added: [Clip] = []
         var turnedDown: [Rejection] = []
         for url in urls {
             do {
-                added.append(try await Clip(videoAt: url))
+                added.append(try await Clip(at: url))
             } catch {
                 turnedDown.append(Rejection(name: url.friendlyName, problem: error))
             }
@@ -72,12 +79,19 @@ final class AppModel {
     func move(_ clip: Clip, by offset: Int) { session.change { $0.move(clip.id, by: offset) } }
     func remove(_ clip: Clip) { session.change { $0.clips.removeAll { $0.id == clip.id } } }
 
+    func showLonger(_ photo: Clip, by seconds: Int) {
+        session.change { $0[photo.id]?.showLonger(by: seconds) }
+        if let photo = session.plan[photo.id] { announce(String(localized: "Shown for \(photo.duration.inWords)")) }
+    }
+
     func undo() {
         guard canUndo else { return }
-        if let changed = session.undo() {
-            // Go to the clip that changed, so the user sees what was undone.
-            if step == .pick, changed != currentClipID { showClip(changed) }
-        } else if step == .pick {
+        let changed = session.undo()
+        guard step == .pick else { return }
+        // Go to the clip that changed, so the user sees what was undone.
+        if let changed, let video = videos.first(where: { $0.id == changed }) {
+            if video.id != currentClipID { showClip(video.id) }
+        } else {
             show(.choose)
         }
     }
@@ -104,11 +118,11 @@ final class AppModel {
 
     func show(_ next: Step) {
         player.stop()
-        guard !clips.isEmpty || next == .choose else { return }
+        guard !clips.isEmpty || next == .choose, !videos.isEmpty || next != .pick else { return }
         step = next
         switch next {
         case .choose, .save: break
-        case .pick: showClip(currentClip?.id ?? clips[0].id)
+        case .pick: showClip(currentIndex.map { videos[$0].id } ?? videos[0].id)
         case .preview: player.load(clips)
         }
     }
@@ -121,9 +135,11 @@ final class AppModel {
     }
 
     func showNeighbor(_ offset: Int) {
-        guard let currentIndex, clips.indices.contains(currentIndex + offset) else { return }
-        showClip(clips[currentIndex + offset].id)
+        guard let currentIndex, videos.indices.contains(currentIndex + offset) else { return }
+        showClip(videos[currentIndex + offset].id)
     }
+
+    func goBackAndChange() { show(videos.isEmpty ? .choose : .pick) }
 
     func startNewVideo() {
         session = EditSession()

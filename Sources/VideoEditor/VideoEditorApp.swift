@@ -32,7 +32,7 @@ struct VideoEditorApp: App {
         .defaultSize(width: 1200, height: 820)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Choose Videos…") { model.chooseVideos() }
+                Button("Choose Photos and Videos…") { model.chooseFiles() }
                     .keyboardShortcut("o")
                     .disabled(!model.canEdit)
             }

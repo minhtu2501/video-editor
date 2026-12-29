@@ -10,7 +10,7 @@ struct PickView: View {
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: 24) {
                     VStack(spacing: 14) {
-                        Text("Video \(index + 1) of \(model.clips.count)")
+                        Text("Video \(index + 1) of \(model.videos.count)")
                             .font(.bigHeading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         PlayerScreen(loadingMessage: "Opening your video…")
@@ -53,14 +53,14 @@ struct PickView: View {
 
     private func navigation(index: Int) -> some View {
         HStack(spacing: 12) {
-            Button { model.show(.choose) } label: { Label("Back to All Videos", systemImage: "square.grid.2x2") }
+            Button { model.show(.choose) } label: { Label("Back to the List", systemImage: "square.grid.2x2") }
                 .buttonStyle(.big())
             Spacer()
             if index > 0 {
                 Button { model.showNeighbor(-1) } label: { Label("Previous Video", systemImage: "arrow.left") }
                     .buttonStyle(.big())
             }
-            if index < model.clips.count - 1 {
+            if index < model.videos.count - 1 {
                 Button { model.showNeighbor(1) } label: { Label("Next Video", systemImage: "arrow.right") }
                     .buttonStyle(.big(.primary))
                     .keyboardShortcut(.defaultAction)

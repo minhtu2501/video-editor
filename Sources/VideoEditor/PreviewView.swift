@@ -18,7 +18,7 @@ struct PreviewView: View {
             .padding(.horizontal, 28).padding(.vertical, 18)
             Divider()
             HStack(spacing: 12) {
-                Button { model.show(.pick) } label: { Label("Go Back and Change", systemImage: "arrow.left") }
+                Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
                     .buttonStyle(.big())
                 Spacer()
                 Button("Save Somewhere Else") { model.saveSomewhereElse() }

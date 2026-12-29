@@ -57,6 +57,40 @@ import Testing
         #expect(!model.hasUnsavedWork)
     }
 
+    /// There is nothing to pick from a photo, so that step only shows the videos.
+    @Test func photosSkipPickingParts() async throws {
+        let video = Fixture(frames: 10), photo = Fixture(id: 2)
+        let model = AppModel()
+        await model.open([try photo.writePhoto(in: folder), try await video.write(in: folder), try photo.writePhoto(in: folder),
+                          try await video.write(in: folder)])
+        #expect(model.clips.map(\.isPhoto) == [true, false, true, false])
+        #expect(model.clips.map(model.number(of:)) == [1, 1, 2, 2])
+        let photoID = model.clips[2].id
+        model.showLonger(model.clips[2], by: 1)
+        model.show(.pick)
+        #expect(model.currentClip == model.clips[1])
+        #expect(model.currentIndex == 0)
+        model.showNeighbor(1)
+        #expect(model.currentClip == model.clips[3])
+        model.showNeighbor(1)
+        #expect(model.currentClip == model.clips[3])
+        // Undoing something about a photo goes to where photos are changed.
+        model.undo()
+        #expect(model.step == .choose)
+        #expect(model.clips.first { $0.id == photoID }?.duration == CMTime(value: 5, timescale: 1))
+    }
+
+    @Test func photosAloneGoStraightToThePreviewAndBack() async throws {
+        let model = AppModel()
+        await model.open([try Fixture().writePhoto(in: folder)])
+        model.show(.pick)
+        #expect(model.step == .choose)
+        model.show(.preview)
+        #expect(model.step == .preview)
+        model.goBackAndChange()
+        #expect(model.step == .choose)
+    }
+
     @Test func theNameCarriesTheDayOnTheUsersClock() throws {
         let justAfterMidnight = try Date("2026-12-28T17:01:00Z", strategy: .iso8601) // 00:01 on the 29th in Vietnam
         let vietnam = try #require(TimeZone(identifier: "Asia/Ho_Chi_Minh"))

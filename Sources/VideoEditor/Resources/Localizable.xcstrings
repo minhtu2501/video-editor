@@ -36,36 +36,36 @@
         }
       }
     },
-    "Add More Videos" : {
+    "Add More Photos and Videos" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add More Videos"
+            "value" : "Add More Photos and Videos"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thêm video"
+            "value" : "Thêm ảnh và video"
           }
         }
       }
     },
-    "Back to All Videos" : {
+    "Back to the List" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Back to All Videos"
+            "value" : "Back to the List"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Về danh sách video"
+            "value" : "Về danh sách"
           }
         }
       }
@@ -87,70 +87,87 @@
         }
       }
     },
-    "Choose Another Video" : {
+    "Choose Another Photo or Video" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose Another Video"
+            "value" : "Choose Another Photo or Video"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chọn video khác"
+            "value" : "Chọn ảnh hoặc video khác"
           }
         }
       }
     },
-    "Choose Videos" : {
+    "Choose Photos and Videos" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose Videos"
+            "value" : "Choose Photos and Videos"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chọn video"
+            "value" : "Chọn ảnh và video"
           }
         }
       }
     },
-    "Choose Videos…" : {
+    "Choose Photos and Videos…" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose Videos…"
+            "value" : "Choose Photos and Videos…"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chọn video…"
+            "value" : "Chọn ảnh và video…"
           }
         }
       }
     },
-    "Choose a video. You can add more afterwards." : {
+    "Choose photos and videos" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a video. You can add more afterwards."
+            "value" : "Choose photos and videos"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hãy chọn một video. Sau đó có thể thêm video khác."
+            "value" : "Chọn ảnh và video"
+          }
+        }
+      }
+    },
+    "Choose photos and videos. You can add more afterwards." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose photos and videos. You can add more afterwards."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy chọn ảnh và video. Sau đó có thể thêm nữa."
           }
         }
       }
@@ -168,23 +185,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hãy chọn thư mục để lưu video."
-          }
-        }
-      }
-    },
-    "Choose videos" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose videos"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chọn video"
           }
         }
       }
@@ -219,6 +219,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vẫn đóng"
+          }
+        }
+      }
+    },
+    "Everything you chose is still here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everything you chose is still here."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Những gì đã chọn vẫn còn nguyên."
           }
         }
       }
@@ -274,53 +291,36 @@
         }
       }
     },
-    "Go Back to Your Videos" : {
+    "Go back to the list, remove it, and choose another one. Your other choices are still here." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Go Back to Your Videos"
+            "value" : "Go back to the list, remove it, and choose another one. Your other choices are still here."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Về danh sách video"
+            "value" : "Hãy về danh sách, bỏ ảnh hoặc video này ra rồi chọn cái khác. Những gì đã chọn vẫn còn đây."
           }
         }
       }
     },
-    "Go back to your videos, remove it, and choose another one. Your other choices are still here." : {
+    "If you close now, everything you chose will be lost. Your original photos and videos stay safe." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Go back to your videos, remove it, and choose another one. Your other choices are still here."
+            "value" : "If you close now, everything you chose will be lost. Your original photos and videos stay safe."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hãy về danh sách video, bỏ video này ra rồi chọn video khác. Những gì đã chọn vẫn còn đây."
-          }
-        }
-      }
-    },
-    "If you close now, the parts you chose will be lost. Your original videos stay safe." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If you close now, the parts you chose will be lost. Your original videos stay safe."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nếu đóng bây giờ, những đoạn đã chọn sẽ mất. Video gốc vẫn còn nguyên."
+            "value" : "Nếu đóng bây giờ, những gì đã chọn sẽ mất. Ảnh và video gốc vẫn còn nguyên."
           }
         }
       }
@@ -427,6 +427,23 @@
         }
       }
     },
+    "Longer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Longer"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lâu hơn"
+          }
+        }
+      }
+    },
     "Make Another Video" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -478,6 +495,23 @@
         }
       }
     },
+    "Move Down, photo %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move Down, photo %lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chuyển xuống, ảnh %lld"
+          }
+        }
+      }
+    },
     "Move Down, video %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -508,6 +542,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chuyển lên"
+          }
+        }
+      }
+    },
+    "Move Up, photo %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move Up, photo %lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chuyển lên, ảnh %lld"
           }
         }
       }
@@ -563,36 +614,36 @@
         }
       }
     },
-    "One of your videos is no longer where it was. Put it back, or go back and remove it." : {
+    "One of your photos or videos is no longer where it was. Put it back, or go back and remove it." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "One of your videos is no longer where it was. Put it back, or go back and remove it."
+            "value" : "One of your photos or videos is no longer where it was. Put it back, or go back and remove it."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không tìm thấy một video đã chọn. Hãy đưa video về chỗ cũ, hoặc quay lại và bỏ video đó ra."
+            "value" : "Không tìm thấy một ảnh hoặc video đã chọn. Hãy đưa về chỗ cũ, hoặc quay lại và bỏ ra."
           }
         }
       }
     },
-    "Opening your videos…" : {
+    "Opening your photos and videos…" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Opening your videos…"
+            "value" : "Opening your photos and videos…"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Đang mở video…"
+            "value" : "Đang mở ảnh và video…"
           }
         }
       }
@@ -661,6 +712,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tạm dừng"
+          }
+        }
+      }
+    },
+    "Photo %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo %lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ảnh %lld"
           }
         }
       }
@@ -801,6 +869,23 @@
         }
       }
     },
+    "Remove, photo %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove, photo %lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bỏ ra, ảnh %lld"
+          }
+        }
+      }
+    },
     "Remove, video %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -920,6 +1005,57 @@
         }
       }
     },
+    "Shorter" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shorter"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ngắn hơn"
+          }
+        }
+      }
+    },
+    "Show for less time, photo %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show for less time, photo %lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiện ngắn hơn, ảnh %lld"
+          }
+        }
+      }
+    },
+    "Show for more time, photo %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show for more time, photo %lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiện lâu hơn, ảnh %lld"
+          }
+        }
+      }
+    },
     "Show in Finder" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -937,19 +1073,36 @@
         }
       }
     },
-    "Some videos could not be added" : {
+    "Shown for %@" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Some videos could not be added"
+            "value" : "Shown for %@"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Có video chưa thêm được"
+            "value" : "Hiện trong %@"
+          }
+        }
+      }
+    },
+    "Some photos or videos could not be added" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some photos or videos could not be added"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Có ảnh hoặc video chưa thêm được"
           }
         }
       }
@@ -988,19 +1141,19 @@
         }
       }
     },
-    "Start by choosing the videos you want to use. Your original videos will not be changed." : {
+    "Start by choosing the photos and videos you want to use. The originals will not be changed." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Start by choosing the videos you want to use. Your original videos will not be changed."
+            "value" : "Start by choosing the photos and videos you want to use. The originals will not be changed."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trước tiên, hãy chọn những video muốn dùng. Video gốc luôn được giữ nguyên."
+            "value" : "Trước tiên, hãy chọn những ảnh và video muốn dùng. Bản gốc luôn được giữ nguyên."
           }
         }
       }
@@ -1039,23 +1192,6 @@
         }
       }
     },
-    "The parts you chose are all still here." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The parts you chose are all still here."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Những đoạn đã chọn vẫn còn nguyên."
-          }
-        }
-      }
-    },
     "The video cannot be saved straight to this place, for example a USB stick. Save it in Movies first, then copy it over." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1069,23 +1205,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Không thể lưu thẳng video vào chỗ này, ví dụ như USB. Hãy lưu vào thư mục Phim (Movies) trước, rồi chép sang."
-          }
-        }
-      }
-    },
-    "The videos you already added are still here." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The videos you already added are still here."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Những video đã thêm trước đó vẫn còn đây."
           }
         }
       }
@@ -1124,53 +1243,53 @@
         }
       }
     },
-    "This video cannot be opened. It may be damaged." : {
+    "This photo or video cannot be opened. It may be damaged." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This video cannot be opened. It may be damaged."
+            "value" : "This photo or video cannot be opened. It may be damaged."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không mở được video này. Có thể video đã bị hỏng."
+            "value" : "Không mở được ảnh hoặc video này. Có thể đã bị hỏng."
           }
         }
       }
     },
-    "This video is no longer where it was. It may have been moved or deleted." : {
+    "This photo or video is no longer where it was. It may have been moved or deleted." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This video is no longer where it was. It may have been moved or deleted."
+            "value" : "This photo or video is no longer where it was. It may have been moved or deleted."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không tìm thấy video này nữa. Có thể video đã được chuyển đi hoặc bị xóa."
+            "value" : "Không tìm thấy ảnh hoặc video này nữa. Có thể đã được chuyển đi hoặc bị xóa."
           }
         }
       }
     },
-    "This video is not on this Mac yet. It is still stored online." : {
+    "This photo or video is not on this Mac yet. It is still stored online." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This video is not on this Mac yet. It is still stored online."
+            "value" : "This photo or video is not on this Mac yet. It is still stored online."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Video này chưa có sẵn trên máy, vẫn còn nằm trên mạng."
+            "value" : "Ảnh hoặc video này chưa có sẵn trên máy, vẫn còn nằm trên mạng."
           }
         }
       }
@@ -1358,6 +1477,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Xem, đoạn %lld"
+          }
+        }
+      }
+    },
+    "What you already added is still here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What you already added is still here."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Những gì đã thêm trước đó vẫn còn đây."
           }
         }
       }

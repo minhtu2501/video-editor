@@ -1,5 +1,8 @@
 @preconcurrency import AVFoundation
+import CoreImage
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import VideoToolbox
 @testable import EditorCore
 
@@ -145,6 +148,23 @@ struct Fixture: Sendable {
         writer.endSession(atSourceTime: end)
         await writer.finishWriting()
         if let error = writer.error { throw error }
+        return url
+    }
+
+    /// Writes one picture as a photo. Like a phone, it stores the picture as `turns` and `mirrored` say and notes how to show it.
+    func writePhoto(as type: UTType = .jpeg, frame: Int = 9, in folder: TemporaryFolder) throws -> URL {
+        let (storedSize, transform) = stored
+        let picture = showsStripes ? Self.drawStripes(size: storedSize, shownBy: transform)
+            : Marker(clip: id, frame: frame).draw(size: storedSize, shownBy: transform)
+        let whole = CGRect(origin: .zero, size: storedSize), space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let photo = CIContext().createCGImage(CIImage(cvPixelBuffer: picture, options: [.colorSpace: space]).settingAlphaOne(in: whole),
+                                              from: whole, format: .RGBA8, colorSpace: space)!
+        let orientation = (mirrored ? [2, 7, 4, 5] : [1, 6, 3, 8])[turns]
+        let url = folder.url.appending(path: "\(UUID()).\(type.preferredFilenameExtension!)")
+        let file = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(file, photo, [kCGImagePropertyOrientation: orientation,
+                                                 kCGImageDestinationLossyCompressionQuality: 0.95] as CFDictionary)
+        guard CGImageDestinationFinalize(file) else { throw CocoaError(.fileWriteUnknown) }
         return url
     }
 
@@ -313,14 +333,16 @@ extension CGImage {
         kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
     ] as CFDictionary)!.takeRetainedValue()
 
-    /// The picture as 32BGRA, in the colours of ordinary video.
-    var pixels: CVPixelBuffer {
+    /// The picture as 32BGRA, in the colours of ordinary video unless told otherwise.
+    var pixels: CVPixelBuffer { pixels(in: Self.videoColors) }
+
+    func pixels(in space: CGColorSpace) -> CVPixelBuffer {
         var buffer: CVPixelBuffer?
         CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &buffer)
         CVPixelBufferLockBaseAddress(buffer!, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer!, []) }
         CGContext(data: CVPixelBufferGetBaseAddress(buffer!), width: width, height: height, bitsPerComponent: 8,
-                  bytesPerRow: CVPixelBufferGetBytesPerRow(buffer!), space: Self.videoColors,
+                  bytesPerRow: CVPixelBufferGetBytesPerRow(buffer!), space: space,
                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
             .draw(self, in: CGRect(x: 0, y: 0, width: width, height: height))
         return buffer!

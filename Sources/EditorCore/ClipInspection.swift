@@ -1,9 +1,15 @@
 @preconcurrency import AVFoundation
+import UniformTypeIdentifiers
 
 extension Clip {
     /// Opens a chosen file and checks that this version can handle it.
-    public init(videoAt url: URL) async throws(ClipProblem) {
+    public init(at url: URL) async throws(ClipProblem) {
         try Self.checkIsOnThisMac(url)
+        if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image) {
+            _ = try Photo(url: url).image(largestSide: 480) // really opens it
+            self.init(photo: url)
+            return
+        }
         let source = try await SourceTracks(url: url)
         let pictureStarts: [CMTime]
         do {
@@ -81,6 +87,7 @@ extension SourceTracks {
 extension Clip {
     /// A small still of the picture shown at `time`.
     public func thumbnail(at time: CMTime = .zero) async throws -> CGImage {
+        if case .photo(let url) = media { return try Photo(url: url).image(largestSide: 480) }
         let source = try await SourceTracks(url: url)
         let generator = AVAssetImageGenerator(asset: source.asset)
         generator.requestedTimeToleranceBefore = .zero

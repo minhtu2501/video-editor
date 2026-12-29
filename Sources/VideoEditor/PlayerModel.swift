@@ -157,9 +157,9 @@ struct PlayerScreen: View {
             case .failed(let problem):
                 VStack(spacing: 16) {
                     Text(problem.message).font(.bigBody).multilineTextAlignment(.center)
-                    Text("Go back to your videos, remove it, and choose another one. Your other choices are still here.")
+                    Text("Go back to the list, remove it, and choose another one. Your other choices are still here.")
                         .font(.bigBody).multilineTextAlignment(.center)
-                    Button("Go Back to Your Videos") { model.show(.choose) }.buttonStyle(.big(.primary))
+                    Button("Back to the List") { model.show(.choose) }.buttonStyle(.big(.primary))
                 }
                 .padding(32)
                 .environment(\.colorScheme, .dark)

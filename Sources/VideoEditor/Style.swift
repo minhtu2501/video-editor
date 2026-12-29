@@ -81,15 +81,15 @@ extension CMTime {
 extension ClipProblem {
     var message: LocalizedStringKey {
         switch self {
-        case .unreadable: "This video cannot be opened. It may be damaged."
-        case .missing: "This video is no longer where it was. It may have been moved or deleted."
-        case .notOnThisMac: "This video is not on this Mac yet. It is still stored online."
+        case .unreadable: "This photo or video cannot be opened. It may be damaged."
+        case .missing: "This photo or video is no longer where it was. It may have been moved or deleted."
+        case .notOnThisMac: "This photo or video is not on this Mac yet. It is still stored online."
         case .unsupported: "This kind of video cannot be used yet."
         }
     }
 }
 
-/// A still from the video, shown while the user looks for the right one.
+/// The photo, or a still from the video, shown while the user looks for the right one.
 struct Thumbnail: View {
     let clip: Clip
     var time = CMTime.zero

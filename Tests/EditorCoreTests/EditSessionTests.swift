@@ -145,11 +145,27 @@ struct EditSessionTests {
         #expect(session.undo() == nil)
     }
 
+    @Test func photosAreShownShorterOrLongerWithinReason() {
+        let photo = Clip(photo: URL(filePath: "/tmp/a.jpg"))
+        var session = EditSession()
+        session.change { $0.clips = [photo] }
+        #expect(session.plan.clips[0].duration == seconds(5))
+        for _ in 0..<20 { session.change { $0[photo.id]?.showLonger(by: 1) } }
+        #expect(session.plan.clips[0].duration == seconds(15))
+        #expect(!session.plan.clips[0].canShowLonger(by: 1))
+        for _ in 0..<20 { session.change { $0[photo.id]?.showLonger(by: -1) } }
+        #expect(session.plan.clips[0].keptRanges == [range(0, 2)])
+        #expect(!session.plan.clips[0].canShowLonger(by: -1))
+        #expect(session.undo() == photo.id)
+        #expect(session.plan.clips[0].duration == seconds(3))
+        #expect(!makeClip().canShowLonger(by: 1))
+    }
+
     @Test func planSurvivesEncoding() throws {
         var clip = makeClip()
         clip.keepFromHere(at: seconds(1)); clip.stopKeepingHere(at: seconds(4))
         clip.keepFromHere(at: seconds(6))
-        let plan = EditPlan(clips: [clip])
+        let plan = EditPlan(clips: [clip, Clip(photo: URL(filePath: "/tmp/a.jpg"))])
         let decoded = try JSONDecoder().decode(EditPlan.self, from: JSONEncoder().encode(plan))
         #expect(decoded == plan)
     }

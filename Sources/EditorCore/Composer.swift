@@ -2,23 +2,31 @@
 import CoreImage
 import VideoToolbox
 
-/// One kept part on screen: where its picture goes and which colours it was stored in.
+/// One photo or kept part on screen, and where it goes.
 final class Shot: NSObject, AVVideoCompositionInstructionProtocol, Sendable {
     let timeRange: CMTimeRange
     let enablePostProcessing = false
     let containsTweening = false
     let passthroughTrackID = kCMPersistentTrackID_Invalid
-    let trackID: CMPersistentTrackID
-    let colors: StoredColors
+    let content: Content
     /// From the stored picture, seen as a square of size 1, to its place in the result. Both count from the top left.
     let placement: CGAffineTransform
 
-    var requiredSourceTrackIDs: [NSValue]? { [trackID as NSNumber] }
+    enum Content {
+        case video(CMPersistentTrackID, StoredColors)
+        case photo(Photo)
+    }
 
-    init(timeRange: CMTimeRange, trackID: CMPersistentTrackID, colors: StoredColors, placement: CGAffineTransform) {
+    var requiredSourceTrackIDs: [NSValue]? {
+        switch content {
+        case .video(let trackID, _): [trackID as NSNumber]
+        case .photo: []
+        }
+    }
+
+    init(timeRange: CMTimeRange, content: Content, placement: CGAffineTransform) {
         self.timeRange = timeRange
-        self.trackID = trackID
-        self.colors = colors
+        self.content = content
         self.placement = placement
     }
 }
@@ -40,15 +48,27 @@ final class Composer: NSObject, AVVideoCompositing, @unchecked Sendable {
     /// Moves pictures around without touching their colours.
     private let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull(), .cacheIntermediates: false])
     private let converter = ColorConverter()
+    /// The photo on screen, so that it is only read once.
+    private var photo: (url: URL, picture: CVPixelBuffer)?
+    private let lock = NSLock()
 
     func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
 
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
+        lock.lock()
+        defer { lock.unlock() }
         do {
             guard let shot = request.videoCompositionInstruction as? Shot,
-                  let source = request.sourceFrame(byTrackID: shot.trackID),
                   let result = request.renderContext.newPixelBuffer() else { throw ClipProblem.unreadable }
-            let picture = try converter.ordinary(source, storedIn: shot.colors)
+            let picture: CVPixelBuffer
+            switch shot.content {
+            case .video(let trackID, let colors):
+                guard let source = request.sourceFrame(byTrackID: trackID) else { throw ClipProblem.unreadable }
+                picture = try converter.ordinary(source, storedIn: colors)
+            case .photo(let next):
+                if photo?.url != next.url { photo = (next.url, try next.picture()) }
+                picture = photo!.picture
+            }
             let frame = CGRect(origin: .zero, size: request.renderContext.size)
             context.render(Self.place(picture, by: shot.placement, in: frame), to: result, bounds: frame, colorSpace: nil)
             request.finish(withComposedVideoFrame: result)
@@ -89,6 +109,12 @@ extension StoredColors {
         self.init(primaries: label(kCMFormatDescriptionExtension_ColorPrimaries) ?? Self.ordinary.primaries,
                   transfer: label(kCMFormatDescriptionExtension_TransferFunction) ?? Self.ordinary.transfer,
                   matrix: label(kCMFormatDescriptionExtension_YCbCrMatrix) ?? Self.ordinary.matrix)
+    }
+
+    var colorSpace: CGColorSpace? {
+        CVImageBufferCreateColorSpaceFromAttachments([
+            kCVImageBufferColorPrimariesKey: primaries, kCVImageBufferTransferFunctionKey: transfer, kCVImageBufferYCbCrMatrixKey: matrix,
+        ] as CFDictionary)?.takeRetainedValue()
     }
 
     func label(_ buffer: CVPixelBuffer) {

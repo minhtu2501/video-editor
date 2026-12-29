@@ -43,7 +43,7 @@ struct SaveView: View {
                 .buttonStyle(.big())
         }
         HStack(spacing: 12) {
-            Button { model.show(.pick) } label: { Label("Go Back and Change", systemImage: "arrow.left") }
+            Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
                 .buttonStyle(.big())
             Button { model.startNewVideo() } label: { Label("Make Another Video", systemImage: "plus") }
                 .buttonStyle(.big())
@@ -53,7 +53,7 @@ struct SaveView: View {
     @ViewBuilder private func failed(_ error: any Error) -> some View {
         Text("Your video could not be saved.").font(.bigTitle)
         Text(reason(for: error)).font(.bigBody)
-        Text("The parts you chose are all still here.").font(.bigBody)
+        Text("Everything you chose is still here.").font(.bigBody)
         HStack(spacing: 12) {
             if error as? SaveProblem == .unsafeFolder {
                 Button("Save in Movies") { model.save() }
@@ -65,7 +65,7 @@ struct SaveView: View {
                     .keyboardShortcut(.defaultAction)
             }
             Button("Save Somewhere Else") { model.saveSomewhereElse() }.buttonStyle(.big())
-            Button { model.show(.pick) } label: { Label("Go Back and Change", systemImage: "arrow.left") }
+            Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
                 .buttonStyle(.big())
         }
     }
@@ -77,7 +77,7 @@ struct SaveView: View {
         case SaveProblem.noSpace:
             "There is not enough free space. Empty the Trash or save somewhere else."
         case ClipProblem.missing:
-            "One of your videos is no longer where it was. Put it back, or go back and remove it."
+            "One of your photos or videos is no longer where it was. Put it back, or go back and remove it."
         default:
             "Something went wrong while saving. Please try again."
         }

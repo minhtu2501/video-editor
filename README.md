@@ -1,6 +1,6 @@
 # My Video
 
-A small Mac app for people who are not comfortable with computers. Choose some videos, mark the parts worth keeping while watching them, and save one finished video. It works offline and never changes the original files. The app speaks Vietnamese; English is included for development.
+A small Mac app for people who are not comfortable with computers. Choose some photos and videos, mark the parts of the videos worth keeping while watching them, and save one finished video. It works offline and never changes the original files. The app speaks Vietnamese; English is included for development.
 
 Works on Macs with Apple silicon and macOS 14 or newer. See [docs/plan.md](docs/plan.md) for the product plan.
 
@@ -33,7 +33,7 @@ Needs Xcode (tested with 27.3). There is nothing else to install.
 
 ```sh
 swift build                  # build
-swift test                   # run the tests; they make their own small videos
+swift test                   # run the tests; they make their own small videos and photos
 scripts/test-scripts.sh      # check installing and packing, in a temporary home folder
 scripts/build-app.sh         # make build/My Video.app
 open "build/My Video.app"    # run it
@@ -43,6 +43,10 @@ open -n "build/My Video.app" --args -AppleLanguages "(en)"   # run it in English
 - `Sources/EditorCore`: the engine, without any screens. The edit plan, checking chosen files, joining the kept parts, writing the `.mp4` and saving it safely.
 - `Sources/VideoEditor`: the SwiftUI app. Its texts are in `Resources/Localizable.xcstrings`.
 - `Tests/EditorCoreTests`: save real files and check every decoded picture and the timing of the sound; stop and fail saves on purpose.
+
+### Why the engine draws the pictures itself
+
+`Composer` turns, fits and colours every picture for preview and saving alike. The compositor of AVFoundation would do, but on macOS 27.3 it left the first picture after each change of clip unconverted whenever HDR was involved, which showed as a flash. It also has no way to show a photo without first making a movie of it.
 
 ### Why the engine writes the file itself
 

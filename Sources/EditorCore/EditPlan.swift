@@ -26,14 +26,14 @@ public struct EditPlan: Codable, Equatable, Sendable {
 
 /// One item on the timeline. All times count from the clip's first picture.
 public struct Clip: Codable, Equatable, Identifiable, Sendable {
-    /// What the clip shows. A still photo can become another case: the clip already owns its duration.
     public enum Media: Codable, Equatable, Sendable {
         case video(URL)
+        case photo(URL)
     }
 
     public let id: UUID
     public let media: Media
-    public let duration: CMTime
+    public private(set) var duration: CMTime
     /// When each picture appears. Phones do not space them evenly.
     public let pictureStarts: [CMTime]
     public var moments: [Moment] = []
@@ -47,8 +47,27 @@ public struct Clip: Codable, Equatable, Identifiable, Sendable {
 
     public var url: URL {
         switch media {
-        case .video(let url): url
+        case .video(let url), .photo(let url): url
         }
+    }
+}
+
+/// A photo is a clip that is always kept in full. Only how long it is shown can change.
+extension Clip {
+    public init(photo url: URL) {
+        self.init(media: .photo(url), duration: CMTime(value: 5, timescale: 1), pictureStarts: [.zero])
+    }
+
+    public var isPhoto: Bool { if case .photo = media { true } else { false } }
+
+    public func canShowLonger(by seconds: Int) -> Bool {
+        isPhoto && (2...15).contains(duration.seconds + Double(seconds))
+    }
+
+    /// Fewer seconds when negative.
+    public mutating func showLonger(by seconds: Int) {
+        guard canShowLonger(by: seconds) else { return }
+        duration = duration + CMTime(value: CMTimeValue(seconds), timescale: 1)
     }
 }
 

@@ -26,12 +26,16 @@ public struct Assembly: @unchecked Sendable {
         var shots: [Shot] = []
         var pictureCount = 0
 
-        var sources: [SourceTracks] = []
+        var sources: [Source] = []
         for clip in clips {
             try Task.checkCancellation()
-            sources.append(try await SourceTracks(url: clip.url))
+            switch clip.media {
+            case .video(let url): sources.append(.video(try await SourceTracks(url: url)))
+            case .photo(let url): sources.append(.photo(try Photo(url: url)))
+            }
         }
         let pictureSize = Self.pictureSize(for: zip(clips, sources).map { ($1.pictureSize, $0.keptDuration) })
+        let blank = clips.contains(where: \.isPhoto) ? try await BlankMovie.track() : nil
 
         for (clip, source) in zip(clips, sources) {
             try Task.checkCancellation()
@@ -40,6 +44,17 @@ public struct Assembly: @unchecked Sendable {
                 let cursor = CMTimeMultiply(Self.frameDuration, multiplier: Int32(pictureCount))
                 let pictures = Self.pictures(for: kept.duration)
                 let duration = CMTimeMultiply(Self.frameDuration, multiplier: Int32(pictures))
+                func show(_ content: Shot.Content) {
+                    shots.append(Shot(timeRange: CMTimeRange(start: cursor, duration: duration), content: content, placement: placement))
+                    pictureCount += pictures
+                }
+                guard case .video(let source) = source else {
+                    if case .photo(let photo) = source, let blank {
+                        try video.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: blank.track, at: cursor)
+                        show(.photo(photo))
+                    }
+                    continue
+                }
                 let sourceRange = CMTimeRange(start: source.origin + kept.start, duration: min(kept.duration, duration))
                 try video.insertTimeRange(sourceRange, of: source.video, at: cursor)
 
@@ -54,9 +69,7 @@ public struct Assembly: @unchecked Sendable {
                     }
                 }
 
-                shots.append(Shot(timeRange: CMTimeRange(start: cursor, duration: duration), trackID: video.trackID,
-                                  colors: source.colors, placement: placement))
-                pictureCount += pictures
+                show(.video(video.trackID, source.colors))
             }
         }
 
@@ -74,6 +87,25 @@ public struct Assembly: @unchecked Sendable {
         self.pictureCount = pictureCount
         self.composition = composition
         self.videoComposition = videoComposition
+    }
+
+    private enum Source {
+        case video(SourceTracks), photo(Photo)
+
+        var pictureSize: CGSize {
+            switch self {
+            case .video(let tracks): tracks.pictureSize
+            case .photo(let photo): photo.size
+            }
+        }
+
+        /// From the picture, seen as a square of size 1, to the upright one.
+        var turn: CGAffineTransform {
+            switch self {
+            case .video(let tracks): tracks.turn
+            case .photo(let photo): CGAffineTransform(scaleX: photo.size.width, y: photo.size.height)
+            }
+        }
     }
 
     /// Files round their times, so up to 2 ms past a whole picture is not worth another one.
