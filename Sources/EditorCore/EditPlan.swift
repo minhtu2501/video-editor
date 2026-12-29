@@ -143,8 +143,6 @@ extension Clip {
     /// Cuts land on the start of the picture the user was looking at, or on the very end of the clip.
     private func startOfPicture(at time: CMTime) -> CMTime {
         if time >= duration { return duration }
-        // The small allowance keeps a time rounded just below a picture's start on that picture.
-        let time = time + CMTime(value: 1, timescale: 5000)
         var candidates = pictureStarts[...]
         while candidates.count > 1 {
             let middle = candidates.startIndex + candidates.count / 2

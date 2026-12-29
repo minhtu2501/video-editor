@@ -15,7 +15,7 @@ struct PickView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         PlayerScreen(loadingMessage: "Opening your video…")
                         PositionBar(clip: clip)
-                        controls(for: clip)
+                        controls()
                     }
                     KeptParts(clip: clip).frame(width: 330)
                 }
@@ -26,7 +26,7 @@ struct PickView: View {
         }
     }
 
-    private func controls(for clip: Clip) -> some View {
+    private func controls() -> some View {
         let player = model.player
         let isReady = player.state == .ready
         return VStack(spacing: 12) {
@@ -42,11 +42,11 @@ struct PickView: View {
                 Button { model.keepFromHere() } label: { Label("Keep From Here", systemImage: "scissors") }
                     .buttonStyle(.big(.keep))
                     .keyboardShortcut("k")
-                    .disabled(!isReady || !clip.canKeep(from: player.time))
+                    .disabled(!model.canKeepFromHere)
                 Button { model.stopKeepingHere() } label: { Label("Stop Keeping Here", systemImage: "stop.fill") }
                     .buttonStyle(.big(.stop))
                     .keyboardShortcut("l")
-                    .disabled(!isReady || !clip.canStopKeeping(at: player.time))
+                    .disabled(!model.canStopKeepingHere)
             }
         }
     }

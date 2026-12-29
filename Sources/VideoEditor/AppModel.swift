@@ -98,8 +98,11 @@ final class AppModel {
 
     // MARK: Picking parts
 
-    func keepFromHere() { changeCurrentClip { $0.keepFromHere(at: self.player.exactTime) } }
-    func stopKeepingHere() { changeCurrentClip { $0.stopKeepingHere(at: self.player.exactTime) } }
+    var canKeepFromHere: Bool { player.state == .ready && currentClip?.canKeep(from: player.recentPictureTime) == true }
+    var canStopKeepingHere: Bool { player.state == .ready && currentClip?.canStopKeeping(at: player.recentPictureTime) == true }
+
+    func keepFromHere() { changeCurrentClip { $0.keepFromHere(at: self.player.pictureTime) } }
+    func stopKeepingHere() { changeCurrentClip { $0.stopKeepingHere(at: self.player.pictureTime) } }
     func remove(_ moment: Moment) {
         changeCurrentClip { $0.moments.removeAll { $0.id == moment.id } }
         if currentClip?.isKeptInFull == true { announce(String(localized: "Whole video kept")) }

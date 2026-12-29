@@ -1,7 +1,7 @@
-import CoreMedia
-import EditorCore
+import AVFoundation
 import Foundation
 import Testing
+@testable import EditorCore
 @testable import VideoEditor
 
 /// What the user sees when a save is stopped, by the button or by closing the window.
@@ -55,6 +55,58 @@ import Testing
         guard case .done(let url) = model.saving else { Issue.record("the saved video is not shown"); return }
         #expect(url.lastPathComponent == "My Video.mp4")
         #expect(!model.hasUnsavedWork)
+    }
+
+    /// The player shows 30 pictures per second. When the video has more, some are never on screen, and its clock is
+    /// mostly between two that are. A mark has to mean the picture the user sees.
+    @Test(arguments: [false, true])
+    func marksMeanThePictureOnScreen(isUneven: Bool) async throws {
+        let fixture = isUneven ? Fixture(frameDuration: CMTime(value: 10, timescale: 600), frames: 90, stretch: Fixture.phoneRhythm)
+            : Fixture(frameDuration: CMTime(value: 1, timescale: 60), frames: 180)
+        let model = AppModel(), player = model.player
+        await model.open([try await fixture.write(in: folder)])
+        model.show(.pick)
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        let deadline = ContinuousClock.now + .seconds(30)
+        while player.state != .ready, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(player.player.currentItem).add(output)
+
+        func pictureOnScreen() async throws -> Marker {
+            var picture: CVPixelBuffer?
+            while picture == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(100)) // whatever is still on its way
+                picture = output.copyPixelBuffer(forItemTime: player.player.currentTime(), itemTimeForDisplay: nil)
+            }
+            return Marker(reading: try #require(picture), in: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        }
+
+        for (start, end) in [(0.5167, 1.2835), (0.27, 0.95), (0.6499, 1.1499), (1.0834, 1.3167), (0.4, 1.0)] {
+            player.seek(to: CMTime(seconds: start, preferredTimescale: 90_000))
+            model.keepFromHere()
+            let first = try await pictureOnScreen()
+            player.seek(to: CMTime(seconds: end, preferredTimescale: 90_000))
+            #expect(model.canStopKeepingHere)
+            model.stopKeepingHere()
+            let next = try await pictureOnScreen()
+
+            let clip = try #require(model.currentClip), kept = clip.keptRanges[0]
+            #expect(kept.start == clip.pictureStarts[first.frame], "\(start)")
+            #expect(kept.end == clip.pictureStarts[next.frame], "\(end)")
+            let url = folder.url.appending(path: "\(UUID()).mp4")
+            try await MovieWriter.write(try await Assembly([clip]), to: url) { _ in }
+            let saved = try await DecodedVideo(url).markers
+            #expect(saved.first == first)
+            #expect(saved.allSatisfy { $0.frame < next.frame })
+            model.remove(clip.moments[0])
+        }
+
+        // The same after pausing wherever the video happens to be.
+        player.startOver()
+        while player.player.currentTime().seconds < 0.4, ContinuousClock.now < deadline { await Task.yield() }
+        player.togglePlaying()
+        let seen = try await pictureOnScreen()
+        model.keepFromHere()
+        #expect(model.currentClip?.keptRanges[0].start == model.currentClip?.pictureStarts[seen.frame])
     }
 
     /// There is nothing to pick from a photo, so that step only shows the videos.

@@ -19,6 +19,7 @@ final class PlayerModel {
     @ObservationIgnored private var itemWatchers: Set<AnyCancellable> = []
     @ObservationIgnored private var playingWatcher: AnyCancellable?
     @ObservationIgnored private var pendingSeek: CMTime?
+    @ObservationIgnored private var lastJump = CMTime.zero
 
     init() {
         player.actionAtItemEnd = .pause
@@ -33,14 +34,29 @@ final class PlayerModel {
         }
     }
 
-    /// The moment on screen right now.
-    var exactTime: CMTime { pendingSeek ?? min(player.currentTime(), duration) }
+    /// What the clock says right now.
+    private var exactTime: CMTime { pendingSeek ?? min(player.currentTime(), duration) }
+
+    /// When the picture on screen, or the one a jump is about to show, came up. Marks go by this. The clock is usually
+    /// already past it, and in a video with more than 30 pictures per second that can make it a different picture.
+    var pictureTime: CMTime { pictureTime(at: exactTime) }
+
+    /// The same, a moment behind while playing. Views that use this follow along.
+    var recentPictureTime: CMTime { pictureTime(at: time) }
+
+    private func pictureTime(at time: CMTime) -> CMTime {
+        if time >= duration { return duration }
+        // While playing, a new picture comes up every 1/30 s. A jump shows the picture of exactly that moment.
+        let tick = CMTimeConvertScale(time, timescale: Assembly.frameDuration.timescale, method: .roundTowardNegativeInfinity)
+        return max(tick, min(lastJump, time))
+    }
 
     func load(_ clips: [Clip]) {
         stop()
         state = .loading
         time = .zero
         pendingSeek = nil
+        lastJump = .zero
         loading = Task {
             do {
                 let assembly = try await Assembly(clips)
@@ -109,6 +125,7 @@ final class PlayerModel {
         let target = min(max(target, .zero), duration)
         player.currentItem?.forwardPlaybackEndTime = .invalid
         pendingSeek = target
+        lastJump = target
         time = target
         player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor in
