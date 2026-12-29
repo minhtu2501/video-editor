@@ -2,18 +2,18 @@
 
 ## 1. Product, Installation & User Flow
 
-A self-contained Mac app built for **older, non-technical people** on **Apple Silicon Macs (M1 and newer, macOS 14+)**. **After the one download, users can edit and save videos already on their Mac without internet**—no Terminal, no separate downloads, no developer tools, no accounts, and no settings screens.
+A self-contained Mac app built for **older, non-technical people** on **Apple Silicon Macs (M1 and newer, macOS 14+)**. **Once the app is on their Mac, users can edit and save videos already there without internet**—no Terminal, no separate downloads, no developer tools, no accounts, and no settings screens in the app.
 
-### Chosen Installation Path: Password-Free Home-Domain `.pkg` Installer (Decided)
+### Chosen Installation Path: Local Install and a Shareable Copy, Without an Apple Developer Account (Decided)
 
-Users must be able to install unaided on a standard Mac account **without entering any Mac password**. Ship **one signed, notarized, and stapled `.pkg` installer configured for the current user's home domain** (`~/Applications`, fixed destination, no optional checkboxes, no administrator approval):
+There is no Apple Developer account, so the app is ad-hoc signed and there is no Developer ID signing, notarization or `.pkg`.
 
-1. Download the `.pkg` file and double-click it to open Apple's standard Installer.
-2. Click **Continue** -> **Install** *(no password prompt)* -> **Close**.
-3. Open the app from **Launchpad** or the user's home **Applications** folder (`~/Applications`), clicking **Open** if macOS shows its ordinary first-launch confirmation for a downloaded app.
-
-- **Why home-domain `.pkg` over a directly launched `.app`:** Installing into `~/Applications` gives older users a permanent home for the app (visible in Launchpad and Spotlight) rather than leaving it stranded in `Downloads` under macOS App Translocation. Prototype this package first on an untouched macOS 14 standard account to verify exact click-through screens, zero password prompt, and Launchpad visibility; fall back to a signed, notarized, stapled directly launched `.app` only if macOS 14 Installer introduces unexpected friction.
-- **Signing & notarization (release prerequisite, using the owner's Apple Developer team):** Sign the `.app` and any nested executables with **Developer ID Application** (hardened runtime); sign the `.pkg` with **Developer ID Installer**; notarize and staple the release artifact.
+- **On the owner's Mac**: one command, `scripts/install.sh`, builds the Release app and puts it in `~/Applications`, replacing any earlier copy. It opens from Launchpad and Spotlight with no password and no security prompt.
+- **For family members on other Apple Silicon Macs**: `scripts/share.sh` makes one zip file to hand over. What the recipient sees depends on how it arrives (observed on macOS 27.3):
+  - **Without a download mark (for example copied from a USB stick)**: the app opens straight away with no prompt. This is the recommended way.
+  - **With a download mark (browser, mail or chat)**: the first opening is blocked with *"“My Video” Not Opened"*, whose highlighted button is **Move to Trash**. The recipient must click **Done**, go to **System Settings > Privacy & Security**, click **Open Anyway** twice, and confirm with an administrator's password or Touch ID. This is needed once per version.
+- The step-by-step instructions for family members are in the README.
+- Removing the blocked first opening for downloaded copies would need an Apple Developer account (Developer ID signing and notarization) later.
 
 ### Accessibility & Simplicity Rules
 
@@ -67,7 +67,7 @@ The user never sees edit files or technical settings. Underneath the UI, kept mo
 
 ## 4. App Language
 
-The **app's own copy** (every app button, label, and error message) uses warm, everyday **Vietnamese** (e.g., *"Chọn video"*, *"Giữ từ đây"*, *"Dừng giữ ở đây"*, *"Xem thử"*, *"Lưu video"*, *"Hoàn tác"*), avoiding literal tech translations. Implement via Apple String Catalogs (`Localizable.xcstrings`) with English alongside for development/testing. Because macOS system screens (Installer, file picker, optional Save dialog) follow each Mac's system language, verify those real screens in the language trial participants use on their Macs and match the observed button wording in the download instructions.
+The **app's own copy** (every app button, label, and error message) uses warm, everyday **Vietnamese** (e.g., *"Chọn video"*, *"Giữ từ đây"*, *"Dừng giữ ở đây"*, *"Xem thử"*, *"Lưu video"*, *"Hoàn tác"*), avoiding literal tech translations. Implement via Apple String Catalogs (`Localizable.xcstrings`) with English alongside for development/testing. The file picker and Save dialog opened by the app follow the app's language. macOS's own security screens follow each Mac's system language, so check their wording in the language trial participants use and match it in the install steps.
 
 ---
 
@@ -75,12 +75,12 @@ The **app's own copy** (every app button, label, and error message) uses warm, e
 
 **Release progression (decided):** **M1** is the internal engineering slice on the narrow SDR CFR profile, and **M2** is the **first audience release** hosting the first uncoached older-adult trial on team-recorded representative phone/Mac footage (iPhone portrait and landscape, VFR, rotation, HDR). *(Real sample clips from the owner are welcome any time before M2.)*
 
-1. **M1 — Core End-to-End Engineering Slice & Cold-Install Verification**
-   - **Delivers**: Signed, notarized, stapled home-domain `.pkg` installer (`~/Applications`, Apple Silicon, macOS 14+, zero password required) containing the SwiftUI app: one default video picker (Finder, or local Photos per §6—including the offline iCloud-only message with *"Choose another video"* and no-edit-loss recovery if Photos ships in M1), thumbnail cards with labeled **Move Up / Move Down / Remove**, visual **Keep From Here / Stop Keeping Here** marking (with visible replayable kept selections, unmarked-clip/unfinished-mark defaults, and **Undo**), shared-composition preview (*watch without exporting first* with plain loading state), and one-click automatic-name save to `Movies` (+ *"Watch Video"*, *"Show in Finder"*, optional *"Save Somewhere Else"*, and failed-save recovery). Supports the M1 SDR CFR clip profile on the hidden `Codable` + `AVFoundation` engine.
+1. **M1 — Core End-to-End Engineering Slice & Local Install**
+   - **Delivers**: The one-command local install and the shareable zip from §1, containing the SwiftUI app: one default video picker (Finder, or local Photos per §6—including the offline iCloud-only message with *"Choose another video"* and no-edit-loss recovery if Photos ships in M1), thumbnail cards with labeled **Move Up / Move Down / Remove**, visual **Keep From Here / Stop Keeping Here** marking (with visible replayable kept selections, unmarked-clip/unfinished-mark defaults, and **Undo**), shared-composition preview (*watch without exporting first* with plain loading state), and one-click automatic-name save to `Movies` (+ *"Watch Video"*, *"Show in Finder"*, optional *"Save Somewhere Else"*, and failed-save recovery). Supports the M1 SDR CFR clip profile on the hidden `Codable` + `AVFoundation` engine.
    - **Verification**:
      - *Engine & edit-state tests*: Headless Swift tests on synthetic fixtures (distinct frame markers, non-keyframe cut, reordered clips, two separated moments from one clip, a missed end mark, Undo, short segment, timed audio tone + one silent clip, source-alias guard, atomic no-replace and failed-save recovery) asserting decoded frame count, frame markers, and A/V alignment.
-     - *Cold-install & offline check*: Download the quarantined `.pkg` via browser onto an **untouched standard account** on macOS 14, **disconnect networking before installation**, then run first install (**confirming zero password prompt**) and first launch from **Launchpad / `~/Applications`**—confirming zero extra downloads, zero accounts, zero Terminal, zero security bypasses, and recording any ordinary macOS prompts.
-     - *Accessibility & system-screen check*: Verify keyboard focus/navigation, VoiceOver labels, readable text sizing, and Installer/picker wording in the participants' Mac language on macOS 14.
+     - *Install check*: Run `scripts/install.sh` and open the installed app from `~/Applications` with no password or security prompt. Open one copy with a download mark and one without, and record every macOS screen that appears.
+     - *Accessibility & system-screen check*: Verify keyboard focus/navigation, VoiceOver labels, readable text sizing, and picker and security-screen wording in the participants' Mac language on macOS 14.
 
 2. **M2 — Real iPhone & Mac Footage Hardening (First Audience Release & Older-Adult Trial)**
    - **Delivers**: Expands the hidden engine to typical phone/Mac footage (iPhone portrait and landscape clips, VFR, rotation metadata, real iPhone HDR converted to SDR `.mp4`), plus Photos offline-item recovery if Photos is introduced here rather than M1.
@@ -99,19 +99,15 @@ The **app's own copy** (every app button, label, and error message) uses warm, e
 
 ## 6. Open Questions for the Owner
 
-*(Already decided: Apple Silicon Macs only on macOS 14+, visual keep/skip selection by watching with no speech recognition/transcripts in v1, offline editing after the one download, a password-free signed & notarized home-domain `.pkg` install for standard accounts, and M2 as the first audience release & older-adult trial using representative iPhone/Mac footage. Owner sample clips are welcome any time before M2.)*
+*(Already decided: Apple Silicon Macs only on macOS 14+, visual keep/skip selection by watching with no speech recognition/transcripts in v1, offline editing once installed, a local install plus a shareable ad-hoc signed copy with no Apple Developer account, and M2 as the first audience release & older-adult trial using representative iPhone/Mac footage. Owner sample clips are welcome any time before M2.)*
 
 1. **Where do your users keep their videos, and where do they share the finished video?**
    - *Choices*: Folders/Desktop in Finder, Apple Photos (which may store older clips only in iCloud), or both — and where they play/send the finished video (e.g., QuickTime, Zalo, Facebook, YouTube).
    - **Recommendation**: Start M1 with **Finder folders** (simplest offline path) unless your users keep all videos in Apple Photos, and test playback on QuickTime + your #1 sharing app.
 
-2. **Apple Developer account for release signing**
-   - Do you have (or plan to use) an **Apple Developer account** so macOS opens the downloaded installer and app without security warnings?
-   - **Recommendation**: Yes — required to sign, notarize, and staple the password-free installer so older users never hit Gatekeeper blocks.
+2. **Which language do your users read most comfortably?**
+   - **Recommendation**: **Vietnamese** for all app screens (verifying macOS security screens in whatever system language the trial Macs use).
 
-3. **Which language do your users read most comfortably?**
-   - **Recommendation**: **Vietnamese** for all app screens (verifying macOS Installer and picker screens in whatever system language the trial Macs use).
-
-4. **One must-have extra (if any) & M2 trial participants**
+3. **One must-have extra (if any) & M2 trial participants**
    - Is there **one** extra capability (such as gentle fades between clips or soft background music) that would make the first release unusable if missing, and do you have 1–2 older adults available for the M2 uncoached trial?
    - **Recommendation**: Keep fades and background music for M3 unless one is essential on day one, and run the M2 trial on a base M1 Mac (macOS 14).

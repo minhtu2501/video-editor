@@ -4,14 +4,19 @@ import SwiftUI
 enum Main {
     static func main() {
         // The app always speaks Vietnamese, whatever language the Mac uses. For testing in English,
-        // launch it with `-AppleLanguages "(en)"`. Tab reaches every button without any system setting.
+        // launch it with `-AppleLanguages "(en)"`.
         let defaults = UserDefaults.standard
         var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
         if arguments["AppleLanguages"] == nil { arguments["AppleLanguages"] = ["vi"] }
-        arguments["AppleKeyboardUIMode"] = 2
         defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        _ = KeyboardFriendlyApplication.shared // becomes the one shared application
         VideoEditorApp.main()
     }
+}
+
+/// Lets Tab reach every button without the user having to find a setting for it.
+final class KeyboardFriendlyApplication: NSApplication {
+    override var isFullKeyboardAccessEnabled: Bool { true }
 }
 
 struct VideoEditorApp: App {
