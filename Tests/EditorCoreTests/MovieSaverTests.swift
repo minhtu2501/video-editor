@@ -261,6 +261,20 @@ import Testing
         #expect(MovieSaver.Destination.cleanName(typed) == name)
     }
 
+    /// To Swift, a letter and the accents behind it are one. To the disk, a "/" with an accent is still a "/".
+    @Test(arguments: ["Test/\u{301}name", "a:\u{301}b", "a/\u{200D}b", ".\u{301}hidden", ".\u{A0} .", ".\u{A0}.Tết", "\u{200B}.a",
+                      "\u{301}/", "../\u{302}../x", "a\u{2028}\u{301}b", " .\u{3000}. mp4", "x\u{A0}.mp4"])
+    func whateverIsTypedBecomesOneVisibleFileInTheChosenFolder(typed: String) async throws {
+        let folder = try destination().folder, name = MovieSaver.Destination.cleanName(typed) ?? "Suggested"
+        #expect(!name.unicodeScalars.contains { $0 == "/" || $0 == ":" })
+        // Saving there would go wrong if a separator were left.
+        try FileManager.default.createDirectory(at: folder.appending(path: "Test"), withIntermediateDirectories: false)
+        let url = try await MovieSaver.save([try await clip()], to: .init(folder: folder, name: name)) { _ in }
+        let visible = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+        #expect(visible.map(\.lastPathComponent).sorted() == ["Test", url.lastPathComponent].sorted())
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "Test").path).isEmpty)
+    }
+
     @Test func aVeryLongNameIsCutBetweenLettersAndCanBeSaved() async throws {
         let name = try #require(MovieSaver.Destination.cleanName(String(repeating: "ễ", count: 300)))
         #expect(name.utf8.count <= 200 && name.allSatisfy { $0 == "ễ" })

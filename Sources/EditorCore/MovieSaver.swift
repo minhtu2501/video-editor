@@ -23,13 +23,19 @@ public enum MovieSaver {
 
         /// What the user typed, as a name a file can have. Nil if nothing is left of it.
         public static func cleanName(_ typed: String) -> String? {
+            // Looks at every code of its own: "/" followed by an accent is one letter to Swift, but still ends a folder's name.
             // Finder shows a "/" where the file system has a ":", and neither can be part of a name.
-            var name = typed.replacing(/[\/:]/, with: "-").replacing(/[\p{Cc}\p{Zl}\p{Zp}]+/, with: " ")
-            name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            var name = String(String.UnicodeScalarView(typed.unicodeScalars.map { code in
+                if code == "/" || code == ":" { return "-" }
+                return [.control, .lineSeparator, .paragraphSeparator].contains(code.properties.generalCategory) ? " " : code
+            }))
+            name = name.replacing(/[ ]{2,}/, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             // The app adds this itself.
             while name.lowercased().hasSuffix(".mp4") { name = String(name.dropLast(4)).trimmingCharacters(in: .whitespaces) }
-            // Files whose names begin with a dot are not shown.
-            name = String(name.drop { $0 == "." || $0 == " " })
+            // Files whose names begin with a dot are not shown. An accent that sat on it, or a code nobody sees, goes with it.
+            name = String(String.UnicodeScalarView(name.unicodeScalars.drop {
+                $0 == "." || $0.properties.isWhitespace || [.nonspacingMark, .enclosingMark, .spacingMark, .format].contains($0.properties.generalCategory)
+            }))
             // 255 bytes are possible. This leaves room for a number and the ending.
             while name.utf8.count > 200 { name.removeLast() }
             name = name.trimmingCharacters(in: .whitespaces)

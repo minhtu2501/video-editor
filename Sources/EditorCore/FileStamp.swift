@@ -26,7 +26,9 @@ public struct FileStamp: Codable, Hashable, Sendable {
             touched = Self.nanoseconds(info.st_ctimespec)
         }
 
-        private static func nanoseconds(_ time: timespec) -> Int64 { Int64(time.tv_sec) * 1_000_000_000 + Int64(time.tv_nsec) }
+        /// Only ever compared. A date before 1678 or after 2262, which a file can have by mistake, has no such number but must
+        /// not stop the app.
+        private static func nanoseconds(_ time: timespec) -> Int64 { Int64(time.tv_sec) &* 1_000_000_000 &+ Int64(time.tv_nsec) }
     }
 
     init(of url: URL) throws(ClipProblem) {
