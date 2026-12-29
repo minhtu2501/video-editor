@@ -40,6 +40,14 @@ struct Fixture: Sendable {
     /// Extra time each picture stays on screen, to break the steady rhythm.
     var stretch: @Sendable (Int) -> CMTime = { _ in .zero }
 
+    /// A phone's idea of 30 pictures per second in poor light: anything from 1/60 to 1/10 of a second, never on a round time.
+    static let phoneRhythm: @Sendable (Int) -> CMTime = { CMTime(value: [7, 0, 11, 29, 3, 50, 13][$0 % 7], timescale: 600) }
+
+    /// When each picture appears, counted from the first one. The last entry is when the last picture ends.
+    var pictureEdges: [CMTime] {
+        (0..<frames).reduce(into: [.zero]) { $0.append($0.last! + frameDuration + stretch($1)) }
+    }
+
     func write(in folder: TemporaryFolder) async throws -> URL {
         let url = folder.url.appending(path: "\(UUID()).\(fileType == .mp4 ? "mp4" : "mov")")
         nonisolated(unsafe) let writer = try AVAssetWriter(url: url, fileType: fileType)
@@ -90,13 +98,8 @@ struct Fixture: Sendable {
         guard writer.startWriting() else { throw writer.error! }
         writer.startSession(atSourceTime: .zero)
 
-        var time = pictureDelay
-        var pictureTimes: [CMTime] = []
-        for index in 0..<frames {
-            pictureTimes.append(time)
-            time = time + frameDuration + stretch(index)
-        }
-        let end = time
+        let pictureTimes = pictureEdges.dropLast().map { pictureDelay + $0 }
+        let end = pictureDelay + pictureEdges.last!
         let pictureTask = Task { [id, isHDR] in
             for (index, time) in pictureTimes.enumerated() {
                 while !pictures.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
@@ -136,7 +139,16 @@ struct Fixture: Sendable {
     /// Writes the video and describes it as a clip, without going through the app's own inspection.
     func clip(in folder: TemporaryFolder) async throws -> Clip {
         Clip(media: .video(try await write(in: folder)),
-             duration: CMTimeMultiply(frameDuration, multiplier: Int32(frames)), frameDuration: frameDuration)
+             duration: pictureEdges.last!, pictureStarts: pictureEdges.dropLast())
+    }
+}
+
+extension Clip {
+    /// A clip whose pictures all last equally long.
+    init(media: Media, duration: CMTime, frameDuration: CMTime) {
+        let count = Int((duration.seconds / frameDuration.seconds).rounded(.up))
+        self.init(media: media, duration: duration,
+                  pictureStarts: (0..<count).map { CMTimeMultiply(frameDuration, multiplier: Int32($0)) })
     }
 }
 
@@ -165,6 +177,15 @@ extension Fixture.Sound {
             packetDescriptions: nil, sampleBufferOut: &buffer)
         return buffer!
     }
+}
+
+/// Changes when things are shown without touching the pictures and sounds themselves, as trimming on a phone does.
+func edit(_ url: URL, in folder: TemporaryFolder, _ change: (AVMutableMovie) -> Void) throws -> URL {
+    let movie = try AVMutableMovie(url: url, options: nil, error: ())
+    change(movie)
+    let result = folder.url.appending(path: "\(UUID()).mov")
+    try movie.writeHeader(to: result, fileType: .mov, options: .truncateDestinationToMovieHeaderOnly)
+    return result
 }
 
 /// Puts the pictures and sounds of several videos next to each other in one file.

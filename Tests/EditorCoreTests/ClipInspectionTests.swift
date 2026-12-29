@@ -26,23 +26,48 @@ import Testing
     func ordinaryVideosAreAccepted(index: Int) async throws {
         let (name, fixture) = Self.usable[index]
         let clip = try await Clip(videoAt: fixture.write(in: folder))
-        #expect(clip.frameDuration == fixture.frameDuration, "\(name)")
+        #expect(clip.pictureStarts == fixture.pictureEdges.dropLast(), "\(name)")
         // Files round their total length to 1/600 of a second.
         #expect(abs(clip.duration.seconds - fixture.frameDuration.seconds * 90) <= 1.0 / 600, "\(name)")
         #expect(clip.isKeptInFull)
     }
 
-    @Test func aRhythmRoundedToTheFilesClockStillCountsAsSteady() async throws {
-        // 29.97 pictures per second on a clock of 600 ticks: most last 20 ticks, one in fifty lasts 21.
-        let fixture = Fixture(frameDuration: CMTime(value: 20, timescale: 600),
-                              stretch: { $0 % 50 == 49 ? CMTime(value: 1, timescale: 600) : .zero })
+    @Test func unevenPicturesAreKnownOneByOne() async throws {
+        let fixture = Fixture(frameDuration: CMTime(value: 10, timescale: 600), codec: .hevc, sound: .init(),
+                              pictureDelay: CMTime(value: 7, timescale: 600), stretch: Fixture.phoneRhythm)
         let clip = try await Clip(videoAt: fixture.write(in: folder))
-        #expect(abs(clip.frameDuration.seconds - 1801.0 / 90 / 600) < 0.0001)
+        #expect(clip.pictureStarts == fixture.pictureEdges.dropLast())
+        #expect(clip.duration > clip.pictureStarts.last!)
+    }
+
+    /// Trimming on a phone keeps all the pictures in the file and only notes which ones to show.
+    @Test func trimmedVideosStartAndEndWhereTheyWereTrimmed() async throws {
+        let fixture = Fixture(frameDuration: CMTime(value: 10, timescale: 600), stretch: Fixture.phoneRhythm)
+        let edges = fixture.pictureEdges, start = edges[20] + CMTime(value: 4, timescale: 600), end = edges[50]
+        let url = try edit(try await fixture.write(in: folder), in: folder) {
+            $0.removeTimeRange(CMTimeRange(start: end, end: $0.duration))
+            $0.removeTimeRange(CMTimeRange(start: edges[30], end: edges[40]))
+            $0.removeTimeRange(CMTimeRange(start: .zero, end: start))
+        }
+        var clip = try await Clip(videoAt: url)
+        let expected = [.zero] + edges[21..<30].map { $0 - start } + edges[40..<50].map { $0 - (edges[40] - edges[30]) - start }
+        #expect(clip.pictureStarts == expected)
+        clip.keepFromHere(at: clip.pictureStarts[12])
+        let result = folder.url.appending(path: "result.mp4")
+        try await MovieWriter.write(try await Assembly([clip]), to: result) { _ in }
+        #expect(try await DecodedVideo(result).markers.first == Marker(clip: 1, frame: 42))
+    }
+
+    @Test func slowMotionAndHolesAreTurnedDown() async throws {
+        let url = try await Fixture().write(in: folder), second = CMTime(value: 1, timescale: 1)
+        let slow = try edit(url, in: folder) { $0.scale(CMTimeRange(start: second, duration: second), toDuration: CMTime(value: 4, timescale: 1)) }
+        #expect(await problem(with: slow) == .unsupported)
+        let hole = try edit(url, in: folder) { $0.insertEmptyTimeRange(CMTimeRange(start: second, duration: second)) }
+        #expect(await problem(with: hole) == .unsupported)
     }
 
     static let unusable: [(String, ClipProblem, Fixture)] = [
         ("hdr", .unsupported, Fixture(codec: .hevc, isHDR: true)),
-        ("uneven", .unsupported, Fixture(stretch: { $0 % 7 == 3 ? CMTime(value: 1, timescale: 30) : .zero })),
         ("prores", .unsupported, Fixture(frames: 10, codec: .proRes422)),
     ]
 

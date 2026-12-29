@@ -34,15 +34,15 @@ public struct Clip: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public let media: Media
     public let duration: CMTime
-    /// How long each picture stays on screen.
-    public let frameDuration: CMTime
+    /// When each picture appears. Phones do not space them evenly.
+    public let pictureStarts: [CMTime]
     public var moments: [Moment] = []
 
-    public init(id: UUID = UUID(), media: Media, duration: CMTime, frameDuration: CMTime) {
+    public init(id: UUID = UUID(), media: Media, duration: CMTime, pictureStarts: [CMTime]) {
         self.id = id
         self.media = media
         self.duration = duration
-        self.frameDuration = frameDuration
+        self.pictureStarts = pictureStarts
     }
 
     public var url: URL {
@@ -124,10 +124,14 @@ extension Clip {
     /// Cuts land on the start of the picture the user was looking at, or on the very end of the clip.
     private func startOfPicture(at time: CMTime) -> CMTime {
         if time >= duration { return duration }
-        guard time > .zero else { return .zero }
         // The small allowance keeps a time rounded just below a picture's start on that picture.
-        let index = (time.seconds / frameDuration.seconds + 0.01).rounded(.down)
-        return CMTimeMultiply(frameDuration, multiplier: Int32(index))
+        let time = time + CMTime(value: 1, timescale: 5000)
+        var candidates = pictureStarts[...]
+        while candidates.count > 1 {
+            let middle = candidates.startIndex + candidates.count / 2
+            candidates = pictureStarts[middle] <= time ? candidates[middle...] : candidates[..<middle]
+        }
+        return candidates.first ?? .zero
     }
 }
 

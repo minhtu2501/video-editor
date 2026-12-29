@@ -69,7 +69,7 @@ import Testing
         case .hardLink:
             try FileManager.default.linkItem(at: original, to: target)
         }
-        let clip = Clip(media: .video(original), duration: made.duration, frameDuration: made.frameDuration)
+        let clip = Clip(media: .video(original), duration: made.duration, pictureStarts: made.pictureStarts)
         let before = try Data(contentsOf: original)
         let url = try await MovieSaver.save([clip], to: destination)
         #expect(url.lastPathComponent == destination.name + " 2.mp4")

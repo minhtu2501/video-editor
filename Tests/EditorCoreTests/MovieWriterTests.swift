@@ -161,6 +161,28 @@ import Testing
         expectTones(result.tones(), (0..<3).map { Double($0 * frames) / 30 }.map { $0 + 0.1...$0 + 0.2 })
     }
 
+    /// Every length from a cut at picture 23, so the last picture of the result is hit at many different places.
+    @Test(arguments: [1, 2, 3, 4, 5, 6, 7, 30])
+    func unevenPicturesAppearWhenTheyShouldAndNothingAfterTheEndGetsIn(length: Int) async throws {
+        let sound = Fixture.Sound(isAAC: false, tones: [0...9], delay: 1.137)
+        let fixture = Fixture(frameDuration: CMTime(value: 10, timescale: 600), frames: 80, sound: sound, stretch: Fixture.phoneRhythm)
+        let edges = fixture.pictureEdges, start = edges[23], end = edges[23 + length]
+        var clip = try await Clip(videoAt: fixture.write(in: folder))
+        clip.keepFromHere(at: start)
+        clip.stopKeepingHere(at: end)
+        let result = try await save([clip, clip])
+
+        let pictures = Int(((end - start).seconds * 30 - 0.06).rounded(.up))
+        let shown = (0..<pictures).map { index in
+            let time = start + CMTime(value: CMTimeValue(index), timescale: 30)
+            return Marker(clip: 1, frame: edges.lastIndex { $0 <= time }!)
+        }
+        #expect(result.markers == shown + shown)
+        #expect(!result.markers.contains(Marker(clip: 1, frame: 23 + length)))
+        let soundStart = 1.137 - start.seconds, partEnd = (end - start).seconds, second = Double(pictures) / 30
+        expectTones(result.tones(), soundStart > partEnd ? [] : [soundStart...partEnd, second + soundStart...second + partEnd])
+    }
+
     @Test func soundJustAfterTheEndMarkIsNotHeard() async throws {
         let rhythm = CMTime(value: 1, timescale: 25)
         var clip = try await Fixture(frameDuration: rhythm, frames: 50, sound: .init(isAAC: false, tones: [0.44...2])).clip(in: folder)

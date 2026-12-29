@@ -5,13 +5,13 @@ extension Clip {
     public init(videoAt url: URL) async throws(ClipProblem) {
         try Self.checkIsOnThisMac(url)
         let source = try await SourceTracks(url: url)
-        let frameDuration: CMTime
+        let pictureStarts: [CMTime]
         do {
-            frameDuration = try await source.checkedFrameDuration()
+            pictureStarts = try await source.checkedPictureStarts()
         } catch {
             throw error as? ClipProblem ?? .unreadable
         }
-        self.init(media: .video(url), duration: source.end - source.origin, frameDuration: frameDuration)
+        self.init(media: .video(url), duration: source.end - source.origin, pictureStarts: pictureStarts)
     }
 
     /// Online-only files look normal in Finder, but opening one would wait for a download.
@@ -23,12 +23,11 @@ extension Clip {
 }
 
 extension SourceTracks {
-    /// How long each picture lasts, once everything else about the file has been found acceptable.
-    fileprivate func checkedFrameDuration() async throws -> CMTime {
+    /// When each picture appears in clip time, once everything about the file has been found acceptable.
+    fileprivate func checkedPictureStarts() async throws -> [CMTime] {
         guard try await asset.load(.isPlayable), try await !asset.load(.hasProtectedContent),
               try await video.load(.isDecodable) else { throw ClipProblem.unreadable }
 
-        let (segments, timescale) = try await video.load(.segments, .naturalTimeScale)
         let pictures = try await video.load(.formatDescriptions)
         guard !pictures.isEmpty, pictures.allSatisfy(Self.isOrdinaryPicture) else { throw ClipProblem.unsupported }
         if let audio {
@@ -37,12 +36,12 @@ extension SourceTracks {
         }
 
         // Slow motion and holes in the picture.
-        let mappings = segments.filter { !$0.isEmpty }.map(\.timeMapping)
+        let mappings = try await video.load(.segments).filter { !$0.isEmpty }.map(\.timeMapping)
         guard mappings.allSatisfy({ $0.source.duration == $0.target.duration }),
               zip(mappings, mappings.dropFirst()).allSatisfy({ $0.target.end == $1.target.start })
         else { throw ClipProblem.unsupported }
 
-        return try steadyFrameDuration(tick: CMTime(value: 1, timescale: timescale))
+        return try pictureStarts(in: mappings)
     }
 
     /// H.264 or HEVC, 8 bits, standard brightness range.
@@ -64,24 +63,17 @@ extension SourceTracks {
             .contains(sound.mFormatID)
     }
 
-    /// Every picture must last equally long, give or take the rounding of the file's own clock.
-    private func steadyFrameDuration(tick: CMTime) throws -> CMTime {
+    /// The file lists its pictures on a clock of their own, and `mappings` tells which stretches of it are shown when.
+    private func pictureStarts(in mappings: [CMTimeMapping]) throws -> [CMTime] {
         guard let cursor = video.makeSampleCursorAtFirstSampleInDecodeOrder() else { throw ClipProblem.unreadable }
-        var shortest = CMTime.positiveInfinity, longest = CMTime.zero, total = CMTime.zero, count: Int64 = 0
-        var last = cursor.currentSampleDuration
-        // The very last picture often has an odd length, so each one is only counted once another follows it.
-        while cursor.stepInDecodeOrder(byCount: 1) == 1 {
-            shortest = min(shortest, last)
-            longest = max(longest, last)
-            total = total + last
-            count += 1
-            last = cursor.currentSampleDuration
+        var stored: [CMTime] = []
+        repeat { stored.append(cursor.presentationTimeStamp) } while cursor.stepInDecodeOrder(byCount: 1) == 1
+        stored.sort()
+        return mappings.flatMap { mapping in
+            // A stretch usually starts in the middle of a picture, or a rounding error away from one.
+            let first = mapping.source.start + CMTime(value: 1, timescale: 1000), shift = mapping.target.start - origin
+            return [shift] + stored.lazy.filter { $0 > first && $0 < mapping.source.end }.map { $0 - mapping.source.start + shift }
         }
-        guard count > 0 else { return last > .zero ? last : Assembly.frameDuration }
-        let allowance = min(tick, CMTime(value: 2, timescale: 1000))
-        guard shortest > .zero, longest - shortest <= allowance else { throw ClipProblem.unsupported }
-        if shortest == longest { return shortest }
-        return CMTime(seconds: total.seconds / Double(count), preferredTimescale: 90_000)
     }
 }
 

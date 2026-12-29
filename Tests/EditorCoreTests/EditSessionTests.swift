@@ -59,6 +59,18 @@ struct EditSessionTests {
                                                 end: CMTime(value: 61, timescale: 30))])
     }
 
+    @Test func marksSnapToTheFrameOnScreenEvenWhenPicturesComeUnevenly() {
+        let starts = [0, 0.05, 0.06, 0.31, 0.4, 0.9].map(seconds)
+        var clip = Clip(media: .video(URL(filePath: "/tmp/a.mov")), duration: seconds(1), pictureStarts: starts)
+        clip.keepFromHere(at: seconds(0.3))
+        clip.stopKeepingHere(at: CMTime(seconds: 0.39998, preferredTimescale: 90_000)) // rounded down by some clock
+        #expect(clip.keptRanges == [CMTimeRange(start: starts[2], end: starts[4])])
+        clip.keepFromHere(at: seconds(0.99))
+        clip.stopKeepingHere(at: seconds(1))
+        #expect(clip.moments.last?.start == starts[5])
+        #expect(clip.moments.last?.end == seconds(1))
+    }
+
     @Test func marksThatWouldKeepNothingAreIgnored() {
         var clip = makeClip()
         clip.stopKeepingHere(at: seconds(3))
