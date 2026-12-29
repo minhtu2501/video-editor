@@ -78,9 +78,10 @@ final class UpdateModel {
         await task.value
     }
 
-    /// For stopping an update, or quitting in the middle of it: leaves nothing half done.
+    /// For stopping an update, or quitting in the middle of it: leaves nothing half done. Once the new version is open, this
+    /// only waits for the end.
     func stop() async {
-        work?.cancel()
+        if !isNewVersionOpen { work?.cancel() }
         await work?.value
     }
 
