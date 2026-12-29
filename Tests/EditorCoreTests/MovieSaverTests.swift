@@ -164,6 +164,20 @@ import Testing
         #expect(try saved == [])
     }
 
+    /// macOS sometimes never says that a file it was finishing has been given up.
+    @Test(.timeLimit(.minutes(1))) func stoppingWhileTheFileIsFinishedNeverGetsStuck() async throws {
+        let clip = try await clip(frames: 3), destination = try destination()
+        for _ in 0..<60 {
+            let task = Task {
+                try await MovieSaver.save([clip], to: destination, progress: { _ in }) { reached in
+                    if reached == .finishing { withUnsafeCurrentTask { $0?.cancel() } }
+                }
+            }
+            await #expect(throws: CancellationError.self) { try await task.value }
+        }
+        #expect(try saved == [])
+    }
+
     /// The first moments matter most: that is when stopping once got stuck forever.
     @Test(.timeLimit(.minutes(1))) func stoppingAtAnyMomentIsQuick() async throws {
         let clip = try await clip(frames: 300), destination = try destination()

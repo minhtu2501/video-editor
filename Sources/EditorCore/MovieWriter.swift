@@ -107,15 +107,27 @@ enum MovieWriter {
 
         private let lock = NSLock()
         private var firstFailure: (any Error)?
-        private var isFinishing = false
+        /// Whoever waits for the file to be finished.
+        private var finishing: CheckedContinuation<Void, Never>?
         private var failure: (any Error)? { lock.withLock { firstFailure } }
 
         /// Both sides notice this before their next picture or stretch of sound.
         func stop(because error: any Error) {
-            lock.withLock {
+            let isFinishing = lock.withLock {
                 if firstFailure == nil { firstFailure = error }
-                // Not while feeding: the writer must not be cancelled in the middle of an `append`.
-                if isFinishing { writer.cancelWriting() }
+                return finishing != nil
+            }
+            // Not while feeding: the writer must not be cancelled in the middle of an `append`.
+            guard isFinishing else { return }
+            writer.cancelWriting()
+            // A cancelled writer sometimes never reports back.
+            stopWaiting()
+        }
+
+        private func stopWaiting() {
+            lock.withLock {
+                finishing?.resume()
+                finishing = nil
             }
         }
 
@@ -124,9 +136,9 @@ enum MovieWriter {
             await withCheckedContinuation { continuation in
                 lock.withLock {
                     guard firstFailure == nil else { return continuation.resume() }
-                    isFinishing = true
+                    finishing = continuation
                     writer.endSession(atSourceTime: end)
-                    writer.finishWriting { continuation.resume() }
+                    writer.finishWriting { self.stopWaiting() }
                 }
                 started()
             }
