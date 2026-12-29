@@ -32,13 +32,8 @@ struct PreviewView: View {
             }
             .padding(.horizontal, 28).padding(.vertical, 18)
             Divider()
-            HStack(spacing: 12) {
-                SavePlace(destination: model.destination)
-                Spacer(minLength: 0)
-                Button { model.chooseFolder() } label: { Label("Choose Another Folder", systemImage: "folder") }
-                    .buttonStyle(.big())
-            }
-            .padding(.horizontal, 28).padding(.top, 14)
+            SavePlace()
+                .padding(.horizontal, 28).padding(.top, 14)
             HStack(spacing: 12) {
                 Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
                     .buttonStyle(.big())
@@ -57,16 +52,5 @@ struct PreviewView: View {
         guard player.state == .ready, player.pieces.indices.contains(player.currentPiece),
               let clip = model.clips.first(where: { $0.id == player.pieces[player.currentPiece].clip }) else { return nil }
         return Text("Part \(player.currentPiece + 1) of \(player.pieces.count): \(clip.url.friendlyName)")
-    }
-}
-
-/// Where the video will be, before anything is written.
-private struct SavePlace: View {
-    let destination: MovieSaver.Destination
-
-    var body: some View {
-        Text("Your video will be saved in the folder “\(destination.folder.folderName)” with the name “\(destination.name)”.")
-            .font(.bigBody)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }

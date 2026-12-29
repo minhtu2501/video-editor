@@ -38,7 +38,7 @@ struct SourceTracks: @unchecked Sendable {
                 audio = nil
             }
         } catch {
-            throw FileManager.default.fileExists(atPath: url.path) ? ClipProblem.unreadable : ClipProblem.missing
+            throw ClipProblem(with: url)
         }
     }
 

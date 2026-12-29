@@ -138,11 +138,11 @@ struct EditSessionTests {
         #expect(!session.canUndo)
         session.change { $0[clip.id] = marked }
         // The same file: marks stay, now and after undoing.
-        session.update(marked)
+        session.update(clip.id, with: makeClip())
         #expect(session.plan.clips == [marked])
         // Another video by now: no mark may reach past its end, even after undoing.
         session.change { $0.clips = [] }
-        session.update(Clip(id: clip.id, media: clip.media, duration: seconds(4), pictureStarts: [.zero]))
+        session.update(clip.id, with: makeClip(length: 4))
         session.undo()
         #expect(session.plan.clips[0].keptRanges == [range(0, 4)])
         session.undo()

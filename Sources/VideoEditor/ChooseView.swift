@@ -12,17 +12,26 @@ struct ChooseView: View {
                 ProgressView().controlSize(.large)
                 Text("Opening your photos and videos…").font(.bigBody)
             }
-        } else if let work = model.workOfLastTime {
+        } else if model.isAskingAboutLastTime {
             VStack(spacing: 24) {
-                Text("Do you want to carry on with your last video?").font(.bigTitle)
-                Text("It is not finished yet. Photos and videos you chose: \(work.clips.count).")
-                    .font(.bigBody)
-                HStack(spacing: 16) {
-                    Button { Task { await model.carryOn() } } label: { Label("Carry On", systemImage: "arrow.right") }
+                if let work = model.workOfLastTime {
+                    Text("Do you want to carry on with your last video?").font(.bigTitle)
+                    Text("It is not finished yet. Photos and videos you chose: \(work.clips.count).")
+                        .font(.bigBody)
+                    HStack(spacing: 16) {
+                        Button { Task { await model.carryOn() } } label: { Label("Carry On", systemImage: "arrow.right") }
+                            .buttonStyle(.big(.primary))
+                            .keyboardShortcut(.defaultAction)
+                        Button { model.startFresh() } label: { Label("Start a New Video", systemImage: "plus") }
+                            .buttonStyle(.big())
+                    }
+                } else {
+                    Text("Your last video cannot be opened again.").font(.bigTitle)
+                    Text("Your original photos and videos are safe. What you had chosen is not deleted, so someone may still be able to help with it.")
+                        .font(.bigBody)
+                    Button { model.startFresh() } label: { Label("Start a New Video", systemImage: "plus") }
                         .buttonStyle(.big(.primary))
                         .keyboardShortcut(.defaultAction)
-                    Button { model.startFresh() } label: { Label("Start a New Video", systemImage: "plus") }
-                        .buttonStyle(.big())
                 }
             }
             .multilineTextAlignment(.center)
@@ -46,6 +55,14 @@ struct ChooseView: View {
             .safeAreaInset(edge: .bottom) { UpdateOffer(updates: model.updates) }
         } else {
             VStack(spacing: 0) {
+                if model.isKeepingWorkImpossible {
+                    Label("What you choose cannot be kept for next time. Please save your video before you close the app.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.bigBody)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 28).padding(.vertical, 14)
+                    Divider()
+                }
                 ClipList()
                 Divider()
                 HStack {
@@ -172,7 +189,7 @@ private struct ClipCard: View {
     var body: some View {
         HStack(spacing: 22) {
             Thumbnail(clip: clip, time: clip.keptRanges[0].start).frame(width: 240)
-                .id(problem == nil) // tries again once the file is back
+                .id(problem == nil ? clip.file : nil) // looks again when the file is back, or another one
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("\(number). \(Text(clip.isPhoto ? "Photo" : "Video"))").font(.bigHeading)
@@ -189,6 +206,11 @@ private struct ClipCard: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
+                if problem == .missing || problem == .noAccess {
+                    Button { model.chooseAgain(clip) } label: { Label("Choose It Again", systemImage: "folder") }
+                        .buttonStyle(.big())
+                        .accessibilityLabel(clip.isPhoto ? "Choose again, photo \(number)" : "Choose again, video \(number)")
+                }
                 if clip.isPhoto, problem == nil { timeButtons }
             }
             Spacer(minLength: 0)

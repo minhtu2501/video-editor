@@ -113,7 +113,7 @@ private struct RejectionSheet: View {
             .frame(maxHeight: 320)
             .fixedSize(horizontal: false, vertical: true)
             if model.isAboutLastTime {
-                Text("Everything else is as you left it. What cannot be found is marked in your list: put it back where it was, or remove it.")
+                Text("Everything else is as you left it. What cannot be found is marked in your list: choose it again, or remove it.")
                     .font(.bigBody)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Go to the List") { model.rejections = [] }

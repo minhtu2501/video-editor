@@ -1,32 +1,114 @@
+import CoreMedia
 import Foundation
 
 /// A small file with everything the user has decided, so that closing the app loses nothing. It only says where the photos
 /// and videos are, and never holds any of them.
-public struct UnfinishedWork: Sendable {
+///
+/// Only one copy of the app at a time uses it, the first that is opened. It holds a lock on the folder until it closes.
+/// Any other one is told that its work cannot be kept, and changes nothing here.
+@MainActor
+public final class UnfinishedWork {
+    public enum Found: Equatable { case nothing, plan(EditPlan), unreadable }
+    enum Problem: Error { case inUse }
+    private struct Contents: Codable {
+        var version = 1
+        let plan: EditPlan
+    }
+
     private let file: URL
+    private var folder: URL { file.deletingLastPathComponent() }
+    private var lock: Int32 = -1
+    /// What was last read or written here. If there is anything else, it is not this one's to replace.
+    private var known: Data?
+    private var isUnreadable = false
 
     public init(file: URL) { self.file = file }
+
+    deinit { if lock >= 0 { close(lock) } }
 
     /// The one of this app.
     public static let standard = UnfinishedWork(file: .applicationSupportDirectory
         .appending(path: Bundle.main.bundleIdentifier ?? "com.minhtu2501.video-editor").appending(path: "unfinished.json"))
 
+    /// Before use, the file of each clip has to be opened again.
+    public func find() -> Found {
+        do { try claim() } catch { return .nothing }
+        do {
+            known = try read()
+        } catch {
+            isUnreadable = true
+            return .unreadable
+        }
+        guard let known else { return .nothing }
+        guard let contents = try? JSONDecoder().decode(Contents.self, from: known), contents.version == Contents(plan: EditPlan()).version,
+              contents.plan.isSound else {
+            isUnreadable = true
+            return .unreadable
+        }
+        return .plan(contents.plan)
+    }
+
     public func keep(_ plan: EditPlan) throws {
+        try claim()
+        if isUnreadable { try setAside() }
+        guard try isOurs() else { throw Problem.inUse }
         var plan = plan
         // Long, and found out again when the files are opened.
         for index in plan.clips.indices { plan.clips[index].pictureStarts = [] }
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(plan).write(to: file, options: .atomic)
+        let data = try JSONEncoder().encode(Contents(plan: plan))
+        try data.write(to: file, options: .atomic)
+        known = data
     }
 
     public func forget() throws {
+        try claim()
+        guard !isUnreadable, try isOurs() else { return }
         do { try FileManager.default.removeItem(at: file) } catch CocoaError.fileNoSuchFile {}
+        known = nil
     }
 
-    /// Nil when there is nothing, or nothing this version understands. Before use, each clip has to be `reopened()`.
-    public func find() -> EditPlan? {
-        guard let data = try? Data(contentsOf: file), let plan = try? JSONDecoder().decode(EditPlan.self, from: data),
-              !plan.clips.isEmpty else { return nil }
-        return plan
+    /// Lets the next copy of the app have it, before an update opens that one.
+    public func handOver() {
+        if lock >= 0 { close(lock) }
+        lock = -1
+    }
+
+    private func claim() throws {
+        guard lock < 0 else { return }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        lock = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_EXLOCK | O_NONBLOCK)
+        guard lock >= 0 else { throw Problem.inUse }
+    }
+
+    private func read() throws -> Data? {
+        do { return try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return nil }
+    }
+
+    /// Another copy of the app may have had it in the meantime, and may have left something.
+    private func isOurs() throws -> Bool {
+        guard let there = try read() else { return true }
+        return there == known
+    }
+
+    /// Damaged, or from a later version of the app. Somebody may still be able to do something with it.
+    private func setAside() throws {
+        let name = "unfinished-unreadable-\(UUID()).json"
+        guard renamex_np(file.path, folder.appending(path: name).path, UInt32(RENAME_EXCL)) == 0 || errno == ENOENT
+        else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        isUnreadable = false
+        known = nil
+    }
+}
+
+extension EditPlan {
+    /// Whether all of it makes sense. A damaged file could say anything.
+    fileprivate var isSound: Bool {
+        !clips.isEmpty && Set(clips.map(\.id)).count == clips.count && clips.allSatisfy { clip in
+            func isTime(_ time: CMTime) -> Bool { time.isNumeric && time >= .zero && time <= clip.duration }
+            guard clip.url.isFileURL, isTime(clip.duration), clip.duration > .zero else { return false }
+            if clip.isPhoto { return clip.moments.isEmpty && clip.canShowLonger(by: 0) }
+            return clip.moments.count { $0.end == nil } <= 1 && Set(clip.moments.map(\.id)).count == clip.moments.count
+                && clip.moments.allSatisfy { isTime($0.start) && isTime($0.end ?? clip.duration) && $0.start < $0.end ?? clip.duration }
+        }
     }
 }

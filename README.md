@@ -67,7 +67,7 @@ open -n "build/My Video.app" --args -AppleLanguages "(en)"   # run it in English
 
 ### How large a saved video is
 
-About 27 MB a minute, for every video. Version 1.0 used 12 Mbit/s for the picture and 192 kbit/s for the sound, and the first trial user could not send the result. Now it is 3.5 Mbit/s and 128 kbit/s, still H.264 and AAC, because practically every phone and TV plays those. The trial video (2:13, seaside) went from 194.5 MB to 57.6 MB. That is below the 64 MB [WhatsApp](https://faq.whatsapp.com/823886715479103/) names for slower connections.
+About 27 MB a minute. Version 1.0 used 12 Mbit/s for the picture and 192 kbit/s for the sound, which is a lot to send to somebody. Now it is 3.5 Mbit/s and 128 kbit/s, still H.264 and AAC, because practically every phone and TV plays those. The trial video (2:13, seaside) went from 194.5 MB to 57.6 MB. That is below the 64 MB [WhatsApp](https://faq.whatsapp.com/823886715479103/) names for slower connections.
 
 Likeness to the original in 1080p (SSIM, 1 is identical), measured on public sample videos:
 
@@ -77,11 +77,15 @@ Likeness to the original in 1080p (SSIM, 1 is identical), measured on public sam
 | City street and tram (iPhone), much fine detail | .974 | .939 | .923 | .896 |
 | Lights at night (iPhone) | .993 | .990 | .989 | .989 |
 
-Side by side at twice the size, the saved trial video only differs from the larger one in slightly softer grain in sand and water. A choice of sizes would be one more question the user cannot answer, so there is none. HEVC at 4 looks like H.264 at 5, but older devices cannot play it. A fixed quality instead of a fixed size left busy videos as large as before.
+Side by side at twice the size, the saved trial video only differs from the larger one in slightly softer grain in sand and water. None of this says how it looks and sounds on a particular phone or TV; that still has to be tried. A choice of sizes would be one more question the user cannot answer, so there is none. HEVC at 4 looks like H.264 at 5, but older devices cannot play it. A fixed quality instead of a fixed size left busy videos as large as before.
 
 ### Where unfinished work is kept
 
 In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: which files were chosen, in which order, and which parts are kept. It never holds a photo or video. The file is written after every change and goes away once the video is saved.
+
+- Only one open copy of the app uses it, the first one. A second one says in its list that the choices cannot be kept, and asks before it closes. Before an update opens the new version, the old one lets go of the file.
+- A file that cannot be read, for example because it is damaged or from a later version of the app, is never replaced. The app says so, and renames it to `unfinished-unreadable-….json` once something new is chosen.
+- For each video it also notes a checksum of parts of the file. The marks are only used while the video is still the same one, wherever it is and whatever its date. Otherwise the whole video is kept and the app says so.
 
 ### Why the engine draws the pictures itself
 

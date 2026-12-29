@@ -14,6 +14,8 @@ final class UpdateModel {
     private let relaunch: @MainActor (URL) async throws -> AppUpdater.Stop
     private let quit: @MainActor () -> Void
     @ObservationIgnored private var work: Task<Void, Never>?
+    /// Comes just before the new version is opened, which then finds everything as this one left it.
+    @ObservationIgnored var handOver: @MainActor () -> Void = {}
 
     var isOffering: Bool { if case .offered = state { true } else { false } }
     var isWorking: Bool { if case .working = state { true } else { false } }
@@ -58,7 +60,10 @@ final class UpdateModel {
         announce(String(localized: "Updating the app…"))
         let task = Task {
             do {
-                try await updater.install(release, opening: relaunch)
+                try await updater.install(release) { app in
+                    handOver()
+                    return try await relaunch(app)
+                }
                 state = .installed
                 quit()
             } catch {

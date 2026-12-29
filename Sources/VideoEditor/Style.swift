@@ -91,9 +91,28 @@ extension ClipProblem {
         switch self {
         case .unreadable: "This photo or video cannot be opened. It may be damaged."
         case .missing: "This photo or video is no longer where it was. It may have been moved or deleted."
+        case .noAccess: "This Mac does not let the app open this photo or video."
         case .notOnThisMac: "This photo or video is not on this Mac yet. It is still stored online."
         case .unsupported: "This kind of video cannot be used yet."
-        case .changed: "This is not the same video as last time, so all of it is kept again. Please pick the parts once more."
+        case .changed: "This is not the same video as before. All of it is kept now, so please pick the parts once more."
+        }
+    }
+}
+
+/// Where the video will be, before anything is written, and a way to change that.
+struct SavePlace: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let destination = model.destination
+        HStack(spacing: 12) {
+            Text("Your video will be saved in the folder “\(destination.folder.folderName)” with the name “\(destination.name)”.")
+                .font(.bigBody)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button { model.chooseFolder() } label: { Label("Choose Another Folder", systemImage: "folder") }
+                .buttonStyle(.big())
         }
     }
 }

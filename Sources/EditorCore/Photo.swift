@@ -16,7 +16,7 @@ struct Photo: Sendable {
               let details = CGImageSourceCopyPropertiesAtIndex(file, 0, nil) as? [CFString: Any],
               let width = details[kCGImagePropertyPixelWidth] as? Double, width > 0,
               let height = details[kCGImagePropertyPixelHeight] as? Double, height > 0
-        else { throw FileManager.default.fileExists(atPath: url.path) ? .unreadable : .missing }
+        else { throw ClipProblem(with: url) }
         // From 5 on, the picture is stored lying on its side.
         let isOnItsSide = (details[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
         size = isOnItsSide ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
@@ -36,7 +36,7 @@ struct Photo: Sendable {
                   kCGImageSourceCreateThumbnailWithTransform: true,
                   kCGImageSourceThumbnailMaxPixelSize: largestSide,
               ] as CFDictionary)
-        else { throw FileManager.default.fileExists(atPath: url.path) ? .unreadable : .missing }
+        else { throw ClipProblem(with: url) }
         return image
     }
 

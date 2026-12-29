@@ -55,20 +55,23 @@ public struct Clip: Codable, Equatable, Identifiable, Sendable {
     }
 
     public let id: UUID
-    public let media: Media
+    public internal(set) var media: Media
     public internal(set) var duration: CMTime
     /// When each picture appears. Phones do not space them evenly.
     public internal(set) var pictureStarts: [CMTime]
-    /// When it was taken, as far as the file knows.
-    public let taken: Date?
+    /// When it was taken, if the camera noted it.
+    public internal(set) var taken: Date?
+    /// What the file was like when it was opened.
+    public internal(set) var file: FileStamp?
     public var moments: [Moment] = []
 
-    public init(id: UUID = UUID(), media: Media, duration: CMTime, pictureStarts: [CMTime], taken: Date? = nil) {
+    public init(id: UUID = UUID(), media: Media, duration: CMTime, pictureStarts: [CMTime], taken: Date? = nil, file: FileStamp? = nil) {
         self.id = id
         self.media = media
         self.duration = duration
         self.pictureStarts = pictureStarts
         self.taken = taken
+        self.file = file
     }
 
     public var url: URL {
@@ -78,10 +81,31 @@ public struct Clip: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+extension Clip {
+    /// Whether the clip that was opened just now shows something else, whatever its file is called.
+    public func isAnother(than found: Clip) -> Bool {
+        guard let file, let other = found.file else { return !isPhoto && duration != found.duration }
+        return file.contents != other.contents
+    }
+
+    /// Goes on with a file that was opened again, perhaps in another place. The marks only stay if it is the same video.
+    mutating func takeOver(_ found: Clip) {
+        let isAnother = isAnother(than: found)
+        media = found.media
+        pictureStarts = found.pictureStarts
+        file = found.file
+        guard isAnother else { return }
+        taken = found.taken
+        guard !isPhoto else { return }
+        duration = found.duration
+        moments = []
+    }
+}
+
 /// A photo is a clip that is always kept in full. Only how long it is shown can change.
 extension Clip {
-    public init(photo url: URL, taken: Date? = nil) {
-        self.init(media: .photo(url), duration: CMTime(value: 5, timescale: 1), pictureStarts: [.zero], taken: taken)
+    public init(photo url: URL, taken: Date? = nil, file: FileStamp? = nil) {
+        self.init(media: .photo(url), duration: CMTime(value: 5, timescale: 1), pictureStarts: [.zero], taken: taken, file: file)
     }
 
     public var isPhoto: Bool { if case .photo = media { true } else { false } }
@@ -193,18 +217,11 @@ public struct EditSession: Sendable {
         if plan != before { past.append(before) }
     }
 
-    /// Takes over what was found out about a file that was opened again. Nothing the user could undo.
-    public mutating func update(_ clip: Clip) {
-        plan[clip.id] = clip
-        for index in past.indices {
-            guard var before = past[index][clip.id] else { continue }
-            before.pictureStarts = clip.pictureStarts
-            if !clip.isPhoto, before.duration != clip.duration {
-                before.duration = clip.duration
-                before.moments = []
-            }
-            past[index][clip.id] = before
-        }
+    /// Goes on with a file that was opened again. Nothing the user could undo, and undoing never brings old marks back into
+    /// another video.
+    public mutating func update(_ id: Clip.ID, with found: Clip) {
+        plan[id]?.takeOver(found)
+        for index in past.indices { past[index][id]?.takeOver(found) }
     }
 
     /// Returns the clip whose kept parts changed, or nil when clips were added, removed or reordered.

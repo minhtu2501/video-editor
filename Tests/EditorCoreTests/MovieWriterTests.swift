@@ -381,7 +381,7 @@ import Testing
         writer.add(input)
         writer.startWriting()
         writer.startSession(atSourceTime: .zero)
-        var random = SystemRandomNumberGenerator()
+        var random: UInt64 = 1 // the same grain every time
         for frame in 0..<seconds * 30 {
             var buffer: CVPixelBuffer?
             CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
@@ -394,7 +394,10 @@ import Testing
                 memset(base, 128, count)
                 guard plane == 0 else { continue }
                 let words = base.assumingMemoryBound(to: UInt64.self)
-                for index in 0..<count / 8 { words[index] = 0x6060_6060_6060_6060 + (random.next() & 0x1F1F_1F1F_1F1F_1F1F) }
+                for index in 0..<count / 8 {
+                    random ^= random << 13; random ^= random >> 7; random ^= random << 17
+                    words[index] = 0x6060_6060_6060_6060 + (random & 0x1F1F_1F1F_1F1F_1F1F)
+                }
             }
             CVPixelBufferUnlockBaseAddress(picture, [])
             while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }

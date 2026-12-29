@@ -26,6 +26,8 @@ final class AppModel {
     private(set) var troubles: [Clip.ID: ClipProblem] = [:]
     /// Work of last time, until the user has said whether to carry on with it.
     private(set) var workOfLastTime: EditPlan?
+    /// There is some, but it cannot be opened. It stays where it is.
+    private(set) var isLastWorkUnreadable = false
     /// Where the next video goes.
     private(set) var folder = URL.moviesDirectory
     var isAskingToClose = false
@@ -34,16 +36,21 @@ final class AppModel {
     let updates: UpdateModel
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
-    @ObservationIgnored private var lastDestination: MovieSaver.Destination?
     private var savedPlan: EditPlan?
     @ObservationIgnored private let unfinished: UnfinishedWork?
     /// Whether everything the user has decided would survive closing the app.
     private var isWorkKept = false
+    @ObservationIgnored private var isLookingForFiles = false
 
     init(updates: UpdateModel = UpdateModel(), unfinished: UnfinishedWork? = nil) {
         self.updates = updates
         self.unfinished = unfinished
-        workOfLastTime = unfinished?.find()
+        switch unfinished?.find() {
+        case .plan(let plan): workOfLastTime = plan
+        case .unreadable: isLastWorkUnreadable = true
+        case .nothing, nil: break
+        }
+        if let unfinished { updates.handOver = unfinished.handOver }
     }
 
     var clips: [Clip] { session.plan.clips }
@@ -54,13 +61,16 @@ final class AppModel {
     var currentIndex: Int? { videos.firstIndex { $0.id == currentClipID } }
     /// The place in the list, counting photos and videos alike.
     func number(of id: Clip.ID) -> Int { (clips.firstIndex { $0.id == id } ?? 0) + 1 }
-    var canEdit: Bool { (step == .choose || step == .pick) && !isOpeningFiles && !updates.isBusy && workOfLastTime == nil }
+    var canEdit: Bool { (step == .choose || step == .pick) && !isOpeningFiles && !updates.isBusy && !isAskingAboutLastTime }
+    var isAskingAboutLastTime: Bool { workOfLastTime != nil || isLastWorkUnreadable }
     var canUndo: Bool { canEdit && session.canUndo }
     var isSaving: Bool { if case .working = saving { true } else { false } }
     private var isFinished: Bool { clips.isEmpty || savedPlan == session.plan }
     /// Whether closing now would lose something.
     var wouldLoseWork: Bool { isSaving || (!isFinished && !isWorkKept) }
     var isEverythingChosenKept: Bool { isFinished || isWorkKept }
+    /// Something should be kept and cannot be, for example because the app is open twice. Said before it matters.
+    var isKeepingWorkImpossible: Bool { unfinished != nil && !isEverythingChosenKept }
 
     // MARK: Choosing and arranging
 
@@ -211,48 +221,92 @@ final class AppModel {
     }
 
     /// Nothing is thrown away yet: until something new is chosen, the next start asks again.
-    func startFresh() { workOfLastTime = nil }
+    func startFresh() {
+        workOfLastTime = nil
+        isLastWorkUnreadable = false
+    }
 
-    /// Files can go, and come back, at any time.
+    /// Files can go, come back, or be changed at any time.
     func lookForFiles() async {
-        guard step == .choose, !isOpeningFiles else { return }
-        for clip in clips { if let problem = clip.problemFinding { troubles[clip.id] = problem } }
-        _ = await reopen(clips.filter { troubles[$0.id] != nil && $0.problemFinding == nil })
+        guard step == .choose, !isOpeningFiles, !isLookingForFiles else { return }
+        isLookingForFiles = true
+        defer { isLookingForFiles = false }
+        let isSomethingWrong = hasFailed
+        let news = await reopen(clips.filter { isSomethingWrong || troubles[$0.id] != nil || !$0.isFileUntouched })
+        // Anything else is marked in the list, but this has already changed what is kept.
+        let changed = news.filter { $0.problem == .changed }
+        guard !changed.isEmpty else { return }
+        isAboutLastTime = true
+        rejections += changed
+    }
+
+    /// Whether watching or saving went wrong because of a file. Then a quick look at the files is not enough.
+    private var hasFailed: Bool {
+        if case .failed = player.state { return true }
+        if case .failed(let error) = saving { return error is ClipProblem }
+        return false
+    }
+
+    /// For a file that was moved, or that macOS does not let the app open. Choosing it allows that, and nothing else about
+    /// the clip changes.
+    func chooseAgain(_ clip: Clip) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [clip.isPhoto ? .image : .movie]
+        panel.message = String(localized: "Choose “\(clip.url.friendlyName)” again.")
+        panel.prompt = String(localized: "Choose")
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { await self.use(url, for: clip.id) }
+        }
+    }
+
+    func use(_ url: URL, for id: Clip.ID) async {
+        guard !updates.isBusy, let clip = session.plan[id] else { return }
+        isOpeningFiles = true
+        defer { isOpeningFiles = false }
+        let problem = await reopen(clip, at: url)
+        isAboutLastTime = problem == .changed
+        rejections = problem.map { [Rejection(name: url.friendlyName, problem: $0)] } ?? []
     }
 
     /// Returns what the user should know about.
     private func reopen(_ clips: [Clip]) async -> [Rejection] {
         var news: [Rejection] = []
         for clip in clips {
-            do {
-                let again = try await clip.reopened()
-                troubles[clip.id] = nil
-                session.update(again)
-                if again.moments != clip.moments { news.append(Rejection(name: clip.url.friendlyName, problem: .changed)) }
-            } catch {
-                troubles[clip.id] = error
-                news.append(Rejection(name: clip.url.friendlyName, problem: error))
-            }
+            guard let problem = await reopen(clip, at: clip.url) else { continue }
+            if problem != .changed { troubles[clip.id] = problem }
+            news.append(Rejection(name: clip.url.friendlyName, problem: problem))
         }
         return news
+    }
+
+    private func reopen(_ clip: Clip, at url: URL) async -> ClipProblem? {
+        do {
+            let found = try await Clip(at: url)
+            guard found.isPhoto == clip.isPhoto else { return .unsupported }
+            let isAnother = clip.isAnother(than: found)
+            troubles[clip.id] = nil
+            session.update(clip.id, with: found)
+            return isAnother && !clip.isPhoto ? .changed : nil
+        } catch {
+            return error
+        }
     }
 
     // MARK: Saving
 
     /// Where a video saved now would go, and under which name.
     var destination: MovieSaver.Destination {
-        MovieSaver.Destination(folder: folder, name: Self.videoName(on: .now, in: .current)).firstFree
+        plannedDestination.firstFree
     }
 
-    func save() { save(in: folder) }
+    private var plannedDestination: MovieSaver.Destination { .init(folder: folder, name: Self.videoName(on: .now, in: .current)) }
 
-    func saveInMovies() {
-        folder = .moviesDirectory
-        save()
-    }
+    /// Looks for a free name once more at the very end, in case the one shown is taken by then.
+    func save() { save(to: plannedDestination) }
 
     /// Asks for a folder only. A save window with a name field would offer to replace files.
-    func chooseFolder(then act: @escaping @MainActor () -> Void = {}) {
+    func chooseFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -261,28 +315,20 @@ final class AppModel {
         panel.message = String(localized: "Choose the folder for your video.")
         panel.prompt = String(localized: "Use This Folder")
         panel.begin { response in
-            guard response == .OK, let folder = panel.url else { return }
-            self.folder = folder
-            act()
+            if response == .OK, let folder = panel.url { self.use(folder: folder) }
         }
     }
 
-    private func save(in folder: URL) {
-        save(to: .init(folder: folder, name: Self.videoName(on: .now, in: .current)))
-    }
+    /// Saves nothing yet. The user first sees where the video would go.
+    func use(folder: URL) { self.folder = folder }
 
     /// The day as the user's own clock shows it.
     static func videoName(on date: Date, in zone: TimeZone) -> String {
         String(localized: "My Video") + " " + date.formatted(Date.ISO8601FormatStyle(timeZone: zone).year().month().day())
     }
 
-    func trySavingAgain() {
-        if let lastDestination { save(to: lastDestination) } else { save() }
-    }
-
     func save(to destination: MovieSaver.Destination) {
         guard !isSaving else { return }
-        lastDestination = destination
         saving = .working(0)
         show(.save)
         let plan = session.plan
@@ -302,6 +348,7 @@ final class AppModel {
                 saving = nil
                 show(.preview)
             } catch {
+                if error as? SaveProblem == .unsafeFolder { folder = .moviesDirectory }
                 saving = .failed(error)
                 announce(String(localized: "Your video could not be saved."))
             }

@@ -150,6 +150,7 @@ final class PlayerModel {
 struct SeekBar<Track: View>: View {
     @Environment(AppModel.self) private var model
     @FocusState private var isFocused: Bool
+    @State private var wasReady = false
     let duration: CMTime
     /// What is playing, if that needs saying.
     var part: Text?
@@ -193,11 +194,15 @@ struct SeekBar<Track: View>: View {
                 .accessibilityValue(value)
                 .accessibilityHint("Press Space to play or pause")
                 .accessibilityAdjustableAction { player.goBack(seconds: $0 == .increment ? -5 : 5) }
+                .disabled(!isReady)
         }
-        .focusable()
+        .focusable(isReady)
         .focused($isFocused)
         .focusEffectDisabled()
-        .onAppear { isFocused = true }
+        .onChange(of: isReady, initial: true) {
+            // Only at first. Later the user may be somewhere else.
+            if isReady, !wasReady { wasReady = true; isFocused = true }
+        }
         .onKeyPress(.leftArrow) { player.goBack(seconds: 1); return .handled }
         .onKeyPress(.rightArrow) { player.goBack(seconds: -1); return .handled }
         .onKeyPress(.space) { player.togglePlaying(); return .handled }

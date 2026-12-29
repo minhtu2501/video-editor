@@ -123,7 +123,7 @@ import UniformTypeIdentifiers
         #expect(Marker(reading: still) == Marker(clip: 11, frame: 9))
     }
 
-    /// The camera's own date counts, also when the file has been copied later. Without one, the file's date has to do.
+    /// Only the camera knows. The file's own date is often the day it was copied.
     @Test func theDayItWasTakenComesFromTheCamera() async throws {
         let day = try Date("2021-05-04T03:02:01Z", strategy: .iso8601), copied = try Date("2024-01-01T00:00:00Z", strategy: .iso8601)
         func taken(_ url: URL) async throws -> Date? {
@@ -131,7 +131,7 @@ import UniformTypeIdentifiers
             return try await Clip(at: url).taken
         }
         let plain = try Fixture().writePhoto(in: folder)
-        #expect(try await taken(plain) == copied)
+        #expect(try await taken(plain) == nil)
 
         func photo(_ camera: [CFString: String]) throws -> URL {
             let url = folder.url.appending(path: "\(UUID()).jpg")
@@ -146,7 +146,7 @@ import UniformTypeIdentifiers
                                        kCGImagePropertyExifOffsetTimeOriginal: "+07:00"])) == day)
         let onThisMac = Calendar.current.date(from: DateComponents(year: 2021, month: 5, day: 4, hour: 10, minute: 2, second: 1))
         #expect(try await taken(photo([kCGImagePropertyExifDateTimeOriginal: "2021:05:04 10:02:01"])) == onThisMac)
-        #expect(try await taken(photo([kCGImagePropertyExifDateTimeOriginal: "0000:00:00 00:00:00"])) == copied)
+        #expect(try await taken(photo([kCGImagePropertyExifDateTimeOriginal: "0000:00:00 00:00:00"])) == nil)
 
         let video = try edit(try await Fixture(frames: 10).write(in: folder), in: folder) { movie in
             let date = AVMutableMetadataItem()

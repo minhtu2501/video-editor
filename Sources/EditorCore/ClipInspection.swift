@@ -4,11 +4,12 @@ import UniformTypeIdentifiers
 extension Clip {
     /// Opens a chosen file and checks that this version can handle it.
     public init(at url: URL) async throws(ClipProblem) {
-        if let problem = Self.problem(finding: url) { throw problem }
+        guard !Self.isOnlyOnline(url) else { throw .notOnThisMac }
+        let file = try FileStamp(of: url)
         if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image) {
             let photo = try Photo(url: url)
             _ = try photo.image(largestSide: 480) // really opens it
-            self.init(photo: url, taken: photo.taken ?? Self.creationDate(of: url))
+            self.init(photo: url, taken: photo.taken, file: file)
             return
         }
         let source = try await SourceTracks(url: url)
@@ -19,34 +20,22 @@ extension Clip {
             throw error as? ClipProblem ?? .unreadable
         }
         self.init(media: .video(url), duration: source.end - source.origin, pictureStarts: pictureStarts,
-                  taken: await source.taken ?? Self.creationDate(of: url))
+                  taken: await source.taken, file: file)
     }
 
-    /// The same clip after its file has been opened again, perhaps days later. If the file holds another video by now, the
-    /// marks mean nothing any more, and the whole video is kept.
-    public func reopened() async throws(ClipProblem) -> Clip {
-        let found = try await Clip(at: url)
-        var clip = self
-        clip.pictureStarts = found.pictureStarts
-        if !isPhoto, found.duration != duration {
-            clip.duration = found.duration
-            clip.moments = []
-        }
-        return clip
-    }
+    /// Whether nothing has happened to the file since it was opened. Does not open it.
+    public var isFileUntouched: Bool { file?.isUntouched(at: url) == true && !Self.isOnlyOnline(url) }
 
-    /// Whether the file can be found, without opening it.
-    public var problemFinding: ClipProblem? { Self.problem(finding: url) }
+    /// Marks made in one video mean nothing in another. A photo has none, so any photo of that name will do.
+    func checkForAnotherVideo() throws(ClipProblem) {
+        guard !isPhoto, let file, !file.isUntouched(at: url), !Self.isOnlyOnline(url) else { return }
+        guard try FileStamp(of: url).contents == file.contents else { throw .changed }
+    }
 
     /// Online-only files look normal in Finder, but opening one would wait for a download.
-    private static func problem(finding url: URL) -> ClipProblem? {
+    private static func isOnlyOnline(_ url: URL) -> Bool {
         var info = stat()
-        guard stat(url.path, &info) == 0 else { return .missing }
-        return info.st_flags & UInt32(SF_DATALESS) != 0 ? .notOnThisMac : nil
-    }
-
-    private static func creationDate(of url: URL) -> Date? {
-        (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate
+        return stat(url.path, &info) == 0 && info.st_flags & UInt32(SF_DATALESS) != 0
     }
 }
 

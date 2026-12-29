@@ -494,6 +494,29 @@ final class MemoryDefaults: UserDefaults {
         #expect(!app.canEdit && app.clips.isEmpty)
     }
 
+    /// Both versions are open for a moment. The new one already has to find the unfinished work, and if it does not open
+    /// after all, the old one goes on with it.
+    @MainActor @Test(arguments: [true, false]) func theNewVersionFindsTheUnfinishedWork(isOpening: Bool) async throws {
+        let file = folder.url.appending(path: "support/unfinished.json"), photo = try Fixture().writePhoto(in: folder)
+        try UnfinishedWork(file: file).keep(EditPlan(clips: [Clip(photo: photo)]))
+        var found: Int?
+        let model = model(try installed(), relaunch: { _ in
+            let next = AppModel(unfinished: UnfinishedWork(file: file))
+            found = next.workOfLastTime?.clips.count
+            if !isOpening { throw UpdateProblem.launch }
+            return {}
+        })
+        let app = AppModel(updates: model, unfinished: UnfinishedWork(file: file))
+        StandInGitHub.play(StandInGitHub.release(try zipped()))
+        await model.check(at: .now)
+        await model.update()
+        #expect(found == 1)
+        guard !isOpening else { return }
+        await app.carryOn()
+        app.showLonger(app.clips[0], by: 1)
+        #expect(!app.wouldLoseWork)
+    }
+
     @MainActor @Test func quittingInTheMiddleOfAnUpdateLeavesTheOldVersion() async throws {
         var opened: [URL] = []
         let model = model(try installed(), relaunch: { opened.append($0); return {} })

@@ -54,19 +54,14 @@ struct SaveView: View {
         Text("Your video could not be saved.").font(.bigTitle)
         Text(reason(for: error)).font(.bigBody)
         Text("Everything you chose is still here.").font(.bigBody)
+        // Trying again is a new decision about where the video goes, so it looks the same as the first one.
+        SavePlace()
         HStack(spacing: 12) {
-            if error as? SaveProblem == .unsafeFolder {
-                Button("Save in Movies") { model.saveInMovies() }
-                    .buttonStyle(.big(.primary))
-                    .keyboardShortcut(.defaultAction)
-            } else {
-                Button { model.trySavingAgain() } label: { Label("Try Again", systemImage: "arrow.clockwise") }
-                    .buttonStyle(.big(.primary))
-                    .keyboardShortcut(.defaultAction)
-            }
-            Button("Save Somewhere Else") { model.chooseFolder { model.save() } }.buttonStyle(.big())
             Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
                 .buttonStyle(.big())
+            Button { model.save() } label: { Label("Save Finished Video", systemImage: "square.and.arrow.down") }
+                .buttonStyle(.big(.primary))
+                .keyboardShortcut(.defaultAction)
         }
     }
 
@@ -75,9 +70,13 @@ struct SaveView: View {
         case SaveProblem.unsafeFolder:
             "The video cannot be saved straight to this place, for example a USB stick. Save it in Movies first, then copy it over."
         case SaveProblem.noSpace:
-            "There is not enough free space. Empty the Trash or save somewhere else."
+            "There is not enough free space. Empty the Trash or choose another folder."
         case ClipProblem.missing:
             "One of your photos or videos is no longer where it was. Put it back, or go back and remove it."
+        case ClipProblem.noAccess:
+            "This Mac does not let the app open one of your photos or videos. Go back to the list to choose it again."
+        case ClipProblem.changed:
+            "One of your videos is not the same as before. Go back to the list to see which one."
         default:
             "Something went wrong while saving. Please try again."
         }

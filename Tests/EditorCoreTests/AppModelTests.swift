@@ -210,6 +210,35 @@ import Testing
         #expect(model.step == .choose)
     }
 
+    /// After a failure, too, the user first sees where the video would go, and only then saves.
+    @Test func nothingIsSavedElsewhereBeforeThePlaceIsShown() async throws {
+        let model = try await modelWithOneVideo(frames: 10)
+        let movies = folder.url.appending(path: "Movies")
+        func finish() async throws { while model.isSaving { try await Task.sleep(for: .milliseconds(5)) } }
+        model.use(folder: folder.url.appending(path: "gone"))
+        model.save()
+        try await finish()
+        guard case .failed = model.saving else { Issue.record("saved into nowhere"); return }
+        try FileManager.default.createDirectory(at: movies, withIntermediateDirectories: true)
+        model.use(folder: movies)
+        guard case .failed = model.saving else { Issue.record("saved without asking"); return }
+        #expect(model.destination.folder == movies)
+        let day = model.destination.name
+        #expect(try names(in: movies) == [])
+        // Something else takes the shown name at the last moment.
+        try Data("mine".utf8).write(to: movies.appending(path: day + ".mp4"))
+        model.save()
+        try await finish()
+        guard case .done(let url) = model.saving else { Issue.record("not saved"); return }
+        #expect(url.lastPathComponent == day + " 2.mp4") // which the screen then says
+        #expect(try Data(contentsOf: movies.appending(path: day + ".mp4")) == Data("mine".utf8))
+        // The next one is announced under the name it gets.
+        #expect(model.destination.name == day + " 3")
+        model.save()
+        try await finish()
+        #expect(try names(in: movies).sorted() == [day + " 2.mp4", day + " 3.mp4", day + ".mp4"])
+    }
+
     @Test func theNameCarriesTheDayOnTheUsersClock() throws {
         let justAfterMidnight = try Date("2026-12-28T17:01:00Z", strategy: .iso8601) // 00:01 on the 29th in Vietnam
         let vietnam = try #require(TimeZone(identifier: "Asia/Ho_Chi_Minh"))
