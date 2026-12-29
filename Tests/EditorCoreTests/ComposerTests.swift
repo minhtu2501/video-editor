@@ -1,0 +1,128 @@
+@preconcurrency import AVFoundation
+import Testing
+@testable import EditorCore
+
+/// The colours and shapes of the result, and whether the preview shows the same as the saved file.
+@Suite(.serialized) struct ComposerTests {
+    let folder = try! TemporaryFolder()
+
+    typealias Color = SIMD3<Int>
+
+    /// What each stripe of `Fixture.stripes` should look like in an ordinary video. For HDR these are the colours
+    /// `AVAssetExportSession`, and so QuickTime, gives the same files.
+    static let ordinary = [Color(0, 0, 0), Color(64, 64, 64), Color(128, 128, 128), Color(191, 191, 191), Color(255, 255, 255),
+                           Color(191, 0, 0), Color(51, 153, 51), Color(166, 128, 107)]
+    static let expected: [Fixture.Light: [Color]] = [
+        .ordinary: ordinary,
+        .hlg: [Color(0, 0, 0), Color(54, 54, 54), Color(98, 98, 98), Color(153, 153, 153), Color(254, 254, 254),
+               Color(199, 0, 2), Color(0, 123, 8), Color(146, 89, 75)],
+        .pq: [Color(0, 0, 0), Color(54, 54, 54), Color(183, 183, 183), Color(254, 254, 254), Color(254, 254, 254),
+              Color(253, 0, 0), Color(1, 254, 0), Color(253, 139, 106)],
+    ]
+
+    private func clip(_ light: Fixture.Light, size: CGSize = CGSize(width: 640, height: 360), turns: Int = 0) async throws -> Clip {
+        try await Clip(videoAt: Fixture(size: size, turns: turns, frames: 12, codec: light == .ordinary ? .h264 : .hevc,
+                                        light: light, showsStripes: true).write(in: folder))
+    }
+
+    private func save(_ assembly: Assembly) async throws -> URL {
+        let url = folder.url.appending(path: "result.mp4")
+        try await MovieWriter.write(assembly, to: url) { _ in }
+        return url
+    }
+
+    /// Every picture of a file as a player without any knowledge of this app decodes it.
+    private func pictures(of url: URL) async throws -> [CVPixelBuffer] {
+        let asset = AVURLAsset(url: url)
+        let output = AVAssetReaderTrackOutput(track: try await asset.loadTracks(withMediaType: .video)[0], outputSettings:
+            [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        let reader = try AVAssetReader(asset: asset)
+        reader.add(output)
+        reader.startReading()
+        var pictures: [CVPixelBuffer] = []
+        while let sample = output.copyNextSampleBuffer() { if let picture = sample.imageBuffer { pictures.append(picture) } }
+        return pictures
+    }
+
+    private func color(of picture: CVPixelBuffer, x: Double, y: Double) -> Color {
+        CVPixelBufferLockBaseAddress(picture, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(picture, .readOnly) }
+        let base = CVPixelBufferGetBaseAddress(picture)!.assumingMemoryBound(to: UInt8.self)
+        let pixel = base + Int(y) * CVPixelBufferGetBytesPerRow(picture) + Int(x) * 4
+        return Color(Int(pixel[2]), Int(pixel[1]), Int(pixel[0]))
+    }
+
+    private func distance(_ one: Color, _ other: Color) -> Int {
+        let difference = one &- other
+        return max(abs(difference.x), abs(difference.y), abs(difference.z))
+    }
+
+    private func stripes(of picture: CVPixelBuffer) -> [Color] {
+        let width = Double(CVPixelBufferGetWidth(picture)), height = Double(CVPixelBufferGetHeight(picture))
+        return (0..<8).map { color(of: picture, x: (Double($0) + 0.5) * width / 8, y: height / 2) }
+    }
+
+    @Test func iPhoneLikeFilesReallyCarryDolbyVision() async throws {
+        let track = try await SourceTracks(url: try await clip(.hlg).url).video
+        let atoms = try await track.load(.formatDescriptions)[0].extensions[.sampleDescriptionExtensionAtoms]
+        #expect("\(atoms as Any)".contains("dvvC"))
+        #expect(try await track.load(.mediaCharacteristics).contains(.containsHDRVideo))
+    }
+
+    /// Every single picture counts: macOS by itself leaves the first one after each change of clip unconverted.
+    @Test func everyPictureHasOrdinaryColoursWhateverTheClipsAre() async throws {
+        let order: [Fixture.Light] = [.hlg, .ordinary, .hlg, .pq, .ordinary, .pq, .hlg]
+        var clips: [Fixture.Light: Clip] = [:]
+        for light in Set(order) { clips[light] = try await clip(light) }
+        let url = try await save(try await Assembly(order.map { clips[$0]! }))
+        let pictures = try await pictures(of: url)
+        #expect(pictures.count == order.count * 12)
+        for (index, picture) in pictures.enumerated() {
+            let light = order[index / 12], found = stripes(of: picture)
+            #expect(zip(found, Self.expected[light]!).allSatisfy { distance($0, $1) <= 5 }, "\(light) at \(index): \(found)")
+        }
+
+        let format = try await AVURLAsset(url: url).loadTracks(withMediaType: .video)[0].load(.formatDescriptions)[0]
+        #expect(format.mediaSubType == .h264)
+        #expect(format.extensions[.transferFunction] == .transferFunction(.itu_R_709_2))
+        #expect(format.extensions[.colorPrimaries] == .colorPrimaries(.itu_R_709_2))
+        #expect(format.extensions[.yCbCrMatrix] == .yCbCrMatrix(.itu_R_709_2))
+    }
+
+    /// The stills come from another part of macOS that converts HDR a shade darker. Unconverted ones would be 30 off.
+    @Test(arguments: [Fixture.Light.ordinary, .hlg, .pq], [0, 7])
+    func stillsHaveAboutTheSameColoursAsTheVideo(light: Fixture.Light, frame: Int64) async throws {
+        let still = try await clip(light).thumbnail(at: CMTime(value: frame, timescale: 30))
+        let found = stripes(of: still.pixels)
+        #expect(zip(found, Self.expected[light]!).allSatisfy { distance($0, $1) <= 16 }, "\(found)")
+    }
+
+    @MainActor @Test func previewShowsWhatIsSaved() async throws {
+        let assembly = try await Assembly([clip(.hlg, size: CGSize(width: 360, height: 640), turns: 1), clip(.ordinary),
+                                           clip(.pq), clip(.ordinary, size: CGSize(width: 360, height: 640), turns: 3)])
+        let saved = try await pictures(of: save(assembly))
+        #expect(saved.count == 48)
+
+        let item = AVPlayerItem(asset: assembly.composition)
+        item.videoComposition = assembly.videoComposition
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        item.add(output)
+        let player = AVPlayer(playerItem: item)
+        let deadline = ContinuousClock.now + .seconds(20)
+        while item.status == .unknown, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        for index in [0, 11, 12, 13, 24, 30, 36, 47, 3] {
+            let time = CMTime(value: CMTimeValue(index), timescale: 30)
+            _ = await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+            while !output.hasNewPixelBuffer(forItemTime: time), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+            let shown = try #require(output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil), "at \(index)")
+            #expect(CVPixelBufferGetWidth(shown) == 1920 && CVPixelBufferGetHeight(shown) == 1080)
+            // Off the lines between stripes, where compression alone makes a difference.
+            for x in stride(from: 40.0, to: 1920, by: 80) {
+                for y in [20.0, 300, 540, 1060] {
+                    let (one, other) = (color(of: shown, x: x, y: y), color(of: saved[index], x: x, y: y))
+                    #expect(distance(one, other) <= 6, "at \(index), \(x), \(y): \(one) and \(other)")
+                }
+            }
+        }
+    }
+}

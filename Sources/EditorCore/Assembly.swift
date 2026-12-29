@@ -23,7 +23,7 @@ public struct Assembly: @unchecked Sendable {
         guard let video = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
         else { throw ClipProblem.unreadable }
         var audio: AVMutableCompositionTrack?
-        var instructions: [AVVideoCompositionInstruction] = []
+        var shots: [Shot] = []
         var pictureCount = 0
 
         var sources: [SourceTracks] = []
@@ -35,7 +35,7 @@ public struct Assembly: @unchecked Sendable {
 
         for (clip, source) in zip(clips, sources) {
             try Task.checkCancellation()
-            let transform = source.turn.concatenating(Self.aspectFit(source.pictureSize, in: pictureSize))
+            let placement = source.turn.concatenating(Self.aspectFit(source.pictureSize, in: pictureSize))
             for kept in clip.keptRanges {
                 let cursor = CMTimeMultiply(Self.frameDuration, multiplier: Int32(pictureCount))
                 let pictures = Self.pictures(for: kept.duration)
@@ -54,23 +54,22 @@ public struct Assembly: @unchecked Sendable {
                     }
                 }
 
-                let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
-                layer.setTransform(transform, at: cursor)
-                let instruction = AVMutableVideoCompositionInstruction()
-                instruction.timeRange = CMTimeRange(start: cursor, duration: duration)
-                instruction.layerInstructions = [layer]
-                instructions.append(instruction)
+                shots.append(Shot(timeRange: CMTimeRange(start: cursor, duration: duration), trackID: video.trackID,
+                                  colors: source.colors, placement: placement))
                 pictureCount += pictures
             }
         }
 
+        try video.labelAsOrdinaryColors()
+
         let videoComposition = AVMutableVideoComposition()
+        videoComposition.customVideoCompositorClass = Composer.self
         videoComposition.renderSize = pictureSize
         videoComposition.frameDuration = Self.frameDuration
-        videoComposition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
-        videoComposition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
-        videoComposition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
-        videoComposition.instructions = instructions
+        videoComposition.colorPrimaries = StoredColors.ordinary.primaries
+        videoComposition.colorTransferFunction = StoredColors.ordinary.transfer
+        videoComposition.colorYCbCrMatrix = StoredColors.ordinary.matrix
+        videoComposition.instructions = shots
         self.pictureSize = pictureSize
         self.pictureCount = pictureCount
         self.composition = composition

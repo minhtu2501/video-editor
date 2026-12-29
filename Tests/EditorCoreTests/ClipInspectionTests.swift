@@ -18,6 +18,8 @@ import Testing
         ("no sound", Fixture()),
         ("29.97", Fixture(frameDuration: CMTime(value: 1001, timescale: 30_000))),
         ("4:3", Fixture(size: CGSize(width: 640, height: 480))),
+        ("hdr as iPhones record it", Fixture(codec: .hevc, sound: .init(), light: .hlg)),
+        ("other hdr", Fixture(codec: .hevc, fileType: .mp4, light: .pq)),
         ("tall", Fixture(size: CGSize(width: 360, height: 640))),
         ("tall, stored sideways", Fixture(size: CGSize(width: 360, height: 640), turns: 1)),
     ]
@@ -67,7 +69,6 @@ import Testing
     }
 
     static let unusable: [(String, ClipProblem, Fixture)] = [
-        ("hdr", .unsupported, Fixture(codec: .hevc, isHDR: true)),
         ("prores", .unsupported, Fixture(frames: 10, codec: .proRes422)),
     ]
 
@@ -75,6 +76,16 @@ import Testing
     func otherVideosAreTurnedDownForTheRightReason(index: Int) async throws {
         let (name, expected, fixture) = Self.unusable[index]
         #expect(await problem(with: try fixture.write(in: folder)) == expected, "\(name)")
+    }
+
+    /// Some Dolby Vision files cannot be shown without Dolby's own colours. iPhones do not make them.
+    @Test func dolbyVisionWithoutAnOrdinaryFallbackIsTurnedDown() async throws {
+        let url = try await Fixture(frames: 10, codec: .hevc, light: .hlg).write(in: folder)
+        var file = try Data(contentsOf: url)
+        let label = try #require(file.range(of: Data("dvvC".utf8))).upperBound
+        file.replaceSubrange(label..<label + 5, with: [1, 0, 5 << 1, 0b101, 0]) // profile 5, compatible with nothing
+        try file.write(to: url)
+        #expect(await problem(with: url) == .unsupported)
     }
 
     @Test func thingsThatAreNotVideosAreUnreadable() async throws {

@@ -50,12 +50,13 @@ The user never sees edit files or technical settings. Underneath the UI, kept mo
 
 - **Chosen stack**: **Native Swift + SwiftUI + AVFoundation**, targeting **Apple Silicon Macs (macOS 14+)**.
   - Pure Apple system frameworks: **no bundled FFmpeg dependency** and **no bundled speech/AI models** (if a future release ever ships FFmpeg or third-party media runtimes, review the exact build components and distribution arrangement before making license claims).
-  - Enables a **shared composition and video layout** (`AVMutableComposition` + `AVVideoComposition`) for both in-app preview (*watch without exporting first*) and export, plus native macOS VoiceOver, keyboard navigation, and Dynamic Type support.
+  - Enables a **shared composition and video layout** (`AVMutableComposition` + `AVVideoComposition` with one compositor of the app's own) for both in-app preview (*watch without exporting first*) and export, plus native macOS VoiceOver, keyboard navigation, and Dynamic Type support.
 
 ### Target Clip Profiles & Hidden Engine Rules
 
 - **M1 target clip profile**: Matching landscape 8-bit SDR `.mp4`/`.mov` (`H.264` or 8-bit `HEVC`) CFR clips with optional mono/stereo AAC or PCM audio and no rotation. Unsupported inputs fail cleanly with plain-language guidance.
 - **M2 expanded clip profile**: Mixed portrait and landscape clips, iPhone VFR, rotation metadata, and real iPhone HDR converted to SDR `.mp4`.
+- **HDR to SDR (M2)**: 8-bit and 10-bit HEVC, HLG (including the Dolby Vision profile 8.4 of iPhones) and PQ are converted to Rec. 709 with Apple's own converter (VideoToolbox, the same result as `AVAssetExportSession`), in one compositor used by preview and saving. The built-in compositor is not used because on macOS 27.3 it left the first picture after every change of clip unconverted. Dolby Vision files without an HLG, HDR10 or SDR fallback are turned down with the plain message.
 - **Which way round the finished video is (M2)**: the app never asks. The video is portrait when upright pictures fill more than half of its time (counting only the kept parts), and otherwise landscape. Pictures of the other orientation are shown whole with black beside them. While picking parts, each clip is shown in its own orientation.
 - **Automatic defaults**: `.mp4` (H.264 + stereo 48 kHz AAC), `1920x1080` landscape (or `1080x1920` portrait in M2) at `30 fps` CFR, with aspect-fit padding (`fit: pad`) so nothing is accidentally cropped. Playback is verified on named target destinations (macOS QuickTime/Photos plus whichever sharing app the owner names in §6).
 - **Cut precision, A/V sync & export path**:

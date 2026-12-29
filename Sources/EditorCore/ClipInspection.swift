@@ -29,7 +29,8 @@ extension SourceTracks {
               try await video.load(.isDecodable) else { throw ClipProblem.unreadable }
 
         let pictures = try await video.load(.formatDescriptions)
-        guard !pictures.isEmpty, pictures.allSatisfy(Self.isOrdinaryPicture) else { throw ClipProblem.unsupported }
+        guard !pictures.isEmpty, pictures.allSatisfy({ Self.isUsablePicture($0) && StoredColors($0) == colors })
+        else { throw ClipProblem.unsupported }
         if let audio {
             let sounds = try await audio.track.load(.formatDescriptions)
             guard !sounds.isEmpty, sounds.allSatisfy(Self.isOrdinarySound) else { throw ClipProblem.unsupported }
@@ -44,16 +45,16 @@ extension SourceTracks {
         return try pictureStarts(in: mappings)
     }
 
-    /// H.264 or HEVC, 8 bits, standard brightness range.
-    private static func isOrdinaryPicture(_ format: CMFormatDescription) -> Bool {
-        let transfer = format.extensions[.transferFunction]
-        if transfer == .transferFunction(.itu_R_2100_HLG) || transfer == .transferFunction(.smpte_ST_2084_PQ) { return false }
+    /// H.264 with 8 bits or HEVC with 8 or 10, which includes the HDR videos of iPhones.
+    private static func isUsablePicture(_ format: CMFormatDescription) -> Bool {
         guard let atoms = CMFormatDescriptionGetExtension(
             format, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any]
         else { return false }
-        // The second byte of either header names the profile; the listed ones are the 8-bit, everyday ones.
+        // Dolby Vision without a fallback other players understand would come out in wildly wrong colours.
+        if let dolby = (atoms["dvvC"] ?? atoms["dvcC"]) as? Data, dolby.count > 4, dolby[4] >> 4 == 0 { return false }
+        // The second byte of either header names the profile; the listed ones are the everyday ones.
         if let header = atoms["avcC"] as? Data, header.count > 1 { return [66, 77, 88, 100].contains(header[1]) }
-        if let header = atoms["hvcC"] as? Data, header.count > 1 { return [1, 3].contains(header[1] & 0x1F) }
+        if let header = atoms["hvcC"] as? Data, header.count > 1 { return [1, 2, 3].contains(header[1] & 0x1F) }
         return false
     }
 

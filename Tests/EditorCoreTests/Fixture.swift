@@ -6,6 +6,12 @@ import VideoToolbox
 /// A small generated video. Every picture carries its clip number and its own number as a 4x4 grid of
 /// black and white squares, so a decoded picture can be traced back to exactly where it came from.
 struct Fixture: Sendable {
+    enum Light { case ordinary, hlg, pq }
+
+    /// Red, green and blue of each stripe, as stored in the file.
+    static let stripes: [(Double, Double, Double)] = [(0, 0, 0), (0.25, 0.25, 0.25), (0.5, 0.5, 0.5), (0.75, 0.75, 0.75),
+                                                      (1, 1, 1), (0.75, 0, 0), (0.2, 0.6, 0.2), (0.65, 0.5, 0.42)]
+
     struct Sound: Sendable {
         var sampleRate = 48_000.0
         var channels = 2
@@ -34,7 +40,9 @@ struct Fixture: Sendable {
     var pictureDelay = CMTime.zero
     /// How finely the file states its own length. Zero leaves it to the system.
     var lengthScale: CMTimeScale = 0
-    var isHDR = false
+    var light = Light.ordinary
+    /// Shows eight upright stripes of known colours instead of the squares.
+    var showsStripes = false
     /// Width to height of a single pixel, as in some older camcorder files.
     var pixelShape: (Int, Int)?
     /// Extra time each picture stays on screen, to break the steady rhythm.
@@ -59,7 +67,7 @@ struct Fixture: Sendable {
             var compression: [String: Any] = [AVVideoMaxKeyFrameIntervalKey: 10_000]
             if codec == .hevc {
                 // Left to itself, the encoder sometimes makes 10-bit files out of 8-bit pictures.
-                compression[AVVideoProfileLevelKey] = (isHDR ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_HEVC_Main_AutoLevel) as String
+                compression[AVVideoProfileLevelKey] = (light != .ordinary ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_HEVC_Main_AutoLevel) as String
             }
             video[AVVideoCompressionPropertiesKey] = compression
         }
@@ -69,13 +77,16 @@ struct Fixture: Sendable {
                                                        AVVideoPixelAspectRatioVerticalSpacingKey: pixelShape.1]
             video[AVVideoCompressionPropertiesKey] = compression
         }
-        if isHDR {
-            video[AVVideoColorPropertiesKey] = [
-                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
-                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_2100_HLG,
-                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
-            ]
-        }
+        let isHDR = light != .ordinary
+        video[AVVideoColorPropertiesKey] = isHDR ? [
+            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
+            AVVideoTransferFunctionKey: light == .hlg ? AVVideoTransferFunction_ITU_R_2100_HLG : AVVideoTransferFunction_SMPTE_ST_2084_PQ,
+            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
+        ] : [
+            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+            AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+        ]
         nonisolated(unsafe) let pictures = AVAssetWriterInput(mediaType: .video, outputSettings: video)
         pictures.mediaTimeScale = frameDuration.timescale
         pictures.transform = transform
@@ -100,10 +111,21 @@ struct Fixture: Sendable {
 
         let pictureTimes = pictureEdges.dropLast().map { pictureDelay + $0 }
         let end = pictureDelay + pictureEdges.last!
-        let pictureTask = Task { [id, isHDR] in
+        let pictureTask = Task { [id, showsStripes, light] in
             for (index, time) in pictureTimes.enumerated() {
                 while !pictures.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
-                guard adaptor.append(Marker(clip: id, frame: index).draw(size: storedSize, shownBy: transform, deep: isHDR), withPresentationTime: time)
+                let picture = showsStripes ? Self.drawStripes(size: storedSize, shownBy: transform)
+                    : Marker(clip: id, frame: index).draw(size: storedSize, shownBy: transform, deep: isHDR)
+                // The picture says what the file says, so that nothing is converted on the way in.
+                let colors = light == .ordinary
+                    ? (kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunction_ITU_R_709_2, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+                    : (kCVImageBufferColorPrimaries_ITU_R_2020,
+                       light == .hlg ? kCVImageBufferTransferFunction_ITU_R_2100_HLG : kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ,
+                       kCVImageBufferYCbCrMatrix_ITU_R_2020)
+                CVBufferSetAttachment(picture, kCVImageBufferColorPrimariesKey, colors.0, .shouldPropagate)
+                CVBufferSetAttachment(picture, kCVImageBufferTransferFunctionKey, colors.1, .shouldPropagate)
+                CVBufferSetAttachment(picture, kCVImageBufferYCbCrMatrixKey, colors.2, .shouldPropagate)
+                guard adaptor.append(picture, withPresentationTime: time)
                 else { throw writer.error! }
             }
             pictures.markAsFinished()
@@ -124,6 +146,26 @@ struct Fixture: Sendable {
         await writer.finishWriting()
         if let error = writer.error { throw error }
         return url
+    }
+
+    private static func drawStripes(size: CGSize, shownBy transform: CGAffineTransform) -> CVPixelBuffer {
+        var buffer: CVPixelBuffer?
+        let width = Int(size.width), height = Int(size.height)
+        CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_64RGBAHalf,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
+        CVPixelBufferLockBaseAddress(buffer!, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer!, []) }
+        let base = CVPixelBufferGetBaseAddress(buffer!)!, stride = CVPixelBufferGetBytesPerRow(buffer!)
+        let shown = CGRect(origin: .zero, size: size).applying(transform)
+        for y in 0..<height {
+            let line = (base + y * stride).assumingMemoryBound(to: SIMD4<Float16>.self)
+            for x in 0..<width {
+                let seen = CGPoint(x: Double(x) + 0.5, y: Double(y) + 0.5).applying(transform)
+                let (red, green, blue) = stripes[Int((seen.x - shown.minX) * 8 / shown.width)]
+                line[x] = SIMD4(Float16(red), Float16(green), Float16(blue), 1)
+            }
+        }
+        return buffer!
     }
 
     /// The picture's size inside the file, and the transform that shows it as intended.
@@ -255,21 +297,33 @@ struct Marker: Equatable, CustomStringConvertible {
     }
 
     init(reading image: CGImage) {
-        let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        var buffer: CVPixelBuffer?
-        CVPixelBufferCreate(nil, image.width, image.height, kCVPixelFormatType_32BGRA, nil, &buffer)
-        CVPixelBufferLockBaseAddress(buffer!, [])
-        CGContext(data: CVPixelBufferGetBaseAddress(buffer!), width: image.width, height: image.height, bitsPerComponent: 8,
-                  bytesPerRow: CVPixelBufferGetBytesPerRow(buffer!), space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-            .draw(image, in: whole)
-        CVPixelBufferUnlockBaseAddress(buffer!, [])
-        self.init(reading: buffer!, in: whole)
+        self.init(reading: image.pixels, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
     }
 
     init(clip: Int, frame: Int) {
         self.clip = clip
         self.frame = frame
+    }
+}
+
+extension CGImage {
+    private static let videoColors = CVImageBufferCreateColorSpaceFromAttachments([
+        kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
+        kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2,
+        kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+    ] as CFDictionary)!.takeRetainedValue()
+
+    /// The picture as 32BGRA, in the colours of ordinary video.
+    var pixels: CVPixelBuffer {
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &buffer)
+        CVPixelBufferLockBaseAddress(buffer!, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer!, []) }
+        CGContext(data: CVPixelBufferGetBaseAddress(buffer!), width: width, height: height, bitsPerComponent: 8,
+                  bytesPerRow: CVPixelBufferGetBytesPerRow(buffer!), space: Self.videoColors,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            .draw(self, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return buffer!
     }
 }
 
