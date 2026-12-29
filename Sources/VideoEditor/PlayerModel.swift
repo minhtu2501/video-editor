@@ -50,8 +50,9 @@ final class PlayerModel {
                 item.videoComposition = assembly.videoComposition
                 watch(item)
                 player.replaceCurrentItem(with: item)
-            } catch is CancellationError {
             } catch {
+                // Whatever went wrong with a video the user has already left says nothing about this one.
+                guard !Task.isCancelled else { return }
                 state = .failed(error as? ClipProblem ?? .unreadable)
             }
         }

@@ -1,3 +1,4 @@
+import CoreMedia
 import EditorCore
 import Foundation
 import Testing
@@ -54,5 +55,21 @@ import Testing
         guard case .done(let url) = model.saving else { Issue.record("the saved video is not shown"); return }
         #expect(url.lastPathComponent == "My Video.mp4")
         #expect(!model.hasUnsavedWork)
+    }
+
+    @Test func aVideoLeftBehindCannotDisturbTheOneOnScreen() async throws {
+        let missing = Clip(media: .video(folder.url.appending(path: "gone.mov")), duration: CMTime(value: 1, timescale: 1),
+                           frameDuration: CMTime(value: 1, timescale: 30))
+        let good = try await Fixture(frames: 30).clip(in: folder)
+        let player = PlayerModel()
+        player.load([missing])
+        player.load([good])
+        var seen: [PlayerModel.State] = []
+        let deadline = ContinuousClock.now + .seconds(10)
+        while seen.last != .ready, ContinuousClock.now < deadline {
+            if seen.last != player.state { seen.append(player.state) }
+            await Task.yield()
+        }
+        #expect(seen == [.loading, .ready])
     }
 }
