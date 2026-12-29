@@ -43,7 +43,7 @@ final class AppModel {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.movie]
-        panel.message = String(localized: "Choose one or more videos. Hold the Command key to choose several.")
+        panel.message = String(localized: "Choose a video. You can add more afterwards.")
         panel.prompt = String(localized: "Choose")
         // Not `runModal()`: that would freeze the button for VoiceOver until the panel closes.
         panel.begin { response in
@@ -86,7 +86,10 @@ final class AppModel {
 
     func keepFromHere() { changeCurrentClip { $0.keepFromHere(at: self.player.exactTime) } }
     func stopKeepingHere() { changeCurrentClip { $0.stopKeepingHere(at: self.player.exactTime) } }
-    func remove(_ moment: Moment) { changeCurrentClip { $0.moments.removeAll { $0.id == moment.id } } }
+    func remove(_ moment: Moment) {
+        changeCurrentClip { $0.moments.removeAll { $0.id == moment.id } }
+        if currentClip?.isKeptInFull == true { announce(String(localized: "Whole video kept")) }
+    }
 
     private func changeCurrentClip(_ body: (inout Clip) -> Void) {
         guard let currentClipID else { return }

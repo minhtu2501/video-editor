@@ -138,19 +138,19 @@
         }
       }
     },
-    "Choose one or more videos. Hold the Command key to choose several." : {
+    "Choose a video. You can add more afterwards." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose one or more videos. Hold the Command key to choose several."
+            "value" : "Choose a video. You can add more afterwards."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chọn một hoặc nhiều video. Muốn chọn nhiều, giữ phím Command (⌘) rồi bấm vào từng video."
+            "value" : "Hãy chọn một video. Sau đó có thể thêm video khác."
           }
         }
       }
@@ -372,6 +372,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Làm tiếp"
+          }
+        }
+      }
+    },
+    "Keep the Whole Video" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the Whole Video"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giữ lại cả video"
           }
         }
       }

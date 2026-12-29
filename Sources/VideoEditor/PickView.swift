@@ -154,15 +154,22 @@ private struct KeptParts: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            HStack(spacing: 8) {
-                Button { model.player.play(range) } label: { Label("Watch", systemImage: "play.fill") }
-                    .accessibilityLabel("Watch, part \(number)")
-                    .disabled(model.player.state != .ready)
-                Button { model.remove(moment) } label: { Label("Remove", systemImage: "xmark") }
-                    .accessibilityLabel("Remove, part \(number)")
+            let watch = Button { model.player.play(range) } label: { Label("Watch", systemImage: "play.fill") }
+                .accessibilityLabel("Watch, part \(number)")
+                .disabled(model.player.state != .ready)
+            if clip.moments.count > 1 {
+                HStack(spacing: 8) {
+                    watch
+                    Button { model.remove(moment) } label: { Label("Remove", systemImage: "xmark") }
+                        .accessibilityLabel("Remove, part \(number)")
+                }
+            } else {
+                // Without its last part the clip is kept in full again, which "Remove" would not tell.
+                watch
+                Button { model.remove(moment) } label: { Label("Keep the Whole Video", systemImage: "arrow.uturn.backward") }
             }
-            .buttonStyle(.big())
         }
+        .buttonStyle(.big())
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 12))
