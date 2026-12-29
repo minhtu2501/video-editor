@@ -315,7 +315,12 @@ import Testing
             }
             // Downloaded.
             try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
-            await model.lookForFiles()
+            // Going back has started a look at every file. While that is under way, another one is not begun.
+            let deadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                await model.lookForFiles()
+                try await Task.sleep(for: .milliseconds(5))
+            } while !model.troubles.isEmpty && ContinuousClock.now < deadline
             #expect(model.troubles.isEmpty)
             _ = try await Assembly(model.clips)
         }
