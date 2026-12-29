@@ -27,6 +27,15 @@ public enum MovieSaver {
     /// - Parameter originals: files that must never be replaced, besides the ones in `clips`.
     public static func save(_ clips: [Clip], to destination: Destination, protecting originals: [URL] = [],
                             progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> URL {
+        try await save(clips, to: destination, protecting: originals, progress: progress) { _ in }
+    }
+
+    /// Moments near the end of a save. The tests stop a save exactly there.
+    enum Stage { case finishing, publishing, published }
+
+    static func save(_ clips: [Clip], to destination: Destination, protecting originals: [URL] = [],
+                     progress: @escaping @Sendable (Double) -> Void,
+                     reaching: @Sendable (Stage) async -> Void) async throws -> URL {
         let originals = originals + clips.map(\.url)
         if destination.replacing { try protect(originals, from: destination.url) }
         // On the same disk as the result, so that publishing is a single rename. A folder of its own,
@@ -34,10 +43,18 @@ public enum MovieSaver {
         let workFolder = destination.folder.appending(path: ".unfinished-\(UUID())")
         defer { try? FileManager.default.removeItem(at: workFolder) }
         do {
+            try Task.checkCancellation()
             try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: false)
             let unfinished = workFolder.appending(path: "video.mp4")
-            try await MovieWriter.write(try await Assembly(clips), to: unfinished, progress: progress)
-            return try publish(unfinished, to: destination, protecting: originals)
+            try await MovieWriter.write(try await Assembly(clips), to: unfinished, progress: progress) {
+                await reaching(.finishing)
+            }
+            await reaching(.publishing)
+            // Until here stopping leaves nothing behind. Once the file has its name it is saved, and stays.
+            try Task.checkCancellation()
+            let url = try publish(unfinished, to: destination, protecting: originals)
+            await reaching(.published)
+            return url
         } catch {
             throw problem(for: error)
         }

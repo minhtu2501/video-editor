@@ -130,6 +130,53 @@ struct MovieSaverTests {
         #expect(try saved == [])
     }
 
+    @Test(arguments: [MovieSaver.Stage.finishing, .publishing])
+    func stoppingLateStillLeavesNothingBehind(stage: MovieSaver.Stage) async throws {
+        let clip = try await clip(), destination = try destination()
+        let task = Task {
+            try await MovieSaver.save([clip], to: destination, progress: { _ in }) { reached in
+                if reached == stage { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(try saved == [])
+    }
+
+    @Test func stoppingWhileTheFileIsBeingFinishedLeavesNothingBehind() async throws {
+        let clip = try await clip(frames: 60), destination = try destination()
+        let (stages, continuation) = AsyncStream.makeStream(of: MovieSaver.Stage.self)
+        let task = Task {
+            try await MovieSaver.save([clip], to: destination, progress: { _ in }) { continuation.yield($0) }
+        }
+        for await stage in stages where stage == .finishing { break }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(try saved == [])
+    }
+
+    @Test func stoppingAfterTheFileHasItsNameStillReportsIt() async throws {
+        let clip = try await clip(), destination = try destination()
+        let task = Task {
+            try await MovieSaver.save([clip], to: destination, progress: { _ in }) { reached in
+                if reached == .published { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        #expect(try await task.value.lastPathComponent == "My Video.mp4")
+        #expect(try saved == ["My Video.mp4"])
+    }
+
+    @Test func aSaveStoppedBeforeItStartsDoesNothing() async throws {
+        let clip = try await clip(), destination = try destination()
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await MovieSaver.save([clip], to: destination, progress: { _ in }) { _ in
+                Issue.record("work went on after it was stopped")
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(try saved == [])
+    }
+
     @Test func progressRisesToTheEnd() async throws {
         let (steps, continuation) = AsyncStream.makeStream(of: Double.self)
         _ = try await MovieSaver.save([try await clip()], to: destination()) { continuation.yield($0) }

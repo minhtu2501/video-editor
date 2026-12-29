@@ -1,0 +1,58 @@
+import EditorCore
+import Foundation
+import Testing
+@testable import VideoEditor
+
+/// What the user sees when a save is stopped, by the button or by closing the window.
+@MainActor struct AppModelTests {
+    let folder = try! TemporaryFolder()
+
+    private func modelWithOneVideo(frames: Int) async throws -> AppModel {
+        let model = AppModel()
+        await model.open([try await Fixture(frames: frames, sound: .init()).write(in: folder)])
+        #expect(model.clips.count == 1)
+        return model
+    }
+
+    private func startSaving(_ model: AppModel) throws -> URL {
+        let movies = folder.url.appending(path: "Movies")
+        try FileManager.default.createDirectory(at: movies, withIntermediateDirectories: true)
+        model.save(to: .init(folder: movies, name: "My Video"))
+        #expect(model.isSaving)
+        return movies
+    }
+
+    private func names(in movies: URL) throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: movies.path) }
+
+    @Test func stopSavingGoesBackToThePreviewAndLeavesNoFile() async throws {
+        let model = try await modelWithOneVideo(frames: 300)
+        let movies = try startSaving(model)
+        while try names(in: movies).isEmpty { await Task.yield() }
+        await model.stopSaving()
+        #expect(!model.isSaving)
+        #expect(model.step == .preview)
+        #expect(model.hasUnsavedWork)
+        #expect(try names(in: movies) == [])
+    }
+
+    @Test func closingWhileSavingStopsFirst() async throws {
+        let model = try await modelWithOneVideo(frames: 300)
+        let movies = try startSaving(model)
+        while try names(in: movies).isEmpty { await Task.yield() }
+        await model.closeAnyway()
+        #expect(model.mayClose)
+        #expect(!model.isSaving)
+        #expect(try names(in: movies) == [])
+    }
+
+    @Test func stoppingTooLateShowsTheFinishedVideo() async throws {
+        let model = try await modelWithOneVideo(frames: 10)
+        let movies = try startSaving(model)
+        // Named files are saved files, even if the window has not heard about it yet.
+        while try !names(in: movies).contains("My Video.mp4") { await Task.yield() }
+        await model.stopSaving()
+        guard case .done(let url) = model.saving else { Issue.record("the saved video is not shown"); return }
+        #expect(url.lastPathComponent == "My Video.mp4")
+        #expect(!model.hasUnsavedWork)
+    }
+}

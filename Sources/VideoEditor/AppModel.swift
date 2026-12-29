@@ -159,7 +159,7 @@ final class AppModel {
         if let lastDestination { save(to: lastDestination) } else { save() }
     }
 
-    private func save(to destination: MovieSaver.Destination) {
+    func save(to destination: MovieSaver.Destination) {
         guard !isSaving else { return }
         lastDestination = destination
         saving = .working(0)

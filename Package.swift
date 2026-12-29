@@ -8,6 +8,6 @@ let package = Package(
         .target(name: "EditorCore"),
         // `scripts/build-app.sh` turns this into an app and adds the files in Resources.
         .executableTarget(name: "VideoEditor", dependencies: ["EditorCore"], exclude: ["Resources"]),
-        .testTarget(name: "EditorCoreTests", dependencies: ["EditorCore"]),
+        .testTarget(name: "EditorCoreTests", dependencies: ["EditorCore", "VideoEditor"]),
     ]
 )

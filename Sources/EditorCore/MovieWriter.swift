@@ -9,12 +9,14 @@ enum MovieWriter {
     private static let samplesPerPicture = sampleRate / 30
     private static let bytesPerSample = 4 // two 16-bit channels
 
-    static func write(_ assembly: Assembly, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+    static func write(_ assembly: Assembly, to url: URL, progress: @escaping @Sendable (Double) -> Void,
+                      finishing: @Sendable () async -> Void = {}) async throws {
+        try Task.checkCancellation()
         let pictureCount = Int(CMTimeConvertScale(assembly.composition.duration, timescale: 30,
                                                   method: .roundTowardPositiveInfinity).value)
         let job = try Job(assembly, url: url)
         do {
-            await withTaskCancellationHandler {
+            try await withTaskCancellationHandler {
                 async let pictures: Void = job.feed(job.videoInput) {
                     try job.nextPicture(of: pictureCount, progress: progress)
                 }
@@ -22,14 +24,11 @@ enum MovieWriter {
                     try job.nextSound(of: pictureCount * samplesPerPicture)
                 }
                 _ = await (pictures, sound)
+                await finishing()
+                try await job.finish(at: CMTime(value: CMTimeValue(pictureCount), timescale: 30))
             } onCancel: {
                 job.stop(because: CancellationError())
             }
-            if let failure = job.failure { throw failure }
-            job.writer.endSession(atSourceTime: CMTime(value: CMTimeValue(pictureCount), timescale: 30))
-            await job.writer.finishWriting()
-            if let error = job.writer.error { throw error }
-            try Task.checkCancellation()
         } catch {
             job.writer.cancelWriting()
             throw error
@@ -101,18 +100,40 @@ enum MovieWriter {
             writer.add(audioInput)
 
             guard reader.startReading() else { throw reader.error ?? SaveProblem.failed }
-            guard writer.startWriting() else { throw writer.error ?? SaveProblem.failed }
+            guard writer.startWriting() else {
+                reader.cancelReading()
+                throw writer.error ?? SaveProblem.failed
+            }
             writer.startSession(atSourceTime: .zero)
         }
 
         private let lock = NSLock()
         private var firstFailure: (any Error)?
-        var failure: (any Error)? { lock.withLock { firstFailure } }
+        private var isFinishing = false
+        private var failure: (any Error)? { lock.withLock { firstFailure } }
 
         /// Ends both sides. Pictures and sound wait for each other inside the reader, so neither may stop alone.
         func stop(because error: any Error) {
-            lock.withLock { if firstFailure == nil { firstFailure = error } }
+            lock.withLock {
+                if firstFailure == nil { firstFailure = error }
+                // Not while feeding: the writer must not be cancelled in the middle of an `append`.
+                if isFinishing { writer.cancelWriting() }
+            }
             reader.cancelReading()
+        }
+
+        /// Completes the file, or throws if anything stopped the work before the file was complete.
+        func finish(at end: CMTime) async throws {
+            await withCheckedContinuation { continuation in
+                lock.withLock {
+                    guard firstFailure == nil else { return continuation.resume() }
+                    isFinishing = true
+                    writer.endSession(atSourceTime: end)
+                    writer.finishWriting { continuation.resume() }
+                }
+            }
+            if let failure { throw failure }
+            guard writer.status == .completed else { throw writer.error ?? SaveProblem.failed }
         }
 
         /// Feeds an input whenever it has room, until `next` runs out. Reading blocks its thread, so this
