@@ -12,8 +12,7 @@ enum MovieWriter {
     static func write(_ assembly: Assembly, to url: URL, progress: @escaping @Sendable (Double) -> Void,
                       finishing: @Sendable () async -> Void = {}) async throws {
         try Task.checkCancellation()
-        let pictureCount = Int(CMTimeConvertScale(assembly.composition.duration, timescale: 30,
-                                                  method: .roundTowardPositiveInfinity).value)
+        let pictureCount = assembly.pictureCount
         let job = try Job(assembly, url: url)
         do {
             try await withTaskCancellationHandler {

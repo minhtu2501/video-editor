@@ -73,4 +73,11 @@ struct DecodedVideo {
         if let first = start { result.append(Double(first) / 48_000...Double(lastLoud + 1) / 48_000) }
         return result
     }
+
+    /// How high the sound is around a moment, in Hz, counted from how often the wave crosses zero in 20 ms.
+    func pitch(at time: Double, in channel: [Float]? = nil) -> Double {
+        let middle = Int(time * 48_000), samples = (channel ?? left).dropFirst(max(middle - 480, 0)).prefix(960)
+        let crossings = zip(samples, samples.dropFirst()).count { ($0 < 0) != ($1 < 0) }
+        return Double(crossings) / 2 / (Double(samples.count) / 48_000)
+    }
 }

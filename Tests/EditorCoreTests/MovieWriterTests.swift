@@ -113,15 +113,60 @@ struct MovieWriterTests {
         clip.keepFromHere(at: CMTimeMultiply(frameDuration, multiplier: 7))
         let result = try await save([clip, clip])
         let kept = CMTimeMultiply(frameDuration, multiplier: Int32(count - 7))
-        let total = CMTimeMultiply(kept, multiplier: 2)
-        #expect(result.markers.count == Int(CMTimeConvertScale(total, timescale: 30, method: .roundTowardPositiveInfinity).value))
+        let pictures = Int(CMTimeConvertScale(kept, timescale: 30, method: .roundTowardPositiveInfinity).value)
+        #expect(result.markers.count == 2 * pictures)
         for (index, marker) in result.markers.enumerated() {
-            let time = CMTime(value: CMTimeValue(index), timescale: 30)
-            let inClip = time < kept ? time : time - kept
-            #expect(marker.frame == 7 + Int((inClip.seconds / frameDuration.seconds + 1e-6).rounded(.down)), "at \(index)")
+            let time = Double(index % pictures) / 30
+            #expect(marker.frame == 7 + Int((time / frameDuration.seconds + 1e-6).rounded(.down)), "at \(index)")
         }
-        let tone = 2.0 - 7 * frameDuration.seconds
-        expectTones(result.tones(), [tone...tone + 0.2, kept.seconds + tone...kept.seconds + tone + 0.2])
+        let tone = 2.0 - 7 * frameDuration.seconds, second = Double(pictures) / 30 + tone
+        expectTones(result.tones(), [tone...tone + 0.2, second...second + 0.2])
+    }
+
+    /// Part lengths in 25-per-second pictures, and how many 30-per-second pictures each becomes.
+    @Test(arguments: [(1, 2), (3, 4), (7, 9)])
+    func pictureAndSoundChangeTogetherWhenAPartEndsBetweenTwoPictures(length: Int32, pictures: Int) async throws {
+        let rhythm = CMTime(value: 1, timescale: 25)
+        var clips: [Clip] = []
+        for id in 1...3 {
+            var clip = try await Fixture(id: id, frameDuration: rhythm, frames: 40,
+                                         sound: .init(isAAC: false, tones: [0...2], pitch: Double(id) * 1000)).clip(in: folder)
+            clip.keepFromHere(at: CMTimeMultiply(rhythm, multiplier: 10))
+            clip.stopKeepingHere(at: CMTimeMultiply(rhythm, multiplier: 10 + length))
+            clips.append(clip)
+        }
+        let result = try await save(clips, sizes: [1: Fixture().size, 2: Fixture().size, 3: Fixture().size])
+        let shown = (0..<pictures).map { 10 + $0 * 25 / 30 }
+        #expect(result.markers == (1...3).flatMap { id in shown.map { Marker(clip: id, frame: $0) } })
+        #expect(result.left.count == 3 * pictures * 1600)
+        // Sound starts with its first picture, ends where the part ends, and the rest of the last picture is silent.
+        let starts = (0..<3).map { Double($0 * pictures) / 30 }
+        expectTones(result.tones(), starts.map { $0...$0 + Double(length) / 25 })
+        for (index, start) in starts.enumerated() {
+            let middle = start + Double(length) / 50
+            #expect(abs(result.pitch(at: middle) - Double(index + 1) * 1000) < 150, "\(result.pitch(at: middle))")
+        }
+    }
+
+    /// Many programs round a file's length to 1/1000 s, which turns 20 pictures into slightly more than 20.
+    @Test(arguments: [20, 10])
+    func aRoundedFileLengthDoesNotAddAPicture(frames: Int) async throws {
+        let url = try await Fixture(frames: frames, sound: .init(tones: [0.1...0.2]), lengthScale: 1000).write(in: folder)
+        let clip = try await Clip(videoAt: url)
+        #expect(clip.duration != CMTime(value: CMTimeValue(frames), timescale: 30))
+        let result = try await save([clip, clip, clip])
+        #expect(result.markers == (1...3).flatMap { _ in self.frames(1, 0..<frames) })
+        expectTones(result.tones(), (0..<3).map { Double($0 * frames) / 30 }.map { $0 + 0.1...$0 + 0.2 })
+    }
+
+    @Test func soundJustAfterTheEndMarkIsNotHeard() async throws {
+        let rhythm = CMTime(value: 1, timescale: 25)
+        var clip = try await Fixture(frameDuration: rhythm, frames: 50, sound: .init(isAAC: false, tones: [0.44...2])).clip(in: folder)
+        clip.keepFromHere(at: CMTimeMultiply(rhythm, multiplier: 4))
+        clip.stopKeepingHere(at: CMTimeMultiply(rhythm, multiplier: 11))
+        let result = try await save([clip, clip])
+        #expect(result.markers.count == 18)
+        #expect(result.left.map(abs).max()! < 0.001)
     }
 
     @Test(arguments: [(44_100.0, 1, true), (44_100, 2, false), (48_000, 1, false), (22_050, 2, true)])

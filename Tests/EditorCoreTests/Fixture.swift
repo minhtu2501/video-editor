@@ -10,9 +10,11 @@ struct Fixture: Sendable {
         var sampleRate = 48_000.0
         var channels = 2
         var isAAC = true
-        /// When a 1 kHz tone is heard, in seconds on the clip's clock. Everything else is silent.
+        /// When a tone is heard, in seconds on the clip's clock. Everything else is silent.
         var tones: [ClosedRange<Double>] = []
         var length: Double?
+        /// Of the left channel. The right one is half as high again, so the two cannot be mixed up.
+        var pitch = 1000.0
     }
 
     var id = 1
@@ -24,6 +26,8 @@ struct Fixture: Sendable {
     var sound: Sound?
     /// How long after the sound the first picture appears.
     var pictureDelay = CMTime.zero
+    /// How finely the file states its own length. Zero leaves it to the system.
+    var lengthScale: CMTimeScale = 0
     var rotated = false
     var isHDR = false
     /// Width to height of a single pixel, as in some older camcorder files.
@@ -34,6 +38,7 @@ struct Fixture: Sendable {
     func write(in folder: TemporaryFolder) async throws -> URL {
         let url = folder.url.appending(path: "\(UUID()).\(fileType == .mp4 ? "mp4" : "mov")")
         nonisolated(unsafe) let writer = try AVAssetWriter(url: url, fileType: fileType)
+        writer.movieTimeScale = lengthScale
         var video: [String: Any] = [AVVideoCodecKey: codec, AVVideoWidthKey: size.width, AVVideoHeightKey: size.height]
         // One key picture at the very start, so almost every cut lands away from a key picture.
         if codec == .h264 || codec == .hevc {
@@ -124,8 +129,9 @@ extension Fixture.Sound {
         for index in 0..<count {
             let time = Double(position + index) / sampleRate
             guard tones.contains(where: { $0.contains(time) }) else { continue }
-            let value = Int16(sin(time * 2 * .pi * 1000) * 16_000)
-            for channel in 0..<channels { samples[index * channels + channel] = value }
+            for channel in 0..<channels {
+                samples[index * channels + channel] = Int16(sin(time * 2 * .pi * pitch * (1 + 0.5 * Double(channel))) * 16_000)
+            }
         }
         var block: CMBlockBuffer?
         let length = samples.count * 2
