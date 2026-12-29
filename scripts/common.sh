@@ -14,10 +14,11 @@ make_folder() {
 move() { swift scripts/move.swift "$@"; }
 
 # Runs the calling script again while holding a lock, which the system lets go of however that ends.
+# The lock is in the user's own temporary folder, the same one whatever TMPDIR says.
 hold_lock() {
     [ "${MY_VIDEO_LOCKED:-}" != yes ] || return 0
     local status=0
-    MY_VIDEO_LOCKED=yes lockf -ks -t 0 "${TMPDIR:-/tmp}/com.minhtu2501.video-editor.lock" "$PWD/scripts/$(basename "$0")" "$@" || status=$?
+    MY_VIDEO_LOCKED=yes lockf -ks -t 0 "$(getconf DARWIN_USER_TEMP_DIR)com.minhtu2501.video-editor.lock" "$PWD/scripts/$(basename "$0")" "$@" || status=$?
     [ "$status" != 75 ] || fail "Another build or installation is still running."
     exit "$status"
 }

@@ -121,7 +121,7 @@ for script in build-app share install; do
     done
 done
 
-lockf -k "${TMPDIR:-/tmp}/com.minhtu2501.video-editor.lock" sleep 5 &
+lockf -k "$(getconf DARWIN_USER_TEMP_DIR)com.minhtu2501.video-editor.lock" sleep 5 &
 sleep 0.5
 try scripts/install.sh
 check "refuses while another run is busy" '[ $? != 0 ] && '"$old_is_there && $nothing_left"
@@ -133,7 +133,7 @@ try scripts/share.sh
 check "keeps the earlier zip when packing fails" '[ $? != 0 ] && [ "$(cat "$zip")" = old ] && '"$nothing_left"
 repair
 
-break_command ditto "env -u MY_VIDEO_LOCKED scripts/build-app.sh && touch '$box/got-in'; exec /usr/bin/ditto \"\$@\""
+break_command ditto "mkdir -p '$box/tmp'; env -u MY_VIDEO_LOCKED TMPDIR='$box/tmp' scripts/build-app.sh && touch '$box/got-in'; exec /usr/bin/ditto \"\$@\""
 try scripts/share.sh
 check "lets no other build in while packing" '[ $? = 0 ] && [ ! -e "$box/got-in" ] && '"$nothing_left"
 repair
