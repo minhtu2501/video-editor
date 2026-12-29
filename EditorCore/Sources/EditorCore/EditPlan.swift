@@ -1,0 +1,174 @@
+import CoreMedia
+import Foundation
+
+/// Everything the user has decided: which clips, in which order, and which parts of each to keep.
+public struct EditPlan: Codable, Equatable, Sendable {
+    public var clips: [Clip]
+
+    public init(clips: [Clip] = []) {
+        self.clips = clips
+    }
+
+    public subscript(id: Clip.ID) -> Clip? {
+        get { clips.first { $0.id == id } }
+        set {
+            guard let index = clips.firstIndex(where: { $0.id == id }), let newValue else { return }
+            clips[index] = newValue
+        }
+    }
+
+    public mutating func move(_ id: Clip.ID, by offset: Int) {
+        guard let index = clips.firstIndex(where: { $0.id == id }),
+              clips.indices.contains(index + offset) else { return }
+        clips.swapAt(index, index + offset)
+    }
+}
+
+/// One item on the timeline. All times count from the clip's first picture.
+public struct Clip: Codable, Equatable, Identifiable, Sendable {
+    /// What the clip shows. A still photo can become another case: the clip already owns its duration.
+    public enum Media: Codable, Equatable, Sendable {
+        case video(URL)
+    }
+
+    public let id: UUID
+    public let media: Media
+    public let duration: CMTime
+    /// How long each picture stays on screen.
+    public let frameDuration: CMTime
+    public var moments: [Moment] = []
+
+    public init(id: UUID = UUID(), media: Media, duration: CMTime, frameDuration: CMTime) {
+        self.id = id
+        self.media = media
+        self.duration = duration
+        self.frameDuration = frameDuration
+    }
+
+    public var url: URL {
+        switch media {
+        case .video(let url): url
+        }
+    }
+}
+
+/// A part the user chose to keep. `end == nil` means "Stop Keeping Here" was not pressed yet,
+/// so the moment runs to the end of the clip.
+public struct Moment: Codable, Equatable, Identifiable, Sendable {
+    public var id = UUID()
+    public var start: CMTime
+    public var end: CMTime?
+}
+
+extension Clip {
+    /// Shorter moments could fall between two pictures of the 30-per-second result and vanish.
+    static let shortestMoment = CMTime(value: 1, timescale: 30)
+
+    public var isKeptInFull: Bool { moments.isEmpty }
+
+    public var unfinishedMoment: Moment? { moments.first { $0.end == nil } }
+
+    public func range(of moment: Moment) -> CMTimeRange {
+        CMTimeRange(start: moment.start, end: moment.end ?? duration)
+    }
+
+    /// The half-open `[start, end)` parts that end up in the finished video, in source order, never overlapping.
+    public var keptRanges: [CMTimeRange] {
+        if moments.isEmpty { return [CMTimeRange(start: .zero, duration: duration)] }
+        var result: [CMTimeRange] = []
+        for range in moments.map(range(of:)).sorted(by: { $0.start < $1.start }) {
+            if let last = result.last, range.start < last.end {
+                result[result.count - 1] = last.union(range)
+            } else {
+                result.append(range)
+            }
+        }
+        return result
+    }
+
+    public var keptDuration: CMTime {
+        keptRanges.reduce(.zero) { $0 + $1.duration }
+    }
+
+    public func canKeep(from time: CMTime) -> Bool {
+        let start = startOfPicture(at: time)
+        guard duration - start >= Self.shortestMoment else { return false }
+        return unfinishedMoment.map { start < $0.start } ?? true
+    }
+
+    public func canStopKeeping(at time: CMTime) -> Bool {
+        guard let unfinishedMoment else { return false }
+        return startOfPicture(at: time) - unfinishedMoment.start >= Self.shortestMoment
+    }
+
+    public mutating func keepFromHere(at time: CMTime) {
+        guard canKeep(from: time) else { return }
+        // Starting again earlier leaves the unfinished moment running to the end of the clip.
+        if let index = moments.firstIndex(where: { $0.end == nil }) { moments[index].end = duration }
+        moments.append(Moment(start: startOfPicture(at: time), end: nil))
+        moments.sort { $0.start < $1.start }
+    }
+
+    public mutating func stopKeepingHere(at time: CMTime) {
+        guard canStopKeeping(at: time), let index = moments.firstIndex(where: { $0.end == nil }) else { return }
+        moments[index].end = startOfPicture(at: time)
+        moments = moments.reduce(into: []) { merged, moment in
+            if let last = merged.last, let lastEnd = last.end, let end = moment.end, moment.start < lastEnd {
+                merged[merged.count - 1].end = max(lastEnd, end)
+            } else {
+                merged.append(moment)
+            }
+        }
+    }
+
+    /// Cuts land on the start of the picture the user was looking at, or on the very end of the clip.
+    private func startOfPicture(at time: CMTime) -> CMTime {
+        if time >= duration { return duration }
+        guard time > .zero else { return .zero }
+        // The small allowance keeps a time rounded just below a picture's start on that picture.
+        let index = (time.seconds / frameDuration.seconds + 0.01).rounded(.down)
+        return CMTimeMultiply(frameDuration, multiplier: Int32(index))
+    }
+}
+
+/// The current plan plus everything needed to undo each change.
+public struct EditSession: Sendable {
+    public private(set) var plan = EditPlan()
+    private var past: [EditPlan] = []
+
+    public init() {}
+
+    public var canUndo: Bool { !past.isEmpty }
+
+    public mutating func change(_ body: (inout EditPlan) -> Void) {
+        let before = plan
+        body(&plan)
+        if plan != before { past.append(before) }
+    }
+
+    /// Returns the clip whose kept parts changed, or nil when clips were added, removed or reordered.
+    @discardableResult
+    public mutating func undo() -> Clip.ID? {
+        guard let previous = past.popLast() else { return nil }
+        let current = plan
+        plan = previous
+        guard previous.clips.map(\.id) == current.clips.map(\.id) else { return nil }
+        return zip(previous.clips, current.clips).first { $0 != $1 }?.0.id
+    }
+}
+
+extension CMTime: @retroactive Codable {
+    private enum CodingKeys: CodingKey { case value, timescale }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(value: try container.decode(CMTimeValue.self, forKey: .value),
+                  timescale: try container.decode(CMTimeScale.self, forKey: .timescale))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(value, forKey: .value)
+        try container.encode(timescale, forKey: .timescale)
+    }
+}
