@@ -1,0 +1,79 @@
+import EditorCore
+import SwiftUI
+
+struct SaveView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 26) {
+            switch model.saving {
+            case .working(let fraction): working(fraction)
+            case .done(let url): done(url)
+            case .failed(let error): failed(error)
+            case nil: EmptyView()
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 760)
+        .padding(40)
+    }
+
+    @ViewBuilder private func working(_ fraction: Double) -> some View {
+        Text("Saving your video…").font(.bigTitle)
+        ProgressView(value: fraction)
+            .controlSize(.large)
+            .frame(width: 520)
+            .accessibilityLabel("Saving your video…")
+        Text("You can leave this window open and come back later.").font(.bigBody)
+        Button("Stop Saving") { Task { await model.stopSaving() } }.buttonStyle(.big())
+    }
+
+    @ViewBuilder private func done(_ url: URL) -> some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 72))
+            .foregroundStyle(Color(red: 0.08, green: 0.55, blue: 0.27))
+            .accessibilityHidden(true)
+        Text("Your video is ready!").font(.bigTitle)
+        Text("It is saved as “\(url.friendlyName)”.").font(.bigBody)
+        HStack(spacing: 12) {
+            Button { NSWorkspace.shared.open(url) } label: { Label("Watch Video", systemImage: "play.fill") }
+                .buttonStyle(.big(.primary))
+                .keyboardShortcut(.defaultAction)
+            Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Label("Show in Finder", systemImage: "folder") }
+                .buttonStyle(.big())
+        }
+        HStack(spacing: 12) {
+            Button { model.show(.pick) } label: { Label("Go Back and Change", systemImage: "arrow.left") }
+                .buttonStyle(.big())
+            Button { model.startNewVideo() } label: { Label("Make Another Video", systemImage: "plus") }
+                .buttonStyle(.big())
+        }
+    }
+
+    @ViewBuilder private func failed(_ error: any Error) -> some View {
+        Text("Your video could not be saved.").font(.bigTitle)
+        Text(reason(for: error)).font(.bigBody)
+        Text("The parts you chose are all still here.").font(.bigBody)
+        HStack(spacing: 12) {
+            Button { model.trySavingAgain() } label: { Label("Try Again", systemImage: "arrow.clockwise") }
+                .buttonStyle(.big(.primary))
+                .keyboardShortcut(.defaultAction)
+            Button("Save Somewhere Else") { model.saveSomewhereElse() }.buttonStyle(.big())
+            Button { model.show(.pick) } label: { Label("Go Back and Change", systemImage: "arrow.left") }
+                .buttonStyle(.big())
+        }
+    }
+
+    private func reason(for error: any Error) -> LocalizedStringKey {
+        switch error {
+        case SaveProblem.wouldReplaceOriginal:
+            "That name belongs to one of your original videos. Please save with a different name."
+        case SaveProblem.noSpace:
+            "There is not enough free space. Empty the Trash or save somewhere else."
+        case ClipProblem.missing:
+            "One of your videos is no longer where it was. Put it back, or go back and remove it."
+        default:
+            "Something went wrong while saving. Please try again."
+        }
+    }
+}

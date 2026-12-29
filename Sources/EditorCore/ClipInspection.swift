@@ -92,6 +92,8 @@ extension Clip {
     public func thumbnail(at time: CMTime = .zero) async throws -> CGImage {
         let source = try await SourceTracks(url: url)
         let generator = AVAssetImageGenerator(asset: source.asset)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
         generator.maximumSize = CGSize(width: 480, height: 480)
         return try await generator.image(at: source.origin + time).image
     }

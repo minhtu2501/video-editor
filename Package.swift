@@ -2,11 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "EditorCore",
+    name: "VideoEditor",
     platforms: [.macOS(.v14)],
-    products: [.library(name: "EditorCore", targets: ["EditorCore"])],
     targets: [
         .target(name: "EditorCore"),
+        // `scripts/build-app.sh` turns this into an app and adds the files in Resources.
+        .executableTarget(name: "VideoEditor", dependencies: ["EditorCore"], exclude: ["Resources"]),
         .testTarget(name: "EditorCoreTests", dependencies: ["EditorCore"]),
     ]
 )
