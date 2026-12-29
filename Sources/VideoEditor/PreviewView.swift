@@ -41,7 +41,7 @@ struct PreviewView: View {
             }
             Divider()
             // Always in sight, because this says where the video goes.
-            Destination().padding(.horizontal, 28).padding(.vertical, gap)
+            NameAndFolder().padding(.horizontal, 28).padding(.vertical, gap)
             Divider()
             BottomBar {
                 Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
@@ -62,20 +62,35 @@ struct PreviewView: View {
     }
 }
 
-/// Where the video will be, before anything is written.
-struct Destination: View {
+/// What the video will be called and where it will be, before anything is written. Both are fine as they are.
+struct NameAndFolder: View {
     @Environment(AppModel.self) private var model
+    @FocusState private var isTyping: Bool
 
     var body: some View {
+        @Bindable var model = model
         let destination = model.destination
-        HStack(spacing: 20) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Text("Name of the video").textStyle(.label).fixedSize()
+                    .accessibilityHidden(true)
+                TextField("Name of the video", text: $model.name, prompt: Text(verbatim: model.suggestedName))
+                    .textFieldStyle(.plain)
+                    .labelsHidden()
+                    .textStyle(.body)
+                    .focused($isTyping)
+                    .onSubmit { isTyping = false }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Palette.surface.color, in: .rect(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder((isTyping ? Palette.ink : Palette.edge).color, lineWidth: isTyping ? 3 : 1.5))
+                    .frame(minWidth: 200)
+                Button { model.chooseFolder() } label: { Label("Choose Another Folder", systemImage: "folder") }
+                    .buttonStyle(.big())
+                    .fixedSize()
+            }
             Text("Your video will be saved in the folder “\(destination.folder.folderName)” with the name “\(destination.name)”.")
                 .textStyle(.body)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button { model.chooseFolder() } label: { Label("Choose Another Folder", systemImage: "folder") }
-                .buttonStyle(.big())
-                .fixedSize()
         }
         .multilineTextAlignment(.leading)
     }

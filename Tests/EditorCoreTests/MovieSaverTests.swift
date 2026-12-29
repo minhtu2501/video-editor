@@ -253,4 +253,20 @@ import Testing
         #expect(all == all.sorted())
         #expect(all.last == 1)
     }
+
+    @Test(arguments: [("Tết ở quê", "Tết ở quê"), ("  Tết  ", "Tết"), ("1/1/2026 10:30", "1-1-2026 10-30"), ("Hai\ndòng\tchữ", "Hai dòng chữ"),
+                      ("Tết.mp4", "Tết"), ("Tết.MP4.mp4 ", "Tết"), (".tết", "tết"), ("..", nil), ("", nil), (" \n", nil), (".mp4", nil),
+                      ("../../etc", "-..-etc"), ("Bà 80 tuổi! 🎂", "Bà 80 tuổi! 🎂")])
+    func typedNamesBecomeNamesOfFiles(typed: String, name: String?) {
+        #expect(MovieSaver.Destination.cleanName(typed) == name)
+    }
+
+    @Test func aVeryLongNameIsCutBetweenLettersAndCanBeSaved() async throws {
+        let name = try #require(MovieSaver.Destination.cleanName(String(repeating: "ễ", count: 300)))
+        #expect(name.utf8.count <= 200 && name.allSatisfy { $0 == "ễ" })
+        let destination = MovieSaver.Destination(folder: try destination().folder, name: name)
+        let clip = try await clip()
+        #expect(try await MovieSaver.save([clip], to: destination) { _ in }.lastPathComponent == name + ".mp4")
+        #expect(try await MovieSaver.save([clip], to: destination) { _ in }.lastPathComponent == name + " 2.mp4")
+    }
 }

@@ -55,9 +55,12 @@ struct SaveView: View {
             Button { NSWorkspace.shared.open(url) } label: { Label("Watch Video", systemImage: "play.fill") }
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)
+            SendButton(url: url)
             Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Label("Show in Finder", systemImage: "folder") }
                 .buttonStyle(.big())
         }
+        Text("To send it with Zalo or another chat app, press “Show in Finder” and drag the video into the chat.")
+            .textStyle(.body).fixedSize(horizontal: false, vertical: true)
         Divider().frame(maxWidth: 520)
         Flow(spacing: 24) {
             Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
@@ -93,7 +96,7 @@ struct SaveView: View {
                 .keyboardShortcut(.defaultAction)
         } else {
             // Trying again is a new decision about where the video goes, so it looks the same as the first one.
-            Destination()
+            NameAndFolder()
             Flow {
                 Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
                     .buttonStyle(.big())
@@ -121,5 +124,26 @@ struct SaveView: View {
         default:
             "Something went wrong while saving. Please try again."
         }
+    }
+}
+
+/// Opens what macOS offers for sending a file: AirDrop, Mail, Messages and whatever else is set up.
+private struct SendButton: View {
+    let url: URL
+    @State private var place = NSView()
+
+    var body: some View {
+        Button { NSSharingServicePicker(items: [url]).show(relativeTo: place.bounds, of: place, preferredEdge: .minY) } label: {
+            Label("Send Video", systemImage: "square.and.arrow.up")
+        }
+        .buttonStyle(.big())
+        .background(Place(view: place))
+    }
+
+    /// Where the choices appear.
+    private struct Place: NSViewRepresentable {
+        let view: NSView
+        func makeNSView(context: Context) -> NSView { view }
+        func updateNSView(_ view: NSView, context: Context) {}
     }
 }

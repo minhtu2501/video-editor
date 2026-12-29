@@ -21,6 +21,21 @@ public enum MovieSaver {
             self.name = name
         }
 
+        /// What the user typed, as a name a file can have. Nil if nothing is left of it.
+        public static func cleanName(_ typed: String) -> String? {
+            // Finder shows a "/" where the file system has a ":", and neither can be part of a name.
+            var name = typed.replacing(/[\/:]/, with: "-").replacing(/[\p{Cc}\p{Zl}\p{Zp}]+/, with: " ")
+            name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            // The app adds this itself.
+            while name.lowercased().hasSuffix(".mp4") { name = String(name.dropLast(4)).trimmingCharacters(in: .whitespaces) }
+            // Files whose names begin with a dot are not shown.
+            name = String(name.drop { $0 == "." || $0 == " " })
+            // 255 bytes are possible. This leaves room for a number and the ending.
+            while name.utf8.count > 200 { name.removeLast() }
+            name = name.trimmingCharacters(in: .whitespaces)
+            return name.isEmpty ? nil : name
+        }
+
         var url: URL { folder.appending(path: name + ".mp4") }
 
         /// The one a video saved now would get, to be shown beforehand. Saving itself does not rely on it.

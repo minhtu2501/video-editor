@@ -13,7 +13,12 @@ public final class UnfinishedWork {
     private struct Contents: Codable {
         var version = 1
         let plan: EditPlan
+        /// Not there before version 1.2.
+        var name: String?
     }
+
+    /// What the user wants to call the video, if they said so. Found and kept together with the rest.
+    public var name: String?
 
     private let file: URL
     private var folder: URL { file.deletingLastPathComponent() }
@@ -45,6 +50,7 @@ public final class UnfinishedWork {
             isUnreadable = true
             return .unreadable
         }
+        name = contents.name
         return .plan(contents.plan)
     }
 
@@ -55,7 +61,7 @@ public final class UnfinishedWork {
         var plan = plan
         // Long, and found out again when the files are opened.
         for index in plan.clips.indices { plan.clips[index].pictureStarts = [] }
-        let data = try JSONEncoder().encode(Contents(plan: plan))
+        let data = try JSONEncoder().encode(Contents(plan: plan, name: name))
         try data.write(to: file, options: .atomic)
         known = data
     }

@@ -575,4 +575,34 @@ import Testing
         #expect(model.wouldLoseWork)
         #expect(!model.isEverythingChosenKept)
     }
+
+    @Test func theNameComesBackWithTheRest() async throws {
+        let first = openApp()
+        _ = try await workOnSomething(in: first)
+        first.name = "Tết ở quê"
+        close(first)
+        let second = try await carryOnInNewApp()
+        #expect(second.name == "Tết ở quê")
+        second.name = second.suggestedName // back to the suggested one, which goes with the day
+        close(second)
+        let third = try await carryOnInNewApp()
+        #expect(third.typedName == nil)
+        third.startNewVideo()
+        #expect(offer(after: third) == nil)
+    }
+
+    /// What version 1.1 left behind has no name in it.
+    @Test func workOfAnEarlierVersionIsStillFound() async throws {
+        let first = openApp()
+        _ = try await workOnSomething(in: first)
+        close(first)
+        var contents = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        #expect(contents["name"] == nil)
+        #expect(contents["version"] as? Int == 1) // so an earlier version can read it as well
+        contents = contents.filter { ["version", "plan"].contains($0.key) }
+        try JSONSerialization.data(withJSONObject: contents).write(to: file)
+        let second = try await carryOnInNewApp()
+        #expect(second.clips == first.clips)
+        #expect(second.name == second.suggestedName)
+    }
 }

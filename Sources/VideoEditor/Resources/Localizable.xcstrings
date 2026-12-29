@@ -1141,6 +1141,23 @@
         }
       }
     },
+    "Name of the video" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name of the video"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tên video"
+          }
+        }
+      }
+    },
     "Next Part" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1783,6 +1800,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Đang lưu video…"
+          }
+        }
+      }
+    },
+    "Send Video" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send Video"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gửi video"
           }
         }
       }
@@ -2514,6 +2548,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nếu chỉ muốn giữ đoạn đẹp, hãy phát video rồi bấm “Giữ từ đây” khi đoạn đẹp bắt đầu."
+          }
+        }
+      }
+    },
+    "To send it with Zalo or another chat app, press “Show in Finder” and drag the video into the chat." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To send it with Zalo or another chat app, press “Show in Finder” and drag the video into the chat."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muốn gửi qua Zalo hoặc ứng dụng nhắn tin khác, hãy bấm “Mở thư mục chứa video” rồi kéo video vào khung trò chuyện."
           }
         }
       }

@@ -327,6 +327,33 @@ import Testing
         #expect(model.step == .pick)
     }
 
+    // MARK: Name
+
+    @Test func theTypedNameIsUsedAndNeverReplacesAFile() async throws {
+        let model = try await modelWithOneVideo(frames: 10)
+        let movies = folder.url.appending(path: "Movies")
+        try FileManager.default.createDirectory(at: movies, withIntermediateDirectories: true)
+        model.use(folder: movies)
+        #expect(model.name == model.suggestedName)
+        model.name = " Tết 2026: ông/bà.mp4 "
+        #expect(model.destination.name == "Tết 2026- ông-bà")
+        try Data("mine".utf8).write(to: movies.appending(path: "Tết 2026- ông-bà.mp4"))
+        #expect(model.destination.name == "Tết 2026- ông-bà 2")
+        model.save()
+        while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        guard case .done(let url) = model.saving else { Issue.record("not saved"); return }
+        #expect(url.lastPathComponent == "Tết 2026- ông-bà 2.mp4")
+        #expect(try Data(contentsOf: movies.appending(path: "Tết 2026- ông-bà.mp4")) == Data("mine".utf8))
+        // Nothing usable is the same as nothing typed.
+        for name in ["", "   ", "...", ".mp4"] {
+            model.name = name
+            #expect(model.destination.name == model.suggestedName)
+        }
+        model.name = "Another"
+        model.startNewVideo()
+        #expect(model.name == model.suggestedName)
+    }
+
     @Test func progressIsSaidOncePerMilestone() {
         let seen = zip([0, 0.1, 0.24, 0.26, 0.3, 0.8, 0.96, 0.98], [0.1, 0.24, 0.26, 0.3, 0.8, 0.96, 0.98, 1])
             .map { AppModel.Milestone(reached: $1, after: $0) }

@@ -34,6 +34,8 @@ final class AppModel {
     private(set) var isLastWorkUnreadable = false
     /// Where the next video goes.
     private(set) var folder = URL.moviesDirectory
+    /// What the user typed as its name. Nil as long as the suggested one is fine.
+    private(set) var typedName: String?
     var isAskingToClose = false
     private(set) var mayClose = false
     let player = PlayerModel()
@@ -239,6 +241,7 @@ final class AppModel {
         currentClipID = nil
         saving = nil
         folder = .moviesDirectory
+        typedName = nil
         show(.choose)
     }
 
@@ -247,6 +250,7 @@ final class AppModel {
     private func keepWork() {
         guard let unfinished else { return }
         do {
+            unfinished.name = typedName
             if isFinished { try unfinished.forget() } else { try unfinished.keep(session.plan) }
             isWorkKept = true
         } catch {
@@ -259,6 +263,7 @@ final class AppModel {
         isOpeningFiles = true
         defer { isOpeningFiles = false }
         workOfLastTime = nil
+        typedName = unfinished?.name
         session = EditSession(plan)
         isAboutLastTime = true
         rejections = await reopen(plan.clips)
@@ -350,7 +355,20 @@ final class AppModel {
         plannedDestination.firstFree
     }
 
-    private var plannedDestination: MovieSaver.Destination { .init(folder: folder, name: Self.videoName(on: .now, in: .current)) }
+    private var plannedDestination: MovieSaver.Destination {
+        .init(folder: folder, name: typedName.flatMap(MovieSaver.Destination.cleanName) ?? suggestedName)
+    }
+
+    var suggestedName: String { Self.videoName(on: .now, in: .current) }
+
+    /// The name as it is typed, which may be empty or hold something no file name can. `destination` shows what becomes of it.
+    var name: String {
+        get { typedName ?? suggestedName }
+        set {
+            typedName = newValue == suggestedName ? nil : newValue
+            keepWork()
+        }
+    }
 
     /// Looks for a free name once more at the very end, in case the one shown is taken by then.
     func save() { save(to: plannedDestination) }
