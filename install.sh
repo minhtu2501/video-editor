@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs My Video for the current user, or replaces an earlier copy. To be pasted into Terminal:
 #
-#   s=$(curl -qfsS --max-time 60 --max-filesize 100000 https://raw.githubusercontent.com/minhtu2501/video-editor/main/install.sh) && sh -c "$s"
+#   (f=$(mktemp "${TMPDIR:-/tmp}/my-video.XXXXXX") && trap 'rm -f "$f"' EXIT && c=$(ulimit -f 200; curl -qfsS --max-time 60 -o "$f" -w '%{http_code}' https://raw.githubusercontent.com/minhtu2501/video-editor/main/install.sh) && [ "$c" = 200 ] && sh "$f")
 #
 # Downloads the latest release from GitHub, compares it with its checksum, and only then puts it in ~/Applications.
 # Needs no password and no developer tools. An earlier copy stays until the new one is complete.
@@ -34,6 +34,12 @@ move() {
         function run(a) { if ($.renamex_np(a[1], a[2], a[0] === "swap" ? 2 : 4) !== 0) throw new Error("rename failed") }' "$@" >/dev/null 2>&1
 }
 
+# Keeps every other installation and update away from the folder that is open as number 9, or fails if one is under way.
+lock() {
+    osascript -l JavaScript -e 'ObjC.bindFunction("flock", ["int", ["int", "int"]])
+        if ($.flock(9, 6) !== 0) throw new Error("locked")' >/dev/null 2>&1
+}
+
 # ask <address> <name of the file> <largest size>: fetches exactly this address, and says how GitHub answered and where it
 # points to. `-q` keeps the user's own settings for curl out. Older versions of curl only refuse a file that admits to
 # being too large, so the system stops all others: `ulimit` counts in blocks.
@@ -61,7 +67,7 @@ is_bounded() {
     LC_ALL=C awk '{
         name = $0; for (i = 1; i <= 8; i++) sub(/^ *[^ ]+/, "", name); sub(/^ /, "", name)
         path = name; isFolder = sub(/\/$/, "", path); size += $5
-        if (substr($0, 1, 1) != (isFolder ? "d" : "-") || $5 !~ /^[0-9]+$/ || path !~ /^My Video\.app(\/[A-Za-z0-9 _.+@~-]+)*$/ ||
+        if ($1 !~ /^[d-][r-][w-][x-][r-][w-][x-][r-][w-][x-]$/ || substr($1, 1, 1) != (isFolder ? "d" : "-") || $5 !~ /^[0-9]+$/ || path !~ /^My Video\.app(\/[A-Za-z0-9 _.+@~-]+)*$/ ||
             path ~ /\/\.\.?(\/|$)/ || path ~ /\/\._/ || seen[tolower(path)]++ || NR > 1000 || size > 500000000) { bad = 1; exit }
     } END { exit bad || !NR }' "$1.list"
 }
@@ -72,7 +78,7 @@ finish() {
     if [ -n "$new_identity" ] && is_there "$new"; then
         found="$(identity "$new")" || found=unknown
         if [ "$found" != "$new_identity" ] && ! { [ "$found" = "$old_identity" ] && [ "$(identity "$app")" = "$new_identity" ]; }; then
-            echo "“${app}” vừa bị thay đổi. Thứ có ở đó trước đấy vẫn còn nguyên trong “${stage}/new”." >&2
+            echo "Thứ đang nằm trong “${stage}/new” không phải là bản vừa tải, nên được giữ nguyên ở đó." >&2
             stage=""
         fi
     fi
@@ -118,7 +124,7 @@ main() {
     stage="$(mktemp -d "$folder/.my-video.XXXXXX")"
     new="${stage}/new/My Video.app"
     mkdir "$stage/new"
-    tar -xf "$work/My-Video.zip" -C "$stage/new" 2>/dev/null || fail "Tệp tải về không đúng ứng dụng này."
+    tar -xf "$work/My-Video.zip" -C "$stage/new" --no-same-owner --no-same-permissions --no-acls --no-xattrs --no-fflags --no-mac-metadata 2>/dev/null || fail "Tệp tải về không đúng ứng dụng này."
     new_identity="$(identity "$new")"
     needed="$(says "$new" LSMinimumSystemVersion)"
     codesign --verify --strict "$new" 2>/dev/null && is_ours "$new" && [ "$(says "$new" CFBundleShortVersionString)" = "$version" ] ||
@@ -126,6 +132,10 @@ main() {
     [ "$needed" != 0 ] && ! newer "$needed" "$system" && file -b "$new/Contents/MacOS/VideoEditor" | grep -q arm64 ||
         fail "Bản mới nhất không chạy được trên máy này."
 
+    # Only one installation at a time from here to the end of this script, when the system lets go of the lock. The app takes
+    # the same one to update itself. Programs that know nothing of it are the reason for comparing identities as well.
+    exec 9<"$folder"
+    lock || fail "Ứng dụng đang được cài hoặc cập nhật ở một cửa sổ khác. Hãy đợi một phút rồi chạy lại lệnh này."
     ! pgrep -xq VideoEditor || fail "Ứng dụng đang mở. Hãy đóng ứng dụng rồi chạy lại lệnh này."
     if is_there "$app"; then
         # This very copy is the one that may be replaced. Whatever else turns up in its place is put back.
@@ -140,7 +150,11 @@ main() {
             fail "Có thứ khác vừa lấy tên “${app}”."
         fi
     else
-        move new "$new" "$app" || fail "Không đặt được ứng dụng vào “${folder}”."
+        [ "$(identity "$new")" = "$new_identity" ] && move new "$new" "$app" || fail "Không đặt được ứng dụng vào “${folder}”."
+        if [ "$(identity "$app")" != "$new_identity" ]; then
+            echo "“${app}” không phải là bản vừa tải. Đừng mở nó. Hãy xem đó là gì rồi chạy lại lệnh này." >&2
+            exit 1
+        fi
     fi
     echo "Đã cài xong. Hãy mở “My Video” (Video của tôi) từ Launchpad hoặc trong thư mục Ứng dụng của bạn."
 }

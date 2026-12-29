@@ -178,7 +178,14 @@ for _ in $(seq 50); do [ -s "$github/port" ] && break; sleep 0.1; done
 # The first argument stays the first, because only there `-q` keeps the user's own settings for curl out.
 stand_in="--connect-to ::127.0.0.1:$(cat "$github/port") --cacert '$github/cert.pem'"
 use_stand_in() { repair; break_command curl "first=\$1; shift; exec /usr/bin/curl \"\$first\" $stand_in \"\$@\""; }
-line="$(grep -m 1 '^s=\$(curl ' README.md)"
+# Like the curl of macOS 14.0, which only looks at the size a server admits to.
+use_old_curl() {
+    break_command curl "a=(); while [ \$# != 0 ]; do if [ \"\$1\" = --max-filesize ]; then shift; else a+=(\"\$1\"); fi; shift; done
+        exec /usr/bin/curl \"\${a[0]}\" $stand_in \"\${a[@]:1}\""
+}
+# Another program does something just before the installer gives the app its name.
+on_exchange() { break_command osascript "case \"\$*\" in *renamex_np*) $1;; esac; exec /usr/bin/osascript \"\$@\""; }
+line="$(grep -m 1 'https://raw.githubusercontent.com/.*/install.sh' README.md)"
 from_internet() { : > "$github/requests"; mkdir -p "$box/tmp"; TMPDIR="$box/tmp" try zsh -c "$line"; }
 no_files_asked='! grep -q "My-Video" "$github/requests"'
 no_temporary_files='[ -z "$(ls -A "$box/tmp")" ]'
@@ -195,11 +202,13 @@ rm -rf "$apps"; mkdir -p "$box/tmp"; : > "$github/requests"
 for length in $(seq 1 150 "$(($(wc -c < install.sh) - 12))"); do HOME="$box/home" TMPDIR="$box/tmp" PATH="$box/broken:$PATH" sh -c "$(head -c "$length" install.sh)" >/dev/null 2>&1; done
 check "curl install: a script that was cut off does nothing" "$home_is_empty"' && [ ! -s "$github/requests" ]'
 
-for mode in "installer cut off" "installer moved"; do
+use_old_curl
+for mode in "installer cut off" "installer moved" "installer too long"; do
     echo "$mode" > "$github/mode"
     from_internet
-    check "curl install: does nothing with an ${mode/installer/installer that was}" "$home_is_empty"' && [ "$(wc -l < "$github/requests")" -eq 1 ]'
+    check "curl install: does nothing with an ${mode/installer/installer that was}" '[ $? != 0 ] && '"$home_is_empty"' && [ "$(wc -l < "$github/requests")" -eq 1 ]'
 done
+use_stand_in
 : > "$github/mode"
 
 printf 'user-agent = "from-curlrc"\nremote-name-all\n' > "$box/home/.curlrc"
@@ -231,10 +240,8 @@ for mode in "cut off" foreign unencrypted "from another project" "from another p
     check "curl install: refuses a download that is $mode" '[ $? != 0 ] && '"$old_is_there && $nothing_else"' && ! grep -qE "^example.com|/other/" "$github/requests"'
 done
 
-# Like the curl of macOS 14.0, which only looks at the size a server admits to.
 echo endless > "$github/mode"
-break_command curl "a=(); while [ \$# != 0 ]; do if [ \"\$1\" = --max-filesize ]; then shift; else a+=(\"\$1\"); fi; shift; done
-    exec /usr/bin/curl \"\${a[0]}\" $stand_in \"\${a[@]:1}\""
+use_old_curl
 break_command shasum "find '$box/tmp' '$apps' -size +1000k > '$box/large'; exec /usr/bin/shasum \"\$@\""; : > "$box/large"
 from_internet
 check "curl install: stops a download that never ends" '[ $? != 0 ] && [ ! -s "$box/large" ] && ! grep -q "My-Video.zip " "$github/requests" && '"$old_is_there && $nothing_else"
@@ -246,12 +253,17 @@ check "curl install: refuses a download that does not match its checksum, and le
 put_app com.minhtu2501.video-editor
 
 mkdir "$box/bad"; python3 scripts/bad-zips.py "$box/good.zip" "$box/bad"
+# That a file is larger than the list says only shows while unpacking. No more than the size on the list may be written.
+break_command tar "/usr/bin/tar \"\$@\"; status=\$?; [ \"\$1\" != -xf ] || find '$apps' -name large -size +0 -size -2 > '$box/written'; exit \$status"
 for file in "$box/bad/"*.zip; do
     name="$(basename "$file" .zip)"
-    publish "$file"
+    publish "$file"; rm -f "$box/written"
+    unpacked_nothing='[ ! -e "$box/written" ]'
+    [ "$name" != "larger than it says" ] || unpacked_nothing='[ -s "$box/written" ]'
     from_internet
-    check "curl install: refuses a zip with: $name" '[ $? != 0 ] && '"$old_is_there && $nothing_else"' && [ ! -e /tmp/my-video-escaped ] && [ -z "$(find "$box" -name "escaped*")" ]'
+    check "curl install: refuses to unpack a zip with: $name" '[ $? != 0 ] && '"$unpacked_nothing && $old_is_there && $nothing_else"' && [ ! -e /tmp/my-video-escaped ] && [ -z "$(find "$box" -name "escaped*")" ]'
 done
+rm "$box/broken/tar"
 
 # The good app with one thing changed, properly signed again.
 changed() {
@@ -289,7 +301,7 @@ from_internet
 check "curl install: refuses an Applications folder that points elsewhere" '[ $? != 0 ] && '"$nothing_elsewhere"
 rm "$apps"; put_app com.minhtu2501.video-editor
 
-break_command osascript 'exit 1'
+on_exchange 'exit 1'
 from_internet
 check "curl install: keeps the earlier copy when exchanging it fails" '[ $? != 0 ] && '"$old_is_there && $nothing_else"
 
@@ -303,29 +315,54 @@ from_internet
 check "curl install: keeps a newer version that arrives during the download" '[ $? != 0 ] && '"$newer_is_there && $nothing_else"
 rm "$box/broken/tar"; rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
 
-break_command osascript "$newer_arrives; exec /usr/bin/osascript \"\$@\""
+on_exchange "$newer_arrives"
 from_internet
 check "curl install: puts back a newer version that arrives at the last moment" '[ $? != 0 ] && '"$newer_is_there && $nothing_else"
 rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
 
-break_command osascript "[ -e '$box/moved' ] || { $they_take_the_name; }; exec /usr/bin/osascript \"\$@\""
+on_exchange "[ -e '$box/moved' ] || { $they_take_the_name; }"
 from_internet
 check "curl install: puts back another app that takes the name at the last moment" '[ $? != 0 ] && '"$theirs_is_there && $nothing_else"
 rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
 
-break_command osascript "staged=\"\${@: -2:1}\"; mv \"\$staged\" '$box/moved'; cp -R '$box/theirs' \"\$staged\"; exec /usr/bin/osascript \"\$@\""
+they_replace_the_new="staged=\"\${@: -2:1}\"; mv \"\$staged\" '$box/moved'; cp -R '$box/theirs' \"\$staged\""
+on_exchange "$they_replace_the_new"
 from_internet
 check "curl install: keeps the earlier copy and says where when the new one is replaced at the last moment" '[ $? != 0 ] && [ "$(cat "$apps"/.my-video.*/new/*/Contents/marker)" = old ] && grep -q "\.my-video\..*/new" "$box/log"'
 rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
 
-break_command osascript "$they_take_the_name; /usr/bin/osascript \"\$@\"; kill -TERM \$PPID; exit 0"
+on_exchange "$they_take_the_name; /usr/bin/osascript \"\$@\"; kill -TERM \$PPID; exit 0"
 from_internet
 check "curl install: keeps another app when stopped right after the exchange" '[ $? != 0 ] && '"$theirs_is_kept"
 rm -rf "$box/moved" "$apps"; mkdir "$apps"
 
-break_command osascript "mkdir '$app'; exec /usr/bin/osascript \"\$@\""
+on_exchange "mkdir '$app'"
 from_internet
 check "curl install: leaves alone an empty folder that takes the name" '[ $? != 0 ] && [ -d "$app" ] && [ -z "$(ls -A "$app")" ] && '"$nothing_left"
+
+rm -rf "$apps"; mkdir "$apps"
+on_exchange "$they_replace_the_new"
+from_internet
+check "curl install: does not call it done when the new app is replaced at the last moment" '[ $? != 0 ] && [ "$(cat "$app/Contents/marker")" = theirs ] && ! grep -q "Đã cài xong" "$box/log" && '"$nothing_left"
+rm -rf "$box/moved" "$app"
+
+on_exchange "/usr/bin/osascript \"\$@\"; $they_take_the_name; exit 0"
+from_internet
+check "curl install: does not call it done when something else takes the name right after" '[ $? != 0 ] && [ "$(cat "$app/Contents/marker")" = theirs ] && ! grep -q "Đã cài xong" "$box/log" && '"$nothing_left"
+rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
+
+# The installer and the app agree on locking the Applications folder itself.
+take_lock="HOME='$HOME' python3 -c 'import fcntl, os, sys, time; fcntl.flock(os.open(sys.argv[1], os.O_RDONLY), fcntl.LOCK_EX | fcntl.LOCK_NB); open(sys.argv[2], \"w\"); time.sleep(float(sys.argv[3]))' '$apps' '$box/got-in'"
+on_exchange "$take_lock 0"
+from_internet
+check "curl install: lets no update in while it exchanges the app" '[ $? = 0 ] && [ ! -e "$box/got-in" ] && codesign --verify "$app" && '"$nothing_else"
+
+put_app com.minhtu2501.video-editor; use_stand_in
+eval "$take_lock 60" 2>/dev/null & holder=$!
+for _ in $(seq 50); do [ -e "$box/got-in" ] && break; sleep 0.1; done
+from_internet
+check "curl install: waits its turn while an update is under way" '[ $? != 0 ] && '"$old_is_there && $nothing_else"
+{ kill "$holder"; wait "$holder"; } 2>/dev/null
 repair
 
 [ "$failures" = 0 ] && echo "All checks passed." || { echo "$failures failed."; exit 1; }

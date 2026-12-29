@@ -34,10 +34,12 @@ class GitHub(http.server.BaseHTTPRequestHandler):
             log.write(f"{host}{self.path} {self.headers['User-Agent']}\n")
         mode = (folder / "mode").read_text().strip()
         if host == "raw.githubusercontent.com" and self.path == "/minhtu2501/video-editor/main/install.sh":
+            data = (folder / "install.sh").read_bytes()
             if mode == "installer moved":
-                self.redirect("https://example.com/install.sh")
+                self.redirect("https://example.com/install.sh", data)
+            elif mode == "installer too long":
+                self.send(data + b"\n" * 10_000_000, None)
             else:
-                data = (folder / "install.sh").read_bytes()
                 self.send(data, len(data) + (1 if mode == "installer cut off" else 0))
         elif host == "github.com" and self.path == repo + "latest":
             self.redirect(wrong_release.get(mode, f"https://github.com{repo}tag/v1.0"))
@@ -59,11 +61,12 @@ class GitHub(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def redirect(self, url):
+    def redirect(self, url, data=b""):
         self.send_response(302)
         self.send_header("Location", url)
-        self.send_header("Content-Length", "0")
+        self.send_header("Content-Length", str(len(data)))
         self.end_headers()
+        self.wfile.write(data)
 
     def log_message(self, *_):
         pass

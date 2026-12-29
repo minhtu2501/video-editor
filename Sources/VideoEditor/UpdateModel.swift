@@ -11,7 +11,7 @@ final class UpdateModel {
     private var state = State.nothing
     private let updater: AppUpdater?
     private let defaults: UserDefaults
-    private let relaunch: @MainActor (URL) async throws -> Void
+    private let relaunch: @MainActor (URL) async throws -> AppUpdater.Stop
     private let quit: @MainActor () -> Void
     @ObservationIgnored private var work: Task<Void, Never>?
 
@@ -22,7 +22,7 @@ final class UpdateModel {
     var isBusy: Bool { if case .installed = state { true } else { isWorking } }
 
     init(updater: AppUpdater? = AppUpdater(), defaults: UserDefaults = .standard,
-         relaunch: @escaping @MainActor (URL) async throws -> Void = UpdateModel.open, quit: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {
+         relaunch: @escaping @MainActor (URL) async throws -> AppUpdater.Stop = UpdateModel.open, quit: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {
         self.updater = updater
         self.defaults = defaults
         self.relaunch = relaunch
@@ -77,7 +77,7 @@ final class UpdateModel {
     }
 
     /// Returns once the app is open, and has stayed open for a moment. Leaves nothing running otherwise.
-    private static func open(_ app: URL) async throws {
+    private static func open(_ app: URL) async throws -> AppUpdater.Stop {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
         let opened = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
@@ -86,6 +86,7 @@ final class UpdateModel {
             while !opened.isFinishedLaunching, !opened.isTerminated, .now < limit { try await Task.sleep(for: .milliseconds(100)) }
             if opened.isFinishedLaunching { try await Task.sleep(for: .seconds(2)) }
             guard opened.isFinishedLaunching, !opened.isTerminated else { throw UpdateProblem.launch }
+            return { opened.forceTerminate() }
         } catch {
             opened.forceTerminate()
             throw error
@@ -124,7 +125,7 @@ struct UpdateOffer: View {
         case nil: "Updating takes a moment, then the app opens again. Your photos and videos are not changed."
         case .download: "Nothing has changed, and you can keep using the app. Check the internet connection, then try again."
         case .wrongFile, .exchange, .launch: "Nothing has changed, and you can keep using the app. Please try again another day."
-        case .notRestored(let place): "The update did not finish. The earlier version is kept in “\(place.path)”. Please ask someone to install the app again."
+        case .notRestored(let place): "The update did not finish. Please ask someone to install the app again. The earlier version is kept in “\(place.path)”."
         }
     }
 }

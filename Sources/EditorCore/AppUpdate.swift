@@ -139,9 +139,12 @@ public struct AppUpdater: Sendable {
         return latest.version > installed.version ? latest : nil
     }
 
+    /// Closes the app that was opened.
+    public typealias Stop = @MainActor () -> Void
+
     /// `open` starts the installed app and returns once it is certain that it works. Until then the old version is kept,
     /// and it gets its place back when `open` fails.
-    public func install(_ release: AppRelease, opening open: @MainActor (URL) async throws -> Void) async throws {
+    public func install(_ release: AppRelease, opening open: @MainActor (URL) async throws -> Stop) async throws {
         // This very copy is the one that may be replaced, whatever else gets its name in the meantime.
         guard let old = Identity(app), let installed = Info(app), release.version > installed.version else { throw UpdateProblem.exchange }
         // Next to the app, so that putting it in place is a single step.
@@ -149,11 +152,12 @@ public struct AppUpdater: Sendable {
         guard mkdtemp(&template) != nil else { throw UpdateProblem.exchange }
         let work = URL(filePath: template.withUnsafeBufferPointer { String(cString: $0.baseAddress!) })
         let place = work.appending(path: "new/My Video.app")
-        var unpacked: Identity?, isDone = false
+        var unpacked: Identity?, isDone = false, lock: Int32 = -1
         defer {
             // Never deletes the old version too early, nor something that belongs to someone else.
             let left = Identity(place)
             if unpacked == nil || left == nil || left == unpacked || (isDone && left == old) { try? FileManager.default.removeItem(at: work) }
+            if lock >= 0 { close(lock) }
         }
 
         try await download(release, to: work)
@@ -161,13 +165,28 @@ public struct AppUpdater: Sendable {
         guard let new = unpacked, let info = Info(place), info.id == installed.id, info.version == release.version,
               info.runsHere, Self.isForThisProcessor(place), Self.isSound(place) else { throw UpdateProblem.wrongFile }
         try Task.checkCancellation()
+        // Only one installation at a time from here until the new version is open or the old one is back. `install.sh` takes
+        // the same lock on the folder. Programs that know nothing of it are the reason for comparing identities as well.
+        lock = Darwin.open(app.deletingLastPathComponent().path, O_RDONLY | O_CLOEXEC | O_EXLOCK | O_NONBLOCK)
+        guard lock >= 0 else { throw UpdateProblem.exchange }
         guard Info(app) == installed, exchange(place, holding: new, for: old) else {
             throw Identity(place) == old ? UpdateProblem.notRestored(place) : .exchange
         }
-        do { try await open(app) } catch {
+        do { try await start(new, with: open) } catch {
             throw exchange(place, holding: old, for: new) ? UpdateProblem.launch : .notRestored(place)
         }
         isDone = true
+    }
+
+    /// macOS opens an app by its name only, so this cannot rule out that something else takes the name in that very moment.
+    /// It notices it afterwards.
+    @MainActor private func start(_ new: Identity, with open: @MainActor (URL) async throws -> Stop) async throws {
+        guard Identity(app) == new else { throw UpdateProblem.launch }
+        let stop = try await open(app)
+        guard Identity(app) == new else {
+            stop()
+            throw UpdateProblem.launch
+        }
     }
 
     /// Gives the app's name to what is in `place`, and the other way round, as long as both are what they should be.
@@ -196,20 +215,21 @@ public struct AppUpdater: Sendable {
         let file = work.appending(path: "My-Video.zip"), list = work.appending(path: "list"), unpacked = work.appending(path: "new")
         try zip.write(to: file)
         try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: false)
-        // `ulimit` keeps even the list from growing without end.
-        guard try await run("/bin/sh", "-c", #"ulimit -f 2048; LC_ALL=C exec /usr/bin/tar -tvf "$0" > "$1""#, file.path, list.path),
-              Self.isBounded(String(decoding: try Data(contentsOf: list), as: UTF8.self)),
-              try await run("/usr/bin/tar", "-xf", file.path, "-C", unpacked.path) else { throw UpdateProblem.wrongFile }
+        guard try await Self.isBounded(file, listingIn: list),
+              try await Self.run("/usr/bin/tar", "-xf", file.path, "-C", unpacked.path, "--no-same-owner", "--no-same-permissions",
+                                 "--no-acls", "--no-xattrs", "--no-fflags", "--no-mac-metadata") else { throw UpdateProblem.wrongFile }
     }
 
     /// Whether a zip holds the app and nothing else: ordinary files and folders with plain names, each only once, and neither
     /// too many nor too large. `tar` unpacks what it lists here, never beyond the size it lists, and never through links.
     /// The same rules as in `install.sh`.
-    private static func isBounded(_ list: String) -> Bool {
-        let lines = list.split(separator: "\n")
+    static func isBounded(_ zip: URL, listingIn list: URL) async throws -> Bool {
+        // `ulimit` keeps even the list from growing without end.
+        guard try await run("/bin/sh", "-c", #"ulimit -f 2048; LC_ALL=C exec /usr/bin/tar -tvf "$0" > "$1""#, zip.path, list.path) else { return false }
+        let lines = String(decoding: try Data(contentsOf: list), as: UTF8.self).split(separator: "\n")
         var seen: Set<String> = [], size = 0
         for line in lines {
-            guard let entry = line.wholeMatch(of: /([d-])\S+ +\d+ +\S+ +\S+ +(\d+) +\S+ +\S+ +\S+ (.+)/), let bytes = Int(entry.2) else { return false }
+            guard let entry = line.wholeMatch(of: /([d-])(?:[r-][w-][x-]){3} +\d+ +\S+ +\S+ +(\d+) +\S+ +\S+ +\S+ (.+)/), let bytes = Int(entry.2) else { return false }
             let isFolder = entry.1 == "d", parts = entry.3.split(separator: "/", omittingEmptySubsequences: false).dropLast(isFolder ? 1 : 0)
             size += min(bytes, 1_000_000_000)
             guard entry.3.hasSuffix("/") == isFolder, parts.first == "My Video.app", seen.insert(parts.joined(separator: "/").lowercased()).inserted,
@@ -219,7 +239,7 @@ public struct AppUpdater: Sendable {
         return (1...1000).contains(lines.count) && size <= 500_000_000
     }
 
-    private func run(_ tool: String, _ arguments: String...) async throws -> Bool {
+    private static func run(_ tool: String, _ arguments: String...) async throws -> Bool {
         let process = Process()
         process.executableURL = URL(filePath: tool)
         process.arguments = arguments

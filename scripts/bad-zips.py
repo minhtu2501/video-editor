@@ -1,7 +1,7 @@
 """Makes zips that must never be unpacked, for the tests of the installer and of the app.
 
-Arguments: a good release zip, and a folder for the results. Every one is the good zip with a single thing wrong, so
-that nothing but that can be the reason to refuse it.
+Arguments: a good release zip, and a folder for the results. Every one is the good zip with a single thing wrong.
+A file too many would also break the signature, but only after unpacking, so the tests look at what happens before that.
 """
 import io
 import pathlib
@@ -35,6 +35,7 @@ write("path that leads out", [(inside + "../../../escaped", b"x", FILE)])
 write("absolute path", [("/tmp/my-video-escaped", b"x", FILE)])
 write("second item", [("Other.app/Contents/Info.plist", b"x", FILE)])
 write("link", [(inside + "link", b"/tmp", LINK)])
+write("special permission", [(inside + "special", b"x", 0o104755)])
 write("same name twice", [(inside + "INFO.PLIST", b"x", FILE)])
 write("hidden companion", [(inside + "._Info.plist", b"x", FILE)])
 write("odd name", [(inside + "a\nb", b"x", FILE)])

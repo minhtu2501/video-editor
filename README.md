@@ -9,10 +9,10 @@ Works on Macs with Apple silicon and macOS 14 or newer. See [docs/plan.md](docs/
 Installing is the one time Terminal is needed. Open **Terminal**, paste this line and press Return. It asks for no password and needs no developer tools. It works once the first release is published.
 
 ```sh
-s=$(curl -qfsS --max-time 60 --max-filesize 100000 https://raw.githubusercontent.com/minhtu2501/video-editor/main/install.sh) && sh -c "$s"
+(f=$(mktemp "${TMPDIR:-/tmp}/my-video.XXXXXX") && trap 'rm -f "$f"' EXIT && c=$(ulimit -f 200; curl -qfsS --max-time 60 -o "$f" -w '%{http_code}' https://raw.githubusercontent.com/minhtu2501/video-editor/main/install.sh) && [ "$c" = 200 ] && sh "$f")
 ```
 
-[install.sh](install.sh) downloads the latest [release](https://github.com/minhtu2501/video-editor/releases) into a temporary folder and compares it with its checksum. Only then does it put the app in `~/Applications`. An earlier copy is replaced only once the new one is complete, and never by an older version. The line also repairs a copy of the same version, and replaces the test version 0.1. Close the app first. Afterwards open **My Video** (shown as **Video của tôi** on a Mac in Vietnamese) from Launchpad (called Apps since macOS 26), Spotlight or that folder; they may need a moment to notice it.
+The line fetches [install.sh](install.sh) into a temporary file and runs it only if it arrived whole and is not too large. The script downloads the latest [release](https://github.com/minhtu2501/video-editor/releases) into a temporary folder and compares it with its checksum. Only then does it put the app in `~/Applications`. An earlier copy is replaced only once the new one is complete, and never by an older version. The line also repairs a copy of the same version, and replaces the test version 0.1. Close the app first. Afterwards open **My Video** (shown as **Video của tôi** on a Mac in Vietnamese) from Launchpad (called Apps since macOS 26), Spotlight or that folder; they may need a moment to notice it.
 
 macOS blocks apps that come from a web browser or a message unless Apple has checked them, and this one is not. Files fetched by `curl` do not get the mark that causes this. This was tried on one Mac only (Apple silicon, macOS 27.3, administrator account), where the app opened without a question or a password. How a second Mac, a standard account, a managed Mac or macOS 14 behaves is not known yet; an organisation may block such apps altogether. Do not send the zip from the release by mail or chat, because it would be blocked.
 
@@ -31,7 +31,7 @@ Both the installer and the app
 - only use HTTPS and the exact addresses of this project's releases, take the app and its checksum from the same release, and follow a download only to GitHub's own storage;
 - limit the size of every download, and look through the zip before unpacking it: it may hold nothing but the app, as ordinary files, and not too many or too large;
 - accept only this app, in the version the release says it is, with an intact signature, for Apple silicon and for the macOS it runs on;
-- replace exactly the copy they looked at before, and only with a version that is not older. If another copy takes its place meanwhile, that one stays.
+- replace exactly the copy they looked at before, and only with a version that is not older. If another copy takes its place meanwhile, that one stays. The installer and the app also keep each other waiting, so only one of them replaces the app at a time.
 
 ## Publish a release
 

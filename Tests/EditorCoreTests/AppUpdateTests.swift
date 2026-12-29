@@ -168,6 +168,7 @@ final class MemoryDefaults: UserDefaults {
             #expect(opened == app && version(of: app) == "2.0")
             let work = try #require(try names().first { $0.hasPrefix(".my-video.") })
             #expect(version(of: applications.appending(path: "\(work)/new/My Video.app")) == "1.0")
+            return {}
         }
         #expect(version(of: app) == "2.0")
         #expect(try names().sorted() == ["My Video.app", "Other.txt"])
@@ -218,7 +219,7 @@ final class MemoryDefaults: UserDefaults {
         }
         StandInGitHub.play(answers)
         let release = try #require(try await updater.newerRelease())
-        await #expect(throws: expected, "\(name)") { try await updater.install(release, opening: { _ in }) }
+        await #expect(throws: expected, "\(name)") { try await updater.install(release, opening: { _ in {} }) }
         #expect(version(of: app) == "1.0")
         #expect(try names() == ["My Video.app"])
         #expect(!StandInGitHub.requests.contains { $0.contains("example.com") || $0.hasPrefix("http:") || $0.contains("/other/") || $0.contains("8443") || $0.contains("secret") })
@@ -231,13 +232,17 @@ final class MemoryDefaults: UserDefaults {
         try FileManager.default.createDirectory(at: bad, withIntermediateDirectories: true)
         let script = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../scripts/bad-zips.py").standardizedFileURL
         try Self.run("/usr/bin/env", "python3", script.path, good.path, bad.path)
+        #expect(try await AppUpdater.isBounded(good, listingIn: folder.url.appending(path: "list")))
         let before = try FileManager.default.subpathsOfDirectory(atPath: folder.url.path).sorted()
         let zips = try FileManager.default.contentsOfDirectory(at: bad, includingPropertiesForKeys: nil)
-        #expect(zips.count == 10)
+        #expect(zips.count == 11)
         for zip in zips {
+            // Only unpacking shows that a file is larger than the list says.
+            let isListedWell = zip.lastPathComponent == "larger than it says.zip"
+            #expect(try await AppUpdater.isBounded(zip, listingIn: folder.url.appending(path: "list")) == isListedWell, "\(zip.lastPathComponent)")
             StandInGitHub.play(StandInGitHub.release(try Data(contentsOf: zip)))
             let release = try #require(try await updater.newerRelease())
-            await #expect(throws: UpdateProblem.wrongFile, "\(zip.lastPathComponent)") { try await updater.install(release, opening: { _ in }) }
+            await #expect(throws: UpdateProblem.wrongFile, "\(zip.lastPathComponent)") { try await updater.install(release, opening: { _ in {} }) }
             #expect(version(of: app) == "1.0")
             #expect(try FileManager.default.subpathsOfDirectory(atPath: folder.url.path).sorted() == before, "\(zip.lastPathComponent)")
             #expect(!FileManager.default.fileExists(atPath: "/tmp/my-video-escaped"))
@@ -262,7 +267,7 @@ final class MemoryDefaults: UserDefaults {
         }
         StandInGitHub.play(answers)
         let release = try #require(try await updater.newerRelease())
-        await #expect(throws: UpdateProblem.exchange) { try await updater.install(release, opening: { _ in }) }
+        await #expect(throws: UpdateProblem.exchange) { try await updater.install(release, opening: { _ in {} }) }
         #expect(version(of: app) == "3.0")
         #expect(version(of: moved) == "1.0")
         #expect(try names() == ["My Video.app"])
@@ -281,7 +286,7 @@ final class MemoryDefaults: UserDefaults {
         }
         StandInGitHub.play(StandInGitHub.release(try zipped()))
         let release = try #require(try await updater.newerRelease())
-        await #expect(throws: UpdateProblem.exchange) { try await updater.install(release, opening: { _ in }) }
+        await #expect(throws: UpdateProblem.exchange) { try await updater.install(release, opening: { _ in {} }) }
         #expect(version(of: app) == "7.0")
         #expect(version(of: moved) == "1.0")
         #expect(try names() == ["My Video.app"])
@@ -300,7 +305,7 @@ final class MemoryDefaults: UserDefaults {
         let release = try #require(try await updater.newerRelease())
         var kept: URL?
         do {
-            try await updater.install(release) { _ in Issue.record("opened something that was not checked") }
+            try await updater.install(release) { _ in Issue.record("opened something that was not checked"); return {} }
         } catch UpdateProblem.notRestored(let place) { kept = place }
         #expect(version(of: try #require(kept)) == "1.0")
     }
@@ -317,9 +322,77 @@ final class MemoryDefaults: UserDefaults {
         }
         StandInGitHub.play(StandInGitHub.release(try zipped()))
         let release = try #require(try await updater.newerRelease())
-        await #expect(throws: UpdateProblem.exchange) { try await updater.install(release, opening: { _ in }) }
+        await #expect(throws: UpdateProblem.exchange) { try await updater.install(release, opening: { _ in {} }) }
         let work = try #require(try names().first { $0.hasPrefix(".my-video.") })
         #expect(version(of: applications.appending(path: "\(work)/new/My Video.app")) == "7.0")
+    }
+
+    /// The installer locks the folder too, so that neither gets in between the steps of the other.
+    @Test func onlyOneInstallationHappensAtATime() async throws {
+        var updater = try installed()
+        let folder = applications
+        let isFree: @Sendable () -> Bool = {
+            let file = Darwin.open(folder.path, O_RDONLY | O_EXLOCK | O_NONBLOCK)
+            defer { close(file) }
+            return file >= 0
+        }
+        updater.swap = { one, two in
+            #expect(!isFree())
+            return AppUpdater.swap(one, two)
+        }
+        StandInGitHub.play(StandInGitHub.release(try zipped()))
+        let release = try #require(try await updater.newerRelease())
+
+        let other = Darwin.open(folder.path, O_RDONLY | O_EXLOCK | O_NONBLOCK)
+        await #expect(throws: UpdateProblem.exchange) { try await updater.install(release) { _ in Issue.record("opened"); return {} } }
+        #expect(try version(of: app) == "1.0" && names() == ["My Video.app"])
+        close(other)
+
+        // Held until the new version is open, or the earlier one is back.
+        await #expect(throws: UpdateProblem.launch) { try await updater.install(release) { _ in #expect(!isFree()); throw CocoaError(.fileNoSuchFile) } }
+        #expect(isFree())
+        try await updater.install(release) { _ in #expect(!isFree()); return {} }
+        #expect(isFree())
+        #expect(version(of: app) == "2.0")
+    }
+
+    @Test func aVersionReplacedWhileItOpensIsNotASuccess() async throws {
+        let updater = try installed(), app = app
+        let moved = folder.url.appending(path: "moved.app"), other = folder.url.appending(path: "other.app")
+        try makeApp(at: other, version: "3.0")
+        StandInGitHub.play(StandInGitHub.release(try zipped()))
+        let release = try #require(try await updater.newerRelease())
+        let stopped = folder.url.appending(path: "stopped")
+        var kept: URL?
+        do {
+            try await updater.install(release) { _ in
+                try FileManager.default.moveItem(at: app, to: moved)
+                try FileManager.default.moveItem(at: other, to: app)
+                return { try? Data().write(to: stopped) }
+            }
+        } catch UpdateProblem.notRestored(let place) { kept = place }
+        #expect(FileManager.default.fileExists(atPath: stopped.path))
+        #expect(version(of: app) == "3.0")
+        #expect(version(of: try #require(kept)) == "1.0")
+    }
+
+    /// Opening happens on the main thread, which may be busy for a moment after the exchange.
+    @MainActor @Test func nothingElseIsOpenedInPlaceOfTheNewVersion() async throws {
+        let updater = try installed(), app = app
+        let moved = folder.url.appending(path: "moved.app"), other = folder.url.appending(path: "other.app")
+        try makeApp(at: other, version: "3.0")
+        StandInGitHub.play(StandInGitHub.release(try zipped()))
+        let release = try #require(try await updater.newerRelease())
+        let update = Task.detached { try await updater.install(release) { _ in Issue.record("opened something else"); return {} } }
+        let limit = Date.now + 20
+        while version(of: app) != "2.0", .now < limit { usleep(1000) }
+        usleep(200_000)
+        try FileManager.default.moveItem(at: app, to: moved)
+        try FileManager.default.moveItem(at: other, to: app)
+        var kept: URL?
+        do { try await update.value } catch UpdateProblem.notRestored(let place) { kept = place }
+        #expect(version(of: app) == "3.0")
+        #expect(version(of: try #require(kept)) == "1.0")
     }
 
     @Test func anEarlierVersionReturnsWhenTheNewOneDoesNotOpen() async throws {
@@ -372,7 +445,7 @@ final class MemoryDefaults: UserDefaults {
     // MARK: What the user notices
 
     @MainActor private func model(_ updater: AppUpdater?, quit: @escaping @MainActor () -> Void = {},
-                                  relaunch: @escaping @MainActor (URL) async throws -> Void = { _ in }) -> UpdateModel {
+                                  relaunch: @escaping @MainActor (URL) async throws -> AppUpdater.Stop = { _ in {} }) -> UpdateModel {
         UpdateModel(updater: updater, defaults: MemoryDefaults(), relaunch: relaunch, quit: quit)
     }
 
@@ -407,7 +480,7 @@ final class MemoryDefaults: UserDefaults {
 
     @MainActor @Test func updatingHappensOnlyWhenAskedAndThenOpensTheNewVersion() async throws {
         var opened: [URL] = [], quits = 0
-        let model = model(try installed(), quit: { quits += 1 }) { opened.append($0); #expect(quits == 0) }
+        let model = model(try installed(), quit: { quits += 1 }) { opened.append($0); #expect(quits == 0); return {} }
         StandInGitHub.play(StandInGitHub.release(try zipped()))
         await model.check(at: .now)
         #expect(version(of: app) == "1.0" && opened.isEmpty)
@@ -423,7 +496,7 @@ final class MemoryDefaults: UserDefaults {
 
     @MainActor @Test func quittingInTheMiddleOfAnUpdateLeavesTheOldVersion() async throws {
         var opened: [URL] = []
-        let model = model(try installed(), relaunch: { opened.append($0) })
+        let model = model(try installed(), relaunch: { opened.append($0); return {} })
         StandInGitHub.play(StandInGitHub.release(try zipped()))
         await model.check(at: .now)
         async let updating: Void = model.update()
@@ -465,7 +538,7 @@ final class MemoryDefaults: UserDefaults {
 
     @MainActor @Test func quittingWhileTheNewVersionOpensLeavesTheOldVersion() async throws {
         var isOpening = false, quits = 0
-        let model = model(try installed(), quit: { quits += 1 }) { _ in isOpening = true; try await Task.sleep(for: .seconds(60)) }
+        let model = model(try installed(), quit: { quits += 1 }) { _ in isOpening = true; try await Task.sleep(for: .seconds(60)); return {} }
         StandInGitHub.play(StandInGitHub.release(try zipped()))
         await model.check(at: .now)
         async let updating: Void = model.update()
