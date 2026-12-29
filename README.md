@@ -20,7 +20,7 @@ macOS blocks apps that come from a web browser or a message unless Apple has che
 
 When the app starts, at most once a day, it asks GitHub for the number of the latest release. That is one small request, and nothing else is downloaded before the user agrees. If GitHub cannot be reached, the app says nothing and asks again at the next start, even on the same day.
 
-If there is a newer release, the start screen says **Ứng dụng có bản mới**, with the buttons **Cập nhật** (Update) and **Để sau** (Later). The message never appears once the user has chosen photos or videos. After **Cập nhật** the app downloads and checks the new version, puts it in its own place and opens it. The earlier version is kept until the new one has opened. If something goes wrong before that, the earlier version stays or gets its place back, and the screen says so. In the rare case that it cannot be put back, the screen says where it is kept, and the line above installs the app again.
+If there is a newer release, the start screen says **Ứng dụng có bản mới**, with the buttons **Cập nhật** (Update) and **Để sau** (Later). The message never appears once the user has chosen photos or videos. After **Cập nhật** the app downloads and checks the new version, puts it in its own place and opens it. The earlier version is kept until the new one has opened. If something goes wrong before that, the earlier version stays or gets its place back, and the screen says so. While it is under way, **Dừng cập nhật** (Stop Updating) leaves everything as it was. In the rare case that the earlier version cannot be put back, a button shows it in Finder, and the line above installs the app again.
 
 ## What protects a download
 
@@ -35,7 +35,7 @@ Both the installer and the app
 
 ## Publish a release
 
-1. Raise `CFBundleShortVersionString` in `Sources/VideoEditor/Resources/Info.plist`, for example to `1.2`, add one to `CFBundleVersion`, and commit. Installed apps only offer a release with a higher number.
+1. Raise `CFBundleShortVersionString` in `Sources/VideoEditor/Resources/Info.plist`, for example to `1.3`, add one to `CFBundleVersion`, and commit. Installed apps only offer a release with a higher number.
 2. Run the tests (see below), then `scripts/release.sh`. It builds the app, checks the zip by the same rules as the installer, and writes the folder `build/release-<version>` with `My-Video.zip` and `My-Video.zip.sha256`. It publishes nothing.
 3. Push the commit, then publish. The tag has to be `v` and the same version number, and the two files have to keep their names.
 
@@ -59,11 +59,21 @@ scripts/install.sh           # build the app and put it in ~/Applications
 scripts/build-app.sh         # make build/My Video.app
 open "build/My Video.app"    # run it
 open -n "build/My Video.app" --args -AppleLanguages "(en)"   # run it in English
+open -n "build/My Video.app" --args -FontSizeCategory '{global = AX1;}'   # run it with larger text, up to AX5
+swift scripts/draw-icon.swift Sources/VideoEditor/Resources/AppIcon.icns   # draw the icon again after changing the script
 ```
 
 - `Sources/EditorCore`: the engine, without any screens. The edit plan, checking chosen files, joining the kept parts, writing the `.mp4` and saving it safely, keeping unfinished work, and replacing the app with a newer release.
 - `Sources/VideoEditor`: the SwiftUI app. Its texts are in `Resources/Localizable.xcstrings`.
 - `Tests/EditorCoreTests`: save real files and check every decoded picture and the timing of the sound; stop and fail saves on purpose.
+
+### Larger text
+
+macOS lets people choose a larger text size (System Settings > Accessibility > Display > Text size), but only applies it to some of Apple's own apps and offers other apps no way to ask for it. `TextScale` in `Style.swift` therefore reads that setting, and the app's text, which is large to begin with, grows by up to a half. In the smallest window it grows by up to a fifth, because otherwise the buttons would push each other out of sight; a larger window gives it all. Should macOS ever keep the setting in another way, the text simply stays at its usual size.
+
+### Colours
+
+All of them are in `Palette` in `Style.swift`, each for light and dark appearance. `StyleTests` measures them and prints the numbers: at least 7:1 for text, 4.5:1 for the label of a button that cannot be pressed, and 3:1 for the edges of things that can be used.
 
 ### How large a saved video is
 
@@ -81,7 +91,7 @@ Side by side at twice the size, the saved trial video only differs from the larg
 
 ### Where unfinished work is kept
 
-In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: which files were chosen, in which order, and which parts are kept. It never holds a photo or video. The file is written after every change and goes away once the video is saved.
+In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: which files were chosen, in which order, which parts are kept, and the name of the video if the user typed one. It never holds a photo or video. The file is written after every change and goes away once the video is saved.
 
 - Only one open copy of the app uses it, the first one. A second one says in its list that the choices cannot be kept, and asks before it closes. Before an update opens the new version, the old one lets go of the file.
 - A file that cannot be read, for example because it is damaged or from a later version of the app, is never replaced. The app says so, and renames it to `unfinished-unreadable-….json` once something new is chosen.
