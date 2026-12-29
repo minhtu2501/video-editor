@@ -35,7 +35,11 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    override func stopLoading() { NSObject.cancelPreviousPerformRequests(withTarget: self) }
+    @objc private func stay(_ redirect: URLResponse) {
+        client?.urlProtocol(self, didReceive: redirect, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocolDidFinishLoading(self)
+    }
     override func startLoading() {
         let url = request.url!
         var answer = Self.lock.withLock { Self.asked.append(url.absoluteString); return Self.answers[url.absoluteString] ?? .status(404) }
@@ -51,7 +55,9 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
         case .redirect(let place):
             let response = respond(302, ["Location": place])
             client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: URL(string: place)!), redirectResponse: response)
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            // Only if nobody goes there. Said at once, it could overtake the answer from the new place.
+            perform(#selector(stay), with: response, afterDelay: 0.2)
+            return
         case .status(let status):
             client?.urlProtocol(self, didReceive: respond(status), cacheStoragePolicy: .notAllowed)
         case .offline, .after:
