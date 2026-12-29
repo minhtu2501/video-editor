@@ -534,6 +534,21 @@ final class MemoryDefaults: UserDefaults {
         #expect(version(of: app) == "2.0" && opened.count == 1)
     }
 
+    /// Stopped at the very moment something else went wrong. That has to be said, and not look like a stop.
+    @MainActor @Test func aStopDoesNotHideWhatWentWrong() async throws {
+        var updater = try installed()
+        updater.swap = { _, _ in
+            withUnsafeCurrentTask { $0!.cancel() } // what "Stop Updating" does
+            return false
+        }
+        let model = model(updater)
+        StandInGitHub.play(StandInGitHub.release(try zipped()))
+        await model.check(at: .now)
+        await model.update()
+        #expect(model.problem == .exchange && !model.isOffering)
+        #expect(version(of: app) == "1.0")
+    }
+
     @MainActor @Test func aFailedUpdateSaysSoAndCanBeTriedAgain() async throws {
         let model = model(try installed())
         var answers = StandInGitHub.release(try zipped())

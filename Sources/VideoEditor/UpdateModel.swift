@@ -14,6 +14,9 @@ final class UpdateModel {
     private let relaunch: @MainActor (URL) async throws -> AppUpdater.Stop
     private let quit: @MainActor () -> Void
     @ObservationIgnored private var work: Task<Void, Never>?
+    /// The new version is open, so there is no way back any more.
+    private var isNewVersionOpen = false
+    var canStop: Bool { isWorking && !isNewVersionOpen }
     /// Comes just before the new version is opened, which then finds everything as this one left it.
     @ObservationIgnored var handOver: @MainActor () -> Void = {}
 
@@ -62,14 +65,17 @@ final class UpdateModel {
             do {
                 try await updater.install(release) { app in
                     handOver()
-                    return try await relaunch(app)
+                    let stop = try await relaunch(app)
+                    isNewVersionOpen = true
+                    return stop
                 }
                 state = .installed
                 quit()
             } catch {
                 let problem = error as? UpdateProblem ?? .exchange
-                // Stopped by the user, who can still change their mind. Unless something needs to be told.
-                if Task.isCancelled, !problem.isAboutLostVersion { return state = .offered(release) }
+                isNewVersionOpen = false
+                // Stopped by the user, who can still change their mind. Anything else that went wrong needs to be told.
+                if Task.isCancelled, error is CancellationError || problem == .launch { return state = .offered(release) }
                 state = .failed(release, problem)
                 announce(String(localized: "The app could not be updated"))
             }
@@ -100,10 +106,6 @@ final class UpdateModel {
             throw error
         }
     }
-}
-
-private extension UpdateProblem {
-    var isAboutLostVersion: Bool { if case .notRestored = self { true } else { false } }
 }
 
 /// Waits below the start screen until the user cares about it. Once work on a video has begun it is out of the way.
@@ -168,7 +170,7 @@ struct UpdateProgress: View {
                 Task { await updates.stop() }
             }
             .buttonStyle(.big())
-            .disabled(isStopping || !updates.isWorking)
+            .disabled(isStopping || !updates.canStop)
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
