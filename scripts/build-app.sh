@@ -1,32 +1,36 @@
 #!/bin/bash
-# Builds the Release app, signed for local use (no Apple account needed), and puts "My Video.app" in the
-# given folder, `build` unless told otherwise. An earlier copy stays until the new one is complete.
-set -euo pipefail
-cd "$(dirname "$0")/.."
+# Builds the Release app, signed for local use (no Apple account needed), as "build/My Video.app".
+# With --install it goes to the current user's Applications folder instead; use scripts/install.sh for that.
+# An earlier copy stays until the new one is complete.
+source "$(dirname "$0")/common.sh"
 
-folder="${1:-build}"
+case "$*" in
+    "") folder="$PWD/build" ;;
+    --install) folder="$(cd ~ && pwd -P)/Applications" ;;
+    *) fail "This only builds into “build”, or into your Applications folder with --install." ;;
+esac
 app="$folder/My Video.app"
 id=com.minhtu2501.video-editor
 
-fail() { echo "$1 Nothing was changed." >&2; exit 1; }
 is_ours() { [ ! -L "$1" ] && [ "$(plutil -extract CFBundleIdentifier raw "$1/Contents/Info.plist" 2>/dev/null)" = "$id" ]; }
 
 # Everything below runs while holding a lock, which the system lets go of however this ends.
 if [ "${MY_VIDEO_LOCKED:-}" != yes ]; then
     status=0
-    MY_VIDEO_LOCKED=yes lockf -ks -t 0 "${TMPDIR:-/tmp}/$id.lock" "$PWD/scripts/build-app.sh" "$folder" || status=$?
+    MY_VIDEO_LOCKED=yes lockf -ks -t 0 "${TMPDIR:-/tmp}/$id.lock" "$PWD/scripts/build-app.sh" "$@" || status=$?
     [ "$status" != 75 ] || fail "Another build or installation is still running."
     exit "$status"
 fi
 
-[ ! -L "$folder" ] || fail "“$folder” points to another place."
+make_folder "$folder"
 [ ! -e "$app" ] && [ ! -L "$app" ] || is_ours "$app" || fail "“$app” is a different app."
 
-mkdir -p "$folder"
 work="$(mktemp -d "$folder/.my-video.XXXXXX")"
 finish() {
     # Stopped halfway through the swap: bring the earlier copy back.
-    if [ -e "$work/old" ] && [ ! -e "$app" ]; then /bin/mv "$work/old" "$app"; fi
+    if [ -e "$work/old" ] && [ "${swapped:-}" != yes ]; then
+        rename_to "$work/old" "$app" || { echo "The earlier copy is safe in “$work/old”." >&2; return; }
+    fi
     rm -rf "$work"
 }
 trap finish EXIT
@@ -45,6 +49,7 @@ codesign --force --sign - "$new"
 codesign --verify --strict "$new"
 is_ours "$new"
 
-if [ -e "$app" ]; then mv "$app" "$work/old"; fi
-mv "$new" "$app"
+if [ -e "$app" ]; then rename_to "$app" "$work/old"; fi
+rename_to "$new" "$app"
+swapped=yes
 echo "Built $app"
