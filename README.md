@@ -10,29 +10,22 @@ Works on Macs with Apple silicon and macOS 14 or newer. See [docs/plan.md](docs/
 scripts/install.sh
 ```
 
-Builds the app and puts it in `~/Applications`, replacing any earlier copy. Then open **My Video** from Launchpad (called Apps since macOS 26), Spotlight or that folder. No password, no security question.
+Builds the app and puts it in `~/Applications`. An earlier copy is replaced only once the new one is complete. Then open **My Video** from Launchpad (called Apps since macOS 26), Spotlight or that folder; they may need a moment to notice it. On the one Mac where this was tried (macOS 27.3) it opened without a password or a security question.
 
-## Give it to a family member
+## Giving it to someone else: not ready yet
 
 ```sh
 scripts/share.sh
 ```
 
-This makes one file, `build/My Video.zip`.
+This packs the app into `build/My Video.zip`. Treat that file as something to test with, not as a way to deliver the app to family. The app is not signed with an Apple Developer ID or checked by Apple, and there is no tested way yet for an older person to open it without help.
 
-**The easiest way is a USB stick.** Unpack the zip on this Mac first and copy the app itself, **My Video**, onto the stick. On the other Mac:
+What was seen so far, on a single Mac (Apple silicon, macOS 27.3, administrator account):
 
-1. Drag **My Video** from the stick into **Applications**.
-2. Open it.
+- **A copy that arrived as a download** was blocked with "“My Video” Not Opened". Opening it took **Done**, then **System Settings > Privacy & Security > Open Anyway**, a second **Open Anyway**, and an administrator's password or fingerprint. See [Apple's guidance](https://support.apple.com/en-us/102445).
+- **A copy from an external disk image** opened without any question.
 
-**If you send the file over the internet** (mail, chat, a download link), macOS blocks the first opening. On the other Mac:
-
-1. Double-click the zip, then drag **My Video** into **Applications**.
-2. Open it. macOS says it was "Not Opened". Click **Done**. Do not click the blue **Move to Trash** button.
-3. Open **System Settings**, then **Privacy & Security**. Scroll down to **Security** and click **Open Anyway** next to "My Video".
-4. Click **Open Anyway** again, then use the fingerprint reader or type the Mac's administrator password.
-
-This is needed once for each new version. After that the app opens normally.
+Other Macs, macOS versions, standard accounts and managed Macs may behave differently, and a new version may have to be allowed again. Before anyone gets the app, the chosen way has to be tried on a second Mac, with a standard account, and on macOS 14. See section 1 of the [plan](docs/plan.md).
 
 ## Develop
 
@@ -41,6 +34,7 @@ Needs Xcode (tested with 27.3). There is nothing else to install.
 ```sh
 swift build                  # build
 swift test                   # run the tests; they make their own small videos
+scripts/test-scripts.sh      # check installing and packing, in a temporary home folder
 scripts/build-app.sh         # make build/My Video.app
 open "build/My Video.app"    # run it
 open -n "build/My Video.app" --args -AppleLanguages "(en)"   # run it in English
@@ -48,7 +42,7 @@ open -n "build/My Video.app" --args -AppleLanguages "(en)"   # run it in English
 
 - `Sources/EditorCore`: the engine, without any screens. The edit plan, checking chosen files, joining the kept parts, writing the `.mp4` and saving it safely.
 - `Sources/VideoEditor`: the SwiftUI app. Its texts are in `Resources/Localizable.xcstrings`.
-- `Tests/EditorCoreTests`: save real files and check every decoded picture and the timing of the sound.
+- `Tests/EditorCoreTests`: save real files and check every decoded picture and the timing of the sound; stop and fail saves on purpose.
 
 ### Why the engine writes the file itself
 

@@ -8,12 +8,11 @@ A self-contained Mac app built for **older, non-technical people** on **Apple Si
 
 There is no Apple Developer account, so the app is ad-hoc signed and there is no Developer ID signing, notarization or `.pkg`.
 
-- **On the owner's Mac**: one command, `scripts/install.sh`, builds the Release app and puts it in `~/Applications`, replacing any earlier copy. It opens from Launchpad and Spotlight with no password and no security prompt.
-- **For family members on other Apple Silicon Macs**: `scripts/share.sh` makes one zip file to hand over. What the recipient sees depends on how it arrives (observed on macOS 27.3):
-  - **Without a download mark (for example copied from a USB stick)**: the app opens straight away with no prompt. This is the recommended way.
-  - **With a download mark (browser, mail or chat)**: the first opening is blocked with *"“My Video” Not Opened"*, whose highlighted button is **Move to Trash**. The recipient must click **Done**, go to **System Settings > Privacy & Security**, click **Open Anyway** twice, and confirm with an administrator's password or Touch ID. This is needed once per version.
-- The step-by-step instructions for family members are in the README.
-- Removing the blocked first opening for downloaded copies would need an Apple Developer account (Developer ID signing and notarization) later.
+- **On the owner's Mac**: one command, `scripts/install.sh`, builds the Release app and puts it in `~/Applications`, replacing an earlier copy only once the new one is complete. On the owner's Mac (macOS 27.3) it opened with no password and no security prompt.
+- **For family members on other Apple Silicon Macs (open)**: `scripts/share.sh` packs the app into one zip file. Until the owner accepts a tested way of delivering it, that zip is for internal testing only. Observed so far, on one Mac with macOS 27.3 and an administrator account:
+  - A copy with a download mark was blocked at first opening (*"“My Video” Not Opened"*). It needed **System Settings > Privacy & Security > Open Anyway** and an administrator's password or Touch ID. An older person with a standard account cannot be expected to do that alone.
+  - A copy without a download mark opened with no prompt. One transfer on one Mac does not show what other Macs, macOS versions or accounts do.
+- **Before the M2 trial**: try the chosen ordinary way of handing over the app on a second Mac, with a standard account, and on macOS 14. If none works without a password and without technical steps, the owner decides again how to deliver the app (see §6). Developer ID signing and notarization, which need an Apple Developer account, are the way Apple provides for this.
 
 ### Accessibility & Simplicity Rules
 
@@ -80,7 +79,7 @@ The **app's own copy** (every app button, label, and error message) uses warm, e
    - **Delivers**: The one-command local install and the shareable zip from §1, containing the SwiftUI app: one default video picker (Finder, or local Photos per §6—including the offline iCloud-only message with *"Choose another video"* and no-edit-loss recovery if Photos ships in M1), thumbnail cards with labeled **Move Up / Move Down / Remove**, visual **Keep From Here / Stop Keeping Here** marking (with visible replayable kept selections, unmarked-clip/unfinished-mark defaults, and **Undo**), shared-composition preview (*watch without exporting first* with plain loading state), and one-click automatic-name save to `Movies` (+ *"Watch Video"*, *"Show in Finder"*, optional *"Save Somewhere Else"*, and failed-save recovery). Supports the M1 SDR CFR clip profile on the hidden `Codable` + `AVFoundation` engine.
    - **Verification**:
      - *Engine & edit-state tests*: Headless Swift tests on synthetic fixtures (distinct frame markers, non-keyframe cut, reordered clips, two separated moments from one clip, a missed end mark, Undo, short segment, timed audio tone + one silent clip, source files never replaced under any alias, atomic no-replace, stopping at every stage and failed-save recovery) asserting decoded frame count, frame markers, and A/V alignment.
-     - *Install check*: Run `scripts/install.sh` and open the installed app from `~/Applications` with no password or security prompt. Open one copy with a download mark and one without, and record every macOS screen that appears.
+     - *Install check*: Run `scripts/install.sh` and open the installed app from `~/Applications` with no password or security prompt. Open one copy with a download mark and one without, and record every macOS screen that appears. Run `scripts/test-scripts.sh` to check that a failed install or packing never loses the earlier copy.
      - *Accessibility & system-screen check*: Verify keyboard focus/navigation, VoiceOver labels, readable text sizing, and picker and security-screen wording in the participants' Mac language on macOS 14.
 
 2. **M2 — Real iPhone & Mac Footage Hardening (First Audience Release & Older-Adult Trial)**
@@ -100,7 +99,7 @@ The **app's own copy** (every app button, label, and error message) uses warm, e
 
 ## 6. Open Questions for the Owner
 
-*(Already decided: Apple Silicon Macs only on macOS 14+, visual keep/skip selection by watching with no speech recognition/transcripts in v1, offline editing once installed, a local install plus a shareable ad-hoc signed copy with no Apple Developer account, and M2 as the first audience release & older-adult trial using representative iPhone/Mac footage. Owner sample clips are welcome any time before M2.)*
+*(Already decided: Apple Silicon Macs only on macOS 14+, visual keep/skip selection by watching with no speech recognition/transcripts in v1, offline editing once installed, a local install with no Apple Developer account, and M2 as the first audience release & older-adult trial using representative iPhone/Mac footage. Owner sample clips are welcome any time before M2.)*
 
 1. **Where do your users keep their videos, and where do they share the finished video?**
    - *Choices*: Folders/Desktop in Finder, Apple Photos (which may store older clips only in iCloud), or both — and where they play/send the finished video (e.g., QuickTime, Zalo, Facebook, YouTube).
@@ -112,3 +111,7 @@ The **app's own copy** (every app button, label, and error message) uses warm, e
 3. **One must-have extra (if any) & M2 trial participants**
    - Is there **one** extra capability (such as gentle fades between clips or soft background music) that would make the first release unusable if missing, and do you have 1–2 older adults available for the M2 uncoached trial?
    - **Recommendation**: Keep fades and background music for M3 unless one is essential on day one, and run the M2 trial on a base M1 Mac (macOS 14).
+
+4. **How does the app reach the family's Macs?**
+   - *Choices*: the zip from `scripts/share.sh`, with someone comfortable with computers doing the first opening on each Mac, or an Apple Developer account so that a downloaded copy can be signed and notarized.
+   - **Recommendation**: Decide after the zip has been tried on a second Mac, with a standard account, and on macOS 14, and before the M2 trial.
