@@ -1,0 +1,160 @@
+@preconcurrency import AVFoundation
+import Testing
+@testable import EditorCore
+
+/// Saves real files and checks what a player would decode from them.
+struct MovieWriterTests {
+    let folder = try! TemporaryFolder()
+
+    private func save(_ clips: [Clip], sizes: [Int: CGSize] = [1: Fixture().size, 2: Fixture().size]) async throws -> DecodedVideo {
+        let url = folder.url.appending(path: "result.mp4")
+        try await MovieWriter.write(try await Assembly(clips), to: url) { _ in }
+        return try await DecodedVideo(url, sizes: sizes)
+    }
+
+    private func frames(_ clip: Int, _ range: Range<Int>) -> [Marker] { range.map { Marker(clip: clip, frame: $0) } }
+
+    /// Compressed sound smears a little around a sudden start; 5 ms is far below one picture (33 ms).
+    private func expectTones(_ found: [ClosedRange<Double>], _ expected: [ClosedRange<Double>],
+                             sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(found.count == expected.count, "\(found)", sourceLocation: sourceLocation)
+        for (found, expected) in zip(found, expected) {
+            #expect(abs(found.lowerBound - expected.lowerBound) < 0.005, "\(found)", sourceLocation: sourceLocation)
+            #expect(abs(found.upperBound - expected.upperBound) < 0.005, "\(found)", sourceLocation: sourceLocation)
+        }
+    }
+
+    @Test func cutAwayFromAKeyPictureIsExactInPictureAndSound() async throws {
+        var clip = try await Fixture(sound: .init(tones: [1.0...1.5])).clip(in: folder)
+        clip.keepFromHere(at: CMTime(value: 17, timescale: 30))
+        clip.stopKeepingHere(at: CMTime(value: 71, timescale: 30))
+        let result = try await save([clip])
+        #expect(result.markers == frames(1, 17..<71)) // 71 itself is not kept
+        #expect(result.pictureTimes == (0..<54).map { CMTime(value: $0, timescale: 30) })
+        #expect(result.duration == CMTime(value: 54, timescale: 30))
+        #expect(result.left.count == 54 * 1600)
+        expectTones(result.tones(), [1.0 - 17.0 / 30...1.5 - 17.0 / 30])
+    }
+
+    @Test func reorderedClipsAndTwoMomentsFromOneClipKeepSoundInStep() async throws {
+        var first = try await Fixture(id: 1, sound: .init(tones: [0.5...0.6, 2.5...2.6])).clip(in: folder)
+        first.keepFromHere(at: CMTime(value: 60, timescale: 30)); first.stopKeepingHere(at: CMTime(value: 85, timescale: 30))
+        first.keepFromHere(at: CMTime(value: 10, timescale: 30)); first.stopKeepingHere(at: CMTime(value: 25, timescale: 30))
+        let second = try await Fixture(id: 2, frames: 45, sound: .init(tones: [1.0...1.1])).clip(in: folder)
+        var plan = EditPlan(clips: [first, second])
+        plan.move(second.id, by: -1)
+        let result = try await save(plan.clips)
+        #expect(result.markers == frames(2, 0..<45) + frames(1, 10..<25) + frames(1, 60..<85))
+        expectTones(result.tones(), [1.0...1.1,
+                                     1.5 + 0.5 - 10.0 / 30...1.5 + 0.6 - 10.0 / 30,
+                                     2.0 + 2.5 - 2.0...2.0 + 2.6 - 2.0])
+    }
+
+    @Test func missedEndMarkSavesToTheEndOfTheClip() async throws {
+        var clip = try await Fixture().clip(in: folder)
+        clip.keepFromHere(at: CMTime(value: 50, timescale: 30))
+        #expect(try await save([clip]).markers == frames(1, 50..<90))
+    }
+
+    @Test func undoneCutIsNotSaved() async throws {
+        let clip = try await Fixture(frames: 30).clip(in: folder)
+        var session = EditSession()
+        session.change { $0.clips = [clip] }
+        session.change { $0[clip.id]?.keepFromHere(at: CMTime(value: 20, timescale: 30)) }
+        session.undo()
+        #expect(try await save(session.plan.clips).markers == frames(1, 0..<30))
+    }
+
+    @Test func shortestMomentIsASinglePicture() async throws {
+        var clip = try await Fixture(sound: .init()).clip(in: folder)
+        clip.keepFromHere(at: CMTime(value: 41, timescale: 30))
+        clip.stopKeepingHere(at: CMTime(value: 42, timescale: 30))
+        let result = try await save([clip])
+        #expect(result.markers == frames(1, 41..<42))
+        #expect(result.left.count == 1600)
+    }
+
+    @Test func silentClipBetweenSoundsStaysSilentAndDoesNotShiftWhatFollows() async throws {
+        let loud = try await Fixture(id: 1, frames: 30, sound: .init(tones: [0.5...0.7])).clip(in: folder)
+        let silent = try await Fixture(id: 2, frames: 30).clip(in: folder)
+        let result = try await save([silent, loud, silent, loud, silent])
+        #expect(result.markers.count == 150)
+        #expect(result.left.count == 150 * 1600)
+        expectTones(result.tones(), [1.5...1.7, 3.5...3.7])
+    }
+
+    @Test func clipsWithoutAnySoundStillGetASilentSoundtrack() async throws {
+        let result = try await save([try await Fixture(frames: 30).clip(in: folder)])
+        #expect(result.left.count == 48_000)
+        #expect(result.left.allSatisfy { $0 == 0 })
+    }
+
+    @Test func soundThatEndsBeforeThePictureIsFollowedBySilence() async throws {
+        let clip = try await Fixture(id: 1, frames: 60, sound: .init(tones: [0.2...0.4], length: 0.5)).clip(in: folder)
+        let result = try await save([clip, clip])
+        #expect(result.markers.count == 120)
+        expectTones(result.tones(), [0.2...0.4, 2.2...2.4])
+    }
+
+    @Test func clipTimeStartsAtTheFirstPictureWhenSoundStartsEarlier() async throws {
+        var clip = try await Fixture(sound: .init(tones: [1.0...1.2]), pictureDelay: CMTime(value: 12, timescale: 30)).clip(in: folder)
+        clip.keepFromHere(at: CMTime(value: 6, timescale: 30))
+        let result = try await save([clip])
+        #expect(result.markers == frames(1, 6..<90))
+        expectTones(result.tones(), [1.0 - 18.0 / 30...1.2 - 18.0 / 30])
+    }
+
+    @Test(arguments: [(1.0, 24.0), (1, 25), (1001, 30_000), (1, 60)])
+    func otherSteadyRhythmsBecomeThirtyPicturesPerSecondWithoutDrifting(value: Double, scale: Double) async throws {
+        let frameDuration = CMTime(value: CMTimeValue(value), timescale: CMTimeScale(scale))
+        let count = Int((3 / frameDuration.seconds).rounded())
+        var clip = try await Fixture(frameDuration: frameDuration, frames: count,
+                                     sound: .init(tones: [2.0...2.2])).clip(in: folder)
+        clip.keepFromHere(at: CMTimeMultiply(frameDuration, multiplier: 7))
+        let result = try await save([clip, clip])
+        let kept = CMTimeMultiply(frameDuration, multiplier: Int32(count - 7))
+        let total = CMTimeMultiply(kept, multiplier: 2)
+        #expect(result.markers.count == Int(CMTimeConvertScale(total, timescale: 30, method: .roundTowardPositiveInfinity).value))
+        for (index, marker) in result.markers.enumerated() {
+            let time = CMTime(value: CMTimeValue(index), timescale: 30)
+            let inClip = time < kept ? time : time - kept
+            #expect(marker.frame == 7 + Int((inClip.seconds / frameDuration.seconds + 1e-6).rounded(.down)), "at \(index)")
+        }
+        let tone = 2.0 - 7 * frameDuration.seconds
+        expectTones(result.tones(), [tone...tone + 0.2, kept.seconds + tone...kept.seconds + tone + 0.2])
+    }
+
+    @Test(arguments: [(44_100.0, 1, true), (44_100, 2, false), (48_000, 1, false), (22_050, 2, true)])
+    func everySupportedSoundBecomes48kStereo(rate: Double, channels: Int, isAAC: Bool) async throws {
+        let odd = try await Fixture(id: 1, frames: 30, sound: .init(sampleRate: rate, channels: channels, isAAC: isAAC,
+                                                                   tones: [0.5...0.7])).clip(in: folder)
+        let usual = try await Fixture(id: 2, frames: 30, sound: .init(tones: [0.5...0.7])).clip(in: folder)
+        let result = try await save([odd, usual, odd])
+        expectTones(result.tones(in: result.left), [0.5...0.7, 1.5...1.7, 2.5...2.7])
+        expectTones(result.tones(in: result.right), [0.5...0.7, 1.5...1.7, 2.5...2.7])
+    }
+
+    @Test func otherShapesArePaddedNotCropped() async throws {
+        let wide = CGSize(width: 1280, height: 540), narrow = CGSize(width: 640, height: 480)
+        let clips = [try await Fixture(id: 1, size: wide, frames: 10).clip(in: folder),
+                     try await Fixture(id: 15, size: narrow, frames: 10, codec: .hevc, fileType: .mp4).clip(in: folder)]
+        let result = try await save(clips, sizes: [1: wide, 15: narrow])
+        #expect(result.markers == frames(1, 0..<10) + frames(15, 0..<10))
+        #expect(result.edges.allSatisfy { min($0.left, $0.top) < 8 }) // a black bar on one side of every picture
+    }
+
+    @Test func fileIsAnOrdinaryMP4() async throws {
+        _ = try await save([try await Fixture(frames: 30, sound: .init(sampleRate: 44_100, channels: 1)).clip(in: folder)])
+        let asset = AVURLAsset(url: folder.url.appending(path: "result.mp4"))
+        let video = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        let audio = try #require(try await asset.loadTracks(withMediaType: .audio).first)
+        let picture = try await video.load(.formatDescriptions)[0], sound = try await audio.load(.formatDescriptions)[0]
+        #expect(picture.mediaSubType == .h264)
+        #expect(picture.dimensions.width == 1920 && picture.dimensions.height == 1080)
+        #expect(try await video.load(.nominalFrameRate) == 30)
+        #expect(sound.mediaSubType == .mpeg4AAC)
+        #expect(sound.audioStreamBasicDescription?.mSampleRate == 48_000)
+        #expect(sound.audioStreamBasicDescription?.mChannelsPerFrame == 2)
+        #expect(try await video.load(.timeRange) == audio.load(.timeRange))
+    }
+}

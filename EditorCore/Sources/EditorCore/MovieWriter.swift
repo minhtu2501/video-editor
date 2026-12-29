@@ -1,0 +1,199 @@
+@preconcurrency import AVFoundation
+
+/// Turns an assembly into an `.mp4` with an exact number of pictures and sound samples.
+///
+/// `AVAssetExportSession` cut pictures correctly, but its sound copied the source's rate and channels and
+/// left out silent stretches at the end, so every picture and sample is scheduled here instead.
+enum MovieWriter {
+    private static let sampleRate = 48_000
+    private static let samplesPerPicture = sampleRate / 30
+    private static let bytesPerSample = 4 // two 16-bit channels
+
+    static func write(_ assembly: Assembly, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let pictureCount = Int(CMTimeConvertScale(assembly.composition.duration, timescale: 30,
+                                                  method: .roundTowardPositiveInfinity).value)
+        let job = try Job(assembly, url: url)
+        do {
+            await withTaskCancellationHandler {
+                async let pictures: Void = job.feed(job.videoInput) {
+                    try job.nextPicture(of: pictureCount, progress: progress)
+                }
+                async let sound: Void = job.feed(job.audioInput) {
+                    try job.nextSound(of: pictureCount * samplesPerPicture)
+                }
+                _ = await (pictures, sound)
+            } onCancel: {
+                job.stop(because: CancellationError())
+            }
+            if let failure = job.failure { throw failure }
+            job.writer.endSession(atSourceTime: CMTime(value: CMTimeValue(pictureCount), timescale: 30))
+            await job.writer.finishWriting()
+            if let error = job.writer.error { throw error }
+            try Task.checkCancellation()
+        } catch {
+            job.writer.cancelWriting()
+            throw error
+        }
+    }
+
+    /// Each input and its counters are only touched from its own queue; the reader and writer allow that.
+    private final class Job: @unchecked Sendable {
+        let writer: AVAssetWriter
+        let videoInput: AVAssetWriterInput
+        let audioInput: AVAssetWriterInput
+        private let reader: AVAssetReader
+        private let videoOutput: AVAssetReaderVideoCompositionOutput
+        private let audioOutput: AVAssetReaderAudioMixOutput?
+        private let soundFormat: CMAudioFormatDescription
+
+        private var picturesWritten = 0
+        private var currentPicture: CVPixelBuffer?
+        private var waitingPicture: (index: Int, image: CVPixelBuffer)?
+        private var picturesAreOver = false
+        private var samplesWritten = 0
+        private var waitingSound: (start: Int, data: Data)?
+        private var soundIsOver = false
+
+        init(_ assembly: Assembly, url: URL) throws {
+            let composition = assembly.composition
+            reader = try AVAssetReader(asset: composition)
+            videoOutput = AVAssetReaderVideoCompositionOutput(
+                videoTracks: composition.tracks(withMediaType: .video),
+                videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+            videoOutput.videoComposition = assembly.videoComposition
+            videoOutput.alwaysCopiesSampleData = false
+            reader.add(videoOutput)
+
+            let pcm: [String: Any] = [
+                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2,
+                AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
+            ]
+            soundFormat = AVAudioFormat(settings: pcm)!.formatDescription
+            let soundTracks = composition.tracks(withMediaType: .audio)
+            audioOutput = soundTracks.isEmpty ? nil : AVAssetReaderAudioMixOutput(audioTracks: soundTracks, audioSettings: pcm)
+            if let audioOutput { reader.add(audioOutput) }
+
+            writer = try AVAssetWriter(url: url, fileType: .mp4)
+            writer.shouldOptimizeForNetworkUse = true
+            videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
+                AVVideoCodecKey: AVVideoCodecType.h264,
+                AVVideoWidthKey: Assembly.pictureSize.width,
+                AVVideoHeightKey: Assembly.pictureSize.height,
+                AVVideoColorPropertiesKey: [
+                    AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                    AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                    AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+                ],
+                AVVideoCompressionPropertiesKey: [
+                    AVVideoAverageBitRateKey: 12_000_000,
+                    AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+                    AVVideoExpectedSourceFrameRateKey: 30,
+                    AVVideoMaxKeyFrameIntervalKey: 60,
+                ],
+            ])
+            videoInput.mediaTimeScale = 30_000
+            audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2,
+                AVEncoderBitRateKey: 192_000,
+            ])
+            writer.add(videoInput)
+            writer.add(audioInput)
+
+            guard reader.startReading() else { throw reader.error ?? SaveProblem.failed }
+            guard writer.startWriting() else { throw writer.error ?? SaveProblem.failed }
+            writer.startSession(atSourceTime: .zero)
+        }
+
+        private let lock = NSLock()
+        private var firstFailure: (any Error)?
+        var failure: (any Error)? { lock.withLock { firstFailure } }
+
+        /// Ends both sides. Pictures and sound wait for each other inside the reader, so neither may stop alone.
+        func stop(because error: any Error) {
+            lock.withLock { if firstFailure == nil { firstFailure = error } }
+            reader.cancelReading()
+        }
+
+        /// Feeds an input whenever it has room, until `next` runs out. Reading blocks its thread, so this
+        /// stays off Swift's shared threads. It polls because the callback of `requestMediaDataWhenReady`
+        /// never comes back once writing stops.
+        func feed(_ input: AVAssetWriterInput, next: @escaping @Sendable () throws -> CMSampleBuffer?) async {
+            nonisolated(unsafe) let input = input
+            await withCheckedContinuation { continuation in
+                DispatchQueue(label: "EditorCore.MovieWriter", qos: .userInitiated).async {
+                    do {
+                        while self.failure == nil {
+                            guard self.writer.status == .writing else { throw self.writer.error ?? SaveProblem.failed }
+                            guard input.isReadyForMoreMediaData else { usleep(2000); continue }
+                            guard let sample = try next() else { input.markAsFinished(); break }
+                            guard input.append(sample) else { throw self.writer.error ?? SaveProblem.failed }
+                        }
+                    } catch {
+                        self.stop(because: error)
+                    }
+                    continuation.resume()
+                }
+            }
+        }
+
+        func nextPicture(of count: Int, progress: (Double) -> Void) throws -> CMSampleBuffer? {
+            guard picturesWritten < count else { return nil }
+            // The reader skips a picture when the clip still shows the previous one, so hold each until the next is due.
+            while !picturesAreOver, waitingPicture.map({ $0.index <= picturesWritten }) ?? true {
+                if let waitingPicture { currentPicture = waitingPicture.image }
+                waitingPicture = nil
+                if let sample = videoOutput.copyNextSampleBuffer() {
+                    guard let image = sample.imageBuffer else { throw SaveProblem.failed }
+                    waitingPicture = (Int(sample.presentationTimeStamp.convertScale(30, method: .default).value), image)
+                } else {
+                    guard reader.status != .failed, reader.status != .cancelled else { throw reader.error ?? SaveProblem.failed }
+                    picturesAreOver = true
+                }
+            }
+            guard let image = currentPicture else { throw SaveProblem.failed }
+            let timing = CMSampleTimingInfo(duration: Assembly.frameDuration,
+                                            presentationTimeStamp: CMTime(value: CMTimeValue(picturesWritten), timescale: 30),
+                                            decodeTimeStamp: .invalid)
+            picturesWritten += 1
+            progress(Double(picturesWritten) / Double(count))
+            return try CMSampleBuffer(imageBuffer: image, formatDescription: CMVideoFormatDescription(imageBuffer: image),
+                                      sampleTiming: timing)
+        }
+
+        /// The next stretch of sound: real sound where there is some, otherwise silence up to the next real sound.
+        func nextSound(of count: Int) throws -> CMSampleBuffer? {
+            guard samplesWritten < count else { return nil }
+            if waitingSound == nil, !soundIsOver {
+                if let sample = audioOutput?.copyNextSampleBuffer() {
+                    let start = sample.presentationTimeStamp.convertScale(CMTimeScale(sampleRate), method: .default).value
+                    waitingSound = (Int(start), try sample.dataBuffer?.dataBytes() ?? Data())
+                } else {
+                    if reader.status == .failed || reader.status == .cancelled { throw reader.error ?? SaveProblem.failed }
+                    soundIsOver = true
+                }
+            }
+            let room = count - samplesWritten
+            if let (start, data) = waitingSound, start <= samplesWritten {
+                waitingSound = nil
+                // Overlap from rounding is dropped so later sound never slides.
+                let bytes = data.dropFirst((samplesWritten - start) * bytesPerSample).prefix(room * bytesPerSample)
+                return bytes.isEmpty ? try nextSound(of: count) : try sound(Data(bytes))
+            }
+            let silence = min(waitingSound.map { $0.start - samplesWritten } ?? room, room, sampleRate)
+            return try sound(Data(count: silence * bytesPerSample))
+        }
+
+        private func sound(_ data: Data) throws -> CMSampleBuffer {
+            let block = try CMBlockBuffer(length: data.count)
+            try data.withUnsafeBytes { try block.replaceDataBytes(with: $0) }
+            let sampleCount = data.count / bytesPerSample
+            let sample = try CMSampleBuffer(
+                dataBuffer: block, formatDescription: soundFormat, numSamples: sampleCount,
+                presentationTimeStamp: CMTime(value: CMTimeValue(samplesWritten), timescale: CMTimeScale(sampleRate)),
+                packetDescriptions: [])
+            samplesWritten += sampleCount
+            return sample
+        }
+    }
+}

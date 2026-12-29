@@ -1,0 +1,207 @@
+@preconcurrency import AVFoundation
+import Foundation
+@testable import EditorCore
+
+/// A small generated video. Every picture carries its clip number and its own number as a 4x4 grid of
+/// black and white squares, so a decoded picture can be traced back to exactly where it came from.
+struct Fixture {
+    struct Sound {
+        var sampleRate = 48_000.0
+        var channels = 2
+        var isAAC = true
+        /// When a 1 kHz tone is heard, in seconds on the clip's clock. Everything else is silent.
+        var tones: [ClosedRange<Double>] = []
+        var length: Double?
+    }
+
+    var id = 1
+    var size = CGSize(width: 640, height: 360)
+    var frameDuration = CMTime(value: 1, timescale: 30)
+    var frames = 90
+    var codec = AVVideoCodecType.h264
+    var fileType = AVFileType.mov
+    var sound: Sound?
+    /// How long after the sound the first picture appears.
+    var pictureDelay = CMTime.zero
+    var rotated = false
+    var isHDR = false
+    /// Extra time each picture stays on screen, to break the steady rhythm.
+    var stretch: (Int) -> CMTime = { _ in .zero }
+
+    func write(in folder: TemporaryFolder) async throws -> URL {
+        let url = folder.url.appending(path: "\(UUID()).\(fileType == .mp4 ? "mp4" : "mov")")
+        nonisolated(unsafe) let writer = try AVAssetWriter(url: url, fileType: fileType)
+        var video: [String: Any] = [AVVideoCodecKey: codec, AVVideoWidthKey: size.width, AVVideoHeightKey: size.height]
+        // One key picture at the very start, so almost every cut lands away from a key picture.
+        if codec == .h264 || codec == .hevc {
+            var compression: [String: Any] = [AVVideoMaxKeyFrameIntervalKey: 10_000]
+            if isHDR { compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String }
+            video[AVVideoCompressionPropertiesKey] = compression
+        }
+        if isHDR {
+            video[AVVideoColorPropertiesKey] = [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_2100_HLG,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
+            ]
+        }
+        nonisolated(unsafe) let pictures = AVAssetWriterInput(mediaType: .video, outputSettings: video)
+        pictures.mediaTimeScale = frameDuration.timescale
+        if rotated { pictures.transform = CGAffineTransform(rotationAngle: .pi / 2) }
+        nonisolated(unsafe) let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: pictures, sourcePixelBufferAttributes: nil)
+        writer.add(pictures)
+
+        var audioInput: AVAssetWriterInput?
+        if let sound {
+            var settings: [String: Any] = [AVFormatIDKey: sound.isAAC ? kAudioFormatMPEG4AAC : kAudioFormatLinearPCM,
+                                           AVSampleRateKey: sound.sampleRate, AVNumberOfChannelsKey: sound.channels]
+            if !sound.isAAC {
+                settings.merge([AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+                                AVLinearPCMIsNonInterleaved: false]) { $1 }
+            }
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
+            writer.add(input)
+            audioInput = input
+        }
+
+        guard writer.startWriting() else { throw writer.error! }
+        writer.startSession(atSourceTime: .zero)
+
+        var time = pictureDelay
+        var pictureTimes: [CMTime] = []
+        for index in 0..<frames {
+            pictureTimes.append(time)
+            time = time + frameDuration + stretch(index)
+        }
+        let end = time
+        let pictureTask = Task { [id, size, isHDR] in
+            for (index, time) in pictureTimes.enumerated() {
+                while !pictures.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
+                guard adaptor.append(Marker(clip: id, frame: index).draw(size: size, deep: isHDR), withPresentationTime: time)
+                else { throw writer.error! }
+            }
+            pictures.markAsFinished()
+        }
+        if let audioInput, let sound {
+            let total = Int((sound.length ?? end.seconds) * sound.sampleRate)
+            var position = 0
+            while position < total {
+                while !audioInput.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
+                let count = min(4096, total - position)
+                audioInput.append(try sound.buffer(from: position, count: count))
+                position += count
+            }
+            audioInput.markAsFinished()
+        }
+        try await pictureTask.value
+        writer.endSession(atSourceTime: end)
+        await writer.finishWriting()
+        if let error = writer.error { throw error }
+        return url
+    }
+
+    /// Writes the video and describes it as a clip, without going through the app's own inspection.
+    func clip(in folder: TemporaryFolder) async throws -> Clip {
+        Clip(media: .video(try await write(in: folder)),
+             duration: CMTimeMultiply(frameDuration, multiplier: Int32(frames)), frameDuration: frameDuration)
+    }
+}
+
+extension Fixture.Sound {
+    func buffer(from position: Int, count: Int) throws -> CMSampleBuffer {
+        let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate,
+                                   channels: AVAudioChannelCount(channels), interleaved: true)!
+        var samples = [Int16](repeating: 0, count: count * channels)
+        for index in 0..<count {
+            let time = Double(position + index) / sampleRate
+            guard tones.contains(where: { $0.contains(time) }) else { continue }
+            let value = Int16(sin(time * 2 * .pi * 1000) * 16_000)
+            for channel in 0..<channels { samples[index * channels + channel] = value }
+        }
+        var block: CMBlockBuffer?
+        let length = samples.count * 2
+        CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: length, blockAllocator: nil,
+                                           customBlockSource: nil, offsetToData: 0, dataLength: length, flags: 0,
+                                           blockBufferOut: &block)
+        CMBlockBufferReplaceDataBytes(with: samples, blockBuffer: block!, offsetIntoDestination: 0, dataLength: length)
+        var buffer: CMSampleBuffer?
+        CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+            allocator: nil, dataBuffer: block!, formatDescription: format.formatDescription, sampleCount: count,
+            presentationTimeStamp: CMTime(value: CMTimeValue(position), timescale: CMTimeScale(sampleRate)),
+            packetDescriptions: nil, sampleBufferOut: &buffer)
+        return buffer!
+    }
+}
+
+/// Which picture of which clip this is.
+struct Marker: Equatable, CustomStringConvertible {
+    var clip: Int
+    var frame: Int
+    var description: String { "\(clip):\(frame)" }
+
+    private var bits: Int { clip << 12 | frame }
+
+    func draw(size: CGSize, deep: Bool) -> CVPixelBuffer {
+        var buffer: CVPixelBuffer?
+        let width = Int(size.width), height = Int(size.height)
+        CVPixelBufferCreate(nil, width, height, deep ? kCVPixelFormatType_64ARGB : kCVPixelFormatType_32BGRA,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
+        CVPixelBufferLockBaseAddress(buffer!, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer!, []) }
+        let base = CVPixelBufferGetBaseAddress(buffer!)!, stride = CVPixelBufferGetBytesPerRow(buffer!)
+        let pixel = deep ? 8 : 4
+        for row in 0..<4 {
+            let top = row * height / 4, bottom = (row + 1) * height / 4
+            let line = base + top * stride
+            for column in 0..<4 {
+                let on = bits >> (row * 4 + column) & 1 == 1
+                let left = column * width / 4, right = (column + 1) * width / 4
+                memset(line + left * pixel, on ? 235 : 20, (right - left) * pixel)
+            }
+            for y in (top + 1)..<bottom { memcpy(base + y * stride, line, width * pixel) }
+        }
+        return buffer!
+    }
+
+    /// Reads the marker back from a finished picture, given where the clip's picture sits inside it.
+    init(reading buffer: CVPixelBuffer, in rect: CGRect) {
+        var bits = 0
+        for row in 0..<4 {
+            for column in 0..<4 {
+                let x = rect.minX + (CGFloat(column) + 0.5) * rect.width / 4
+                let y = rect.minY + (CGFloat(row) + 0.5) * rect.height / 4
+                if brightness(of: buffer, x: Int(x), y: Int(y)) > 128 { bits |= 1 << (row * 4 + column) }
+            }
+        }
+        self.init(clip: bits >> 12, frame: bits & 0xFFF)
+    }
+
+    init(clip: Int, frame: Int) {
+        self.clip = clip
+        self.frame = frame
+    }
+}
+
+/// Green channel of a 32BGRA picture.
+func brightness(of buffer: CVPixelBuffer, x: Int, y: Int) -> Int {
+    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    let base = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self)
+    return Int(base[y * CVPixelBufferGetBytesPerRow(buffer) + x * 4 + 1])
+}
+
+/// A folder that disappears with the test that made it.
+final class TemporaryFolder: Sendable {
+    let url: URL
+
+    init() throws {
+        url = FileManager.default.temporaryDirectory.appending(path: "EditorCoreTests-\(UUID())")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+
+    var fileNames: [String] {
+        get throws { try FileManager.default.contentsOfDirectory(atPath: url.path).sorted() }
+    }
+
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
