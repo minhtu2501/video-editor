@@ -6,7 +6,7 @@ import Testing
 
 /// Plays GitHub inside the test, so that the real addresses and rules are used without any network.
 final class StandInGitHub: URLProtocol, @unchecked Sendable {
-    indirect enum Answer: Sendable { case data(Data, promising: Int? = nil), redirect(String), status(Int), offline, after(@Sendable () -> Void, Answer) }
+    indirect enum Answer: Sendable { case data(Data, promising: Int? = nil), redirect(String), status(Int), offline, never, after(@Sendable () -> Void, Answer) }
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var answers: [String: Answer] = [:]
@@ -44,6 +44,7 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
             HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
         }
         switch answer {
+        case .never: return
         case .data(let data, let promised):
             client?.urlProtocol(self, didReceive: respond(200, ["Content-Length": "\(promised ?? data.count)"]), cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
@@ -463,8 +464,34 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
         #expect(await start().isOffering)
     }
 
-    /// Too many questions from one place, a fault at GitHub, or something else in between must not count as an answer.
-    @MainActor @Test(arguments: [StandInGitHub.Answer.status(403), .status(429), .status(503), .data(Data("<html>".utf8))])
+    /// Even if the window comes back while the app is running, which starts everything that belongs to it once more.
+    @MainActor @Test func laterMeansNotBeforeTheNextStart() async throws {
+        let model = model(try installed())
+        StandInGitHub.play([StandInGitHub.latest: .data(StandInGitHub.description("2.0"))])
+        await model.check()
+        #expect(model.isOffering)
+        model.later()
+        await model.check()
+        #expect(!model.isOffering && model.problem == nil && StandInGitHub.requests.count == 1)
+    }
+
+    /// The start screen is there and can be used, however long GitHub takes.
+    @MainActor @Test func nothingWaitsForTheAnswer() async throws {
+        let updates = model(try installed())
+        StandInGitHub.play([StandInGitHub.latest: .never])
+        let app = AppModel(updates: updates)
+        let asking = Task { await updates.check() }
+        while StandInGitHub.requests.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(app.canEdit && !updates.isBusy && !updates.isOffering)
+        await app.open([try Fixture().writePhoto(in: folder)])
+        #expect(app.clips.count == 1 && StandInGitHub.requests.count == 1)
+        asking.cancel()
+        await asking.value
+        #expect(!updates.isOffering && updates.problem == nil)
+    }
+
+    /// No network, too many questions from one place, a fault at GitHub, or something else in between.
+    @MainActor @Test(arguments: [StandInGitHub.Answer.offline, .status(403), .status(429), .status(503), .data(Data("<html>".utf8))])
     func anAnswerThatIsOfNoUseMeansSilenceAndAnotherTryNextTime(answer: StandInGitHub.Answer) async throws {
         let updater = try installed()
         StandInGitHub.play([StandInGitHub.latest: answer])
@@ -475,16 +502,6 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
         let second = UpdateModel(updater: updater, relaunch: { _ in {} }, quit: {})
         await second.check()
         #expect(second.isOffering)
-    }
-
-    @MainActor @Test func noNetworkMeansSilenceAndAnotherTryNextTime() async throws {
-        let model = model(try installed())
-        StandInGitHub.play([StandInGitHub.latest: .offline])
-        await model.check()
-        #expect(!model.isOffering && model.problem == nil)
-        StandInGitHub.play([StandInGitHub.latest: .data(StandInGitHub.description("2.0"))])
-        await model.check()
-        #expect(model.isOffering)
     }
 
     @MainActor @Test func updatingHappensOnlyWhenAskedAndThenOpensTheNewVersion() async throws {

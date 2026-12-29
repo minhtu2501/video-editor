@@ -13,6 +13,7 @@ final class UpdateModel {
     private let relaunch: @MainActor (URL) async throws -> AppUpdater.Stop
     private let quit: @MainActor () -> Void
     @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var hasAsked = false
     /// The new version is open, so there is no way back any more.
     private var isNewVersionOpen = false
     var canStop: Bool { isWorking && !isNewVersionOpen }
@@ -32,10 +33,13 @@ final class UpdateModel {
         self.quit = quit
     }
 
-    /// Asked at every start, without remembering an earlier answer: a release may come out an hour after it. Never complains:
-    /// without a network, or when something is wrong at GitHub, there is just nothing new.
+    /// Once at every start, without remembering an earlier answer: a release may come out an hour after it. But only once,
+    /// so that "Later" holds until the next start. Never complains: without a network, or when something is wrong at GitHub,
+    /// there is just nothing new.
     func check() async {
-        guard case .nothing = state, let release = try? await updater?.newerRelease() else { return }
+        guard !hasAsked else { return }
+        hasAsked = true
+        guard let release = try? await updater?.newerRelease() else { return }
         state = .offered(release)
         announce(String(localized: "There is a new version of the app"))
     }
