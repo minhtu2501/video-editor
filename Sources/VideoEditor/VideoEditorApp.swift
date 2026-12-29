@@ -22,7 +22,8 @@ struct VideoEditorApp: App {
             ContentView()
                 .environment(model)
                 .environment(\.locale, .app)
-                .frame(minWidth: 1000, minHeight: 700)
+                // Fits a 13-inch Mac set to its largest text, which leaves about 1024 x 600.
+                .frame(minWidth: 1000, minHeight: 540)
                 .onAppear {
                     delegate.model = model
                     DispatchQueue.main.async { delegate.windowAppeared() }
