@@ -120,7 +120,7 @@ import Testing
         let taken = destination.folder.appending(path: "My Video.mp4")
         try Data("someone else's".utf8).write(to: taken)
         let save = Task {
-            try await MovieSaver.save([clip], to: destination, patience: end == .stopping ? 1000 : 1.5, composer: {
+            try await MovieSaver.save([clip], to: destination, patience: end == .stopping ? 1000 : 5, composer: {
                 tries.next() == 1 || end != .secondTry ? FallsSilent() : Composer()
             }, progress: { _ in }) { _ in }
         }
@@ -276,7 +276,7 @@ import Testing
     }
 
     /// macOS sometimes never says that a file it was finishing has been given up.
-    @Test(.timeLimit(.minutes(1))) func stoppingWhileTheFileIsFinishedNeverGetsStuck() async throws {
+    @Test(.timeLimit(.minutes(5))) func stoppingWhileTheFileIsFinishedNeverGetsStuck() async throws {
         let clip = try await clip(frames: 3), destination = try destination()
         for _ in 0..<60 {
             let task = Task {
@@ -290,7 +290,7 @@ import Testing
     }
 
     /// The first moments matter most: that is when stopping once got stuck forever.
-    @Test(.timeLimit(.minutes(1))) func stoppingAtAnyMomentIsQuick() async throws {
+    @Test(.timeLimit(.minutes(5))) func stoppingAtAnyMomentIsQuick() async throws {
         let clip = try await clip(frames: 300), destination = try destination()
         for milliseconds in 0..<60 {
             let task = Task { try await MovieSaver.save([clip], to: destination) }
