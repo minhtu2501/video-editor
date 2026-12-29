@@ -24,6 +24,7 @@ public struct Assembly: @unchecked Sendable {
         var pictureCount = 0
 
         for clip in clips {
+            try Task.checkCancellation()
             let source = try await SourceTracks(url: clip.url)
             let transform = Self.aspectFit(source.pictureSize)
             for kept in clip.keptRanges {

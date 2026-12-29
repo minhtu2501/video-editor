@@ -178,16 +178,20 @@ import Testing
         #expect(try saved == [])
     }
 
-    @Test func stoppingWhileTheFileIsBeingFinishedLeavesNothingBehind() async throws {
-        let clip = try await clip(frames: 60), destination = try destination()
-        let (stages, continuation) = AsyncStream.makeStream(of: MovieSaver.Stage.self)
-        let task = Task {
-            try await MovieSaver.save([clip], to: destination, progress: { _ in }) { continuation.yield($0) }
+    @Test func stoppingWhileLookingForAFreeNameLeavesOnlyTheOldFiles() async throws {
+        let clip = try await clip(), destination = try destination()
+        for name in ["My Video.mp4", "My Video 2.mp4"] {
+            try Data("old".utf8).write(to: destination.folder.appending(path: name))
         }
-        for await stage in stages where stage == .finishing { break }
-        task.cancel()
+        let task = Task {
+            var tries = 0
+            return try await MovieSaver.save([clip], to: destination, progress: { _ in }) { reached in
+                if reached == .publishing { tries += 1 }
+                if tries == 3 { withUnsafeCurrentTask { $0?.cancel() } } // the third name is free
+            }
+        }
         await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(try saved == [])
+        #expect(try saved == ["My Video 2.mp4", "My Video.mp4"])
     }
 
     @Test func stoppingAfterTheFileHasItsNameStillReportsIt() async throws {

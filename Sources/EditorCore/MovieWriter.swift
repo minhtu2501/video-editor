@@ -10,7 +10,7 @@ enum MovieWriter {
     private static let bytesPerSample = 4 // two 16-bit channels
 
     static func write(_ assembly: Assembly, to url: URL, progress: @escaping @Sendable (Double) -> Void,
-                      finishing: @Sendable () async -> Void = {}) async throws {
+                      finishing: () -> Void = {}) async throws {
         try Task.checkCancellation()
         let pictureCount = assembly.pictureCount
         let job = try Job(assembly, url: url)
@@ -23,8 +23,7 @@ enum MovieWriter {
                     try job.nextSound(of: pictureCount * samplesPerPicture)
                 }
                 _ = await (pictures, sound)
-                await finishing()
-                try await job.finish(at: CMTime(value: CMTimeValue(pictureCount), timescale: 30))
+                try await job.finish(at: CMTime(value: CMTimeValue(pictureCount), timescale: 30), started: finishing)
             } onCancel: {
                 job.stop(because: CancellationError())
             }
@@ -121,7 +120,7 @@ enum MovieWriter {
         }
 
         /// Completes the file, or throws if anything stopped the work before the file was complete.
-        func finish(at end: CMTime) async throws {
+        func finish(at end: CMTime, started: () -> Void) async throws {
             await withCheckedContinuation { continuation in
                 lock.withLock {
                     guard firstFailure == nil else { return continuation.resume() }
@@ -129,6 +128,7 @@ enum MovieWriter {
                     writer.endSession(atSourceTime: end)
                     writer.finishWriting { continuation.resume() }
                 }
+                started()
             }
             if let failure { throw failure }
             guard writer.status == .completed else { throw writer.error ?? SaveProblem.failed }
