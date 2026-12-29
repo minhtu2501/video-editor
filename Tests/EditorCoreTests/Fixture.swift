@@ -45,7 +45,10 @@ struct Fixture: Sendable {
         // One key picture at the very start, so almost every cut lands away from a key picture.
         if codec == .h264 || codec == .hevc {
             var compression: [String: Any] = [AVVideoMaxKeyFrameIntervalKey: 10_000]
-            if isHDR { compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String }
+            if codec == .hevc {
+                // Left to itself, the encoder sometimes makes 10-bit files out of 8-bit pictures.
+                compression[AVVideoProfileLevelKey] = (isHDR ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_HEVC_Main_AutoLevel) as String
+            }
             video[AVVideoCompressionPropertiesKey] = compression
         }
         if let pixelShape {

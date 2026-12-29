@@ -2,7 +2,7 @@
 import Testing
 @testable import EditorCore
 
-struct ClipInspectionTests {
+@Suite(.serialized) struct ClipInspectionTests {
     let folder = try! TemporaryFolder()
 
     private func problem(with url: URL) async -> ClipProblem? {

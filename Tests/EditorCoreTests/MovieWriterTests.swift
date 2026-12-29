@@ -2,8 +2,9 @@
 import Testing
 @testable import EditorCore
 
-/// Saves real files and checks what a player would decode from them.
-struct MovieWriterTests {
+/// Saves real files and checks what a player would decode from them. One at a time, like the app itself:
+/// dozens of saves at once can use up every thread macOS has for reading video, and then none of them moves on.
+@Suite(.serialized) struct MovieWriterTests {
     let folder = try! TemporaryFolder()
 
     private func save(_ clips: [Clip], areas: [Int: CGRect] = [:]) async throws -> DecodedVideo {

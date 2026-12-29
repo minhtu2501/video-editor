@@ -5,7 +5,7 @@ import Testing
 @testable import VideoEditor
 
 /// What the user sees when a save is stopped, by the button or by closing the window.
-@MainActor struct AppModelTests {
+@MainActor @Suite(.serialized) struct AppModelTests {
     let folder = try! TemporaryFolder()
 
     private func modelWithOneVideo(frames: Int) async throws -> AppModel {
