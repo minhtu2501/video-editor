@@ -38,7 +38,7 @@ public struct Assembly: @unchecked Sendable {
         var sources: [Source] = []
         for clip in clips {
             try Task.checkCancellation()
-            try clip.checkForAnotherFile()
+            try clip.checkFile()
             switch clip.media {
             case .video(let url): sources.append(.video(try await SourceTracks(url: url)))
             case .photo(let url): sources.append(.photo(try Photo(url: url, file: clip.file)))

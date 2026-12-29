@@ -24,7 +24,7 @@ public final class UnfinishedWork {
 
     public init(file: URL) { self.file = file }
 
-    deinit { if lock >= 0 { close(lock) } }
+    deinit { Self.release(lock) }
 
     /// The one of this app.
     public static let standard = UnfinishedWork(file: .applicationSupportDirectory
@@ -69,8 +69,16 @@ public final class UnfinishedWork {
 
     /// Lets the next copy of the app have it, before an update opens that one.
     public func handOver() {
-        if lock >= 0 { close(lock) }
+        Self.release(lock)
         lock = -1
+    }
+
+    /// Closing alone is not enough: a process that is being started at this moment has its own copy of everything that is
+    /// open here, and the lock would stay until that copy is closed too.
+    private nonisolated static func release(_ lock: Int32) {
+        guard lock >= 0 else { return }
+        flock(lock, LOCK_UN)
+        close(lock)
     }
 
     private func claim() throws {

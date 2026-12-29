@@ -33,6 +33,7 @@ struct Photo: Sendable {
     }
 
     func image(largestSide: Int) throws(ClipProblem) -> CGImage {
+        guard !url.isOnlyOnline else { throw .notOnThisMac }
         guard let file = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(file, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,

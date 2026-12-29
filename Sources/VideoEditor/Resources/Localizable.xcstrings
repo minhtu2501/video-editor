@@ -937,6 +937,23 @@
         }
       }
     },
+    "One of your photos or videos is still stored online. Go back to the list to see which one, and how to get it onto this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One of your photos or videos is still stored online. Go back to the list to see which one, and how to get it onto this Mac."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Có một ảnh hoặc video vẫn còn ở trên mạng. Hãy về danh sách để xem đó là ảnh hoặc video nào và cách tải về máy Mac này."
+          }
+        }
+      }
+    },
     "Opening your photos and videos…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1396,6 +1413,74 @@
         }
       }
     },
+    "Show in Finder, photo %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Finder, photo %lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở thư mục chứa ảnh, ảnh %lld"
+          }
+        }
+      }
+    },
+    "Show in Finder, video %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Finder, video %lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở thư mục chứa video, video %lld"
+          }
+        }
+      }
+    },
+    "Show the Photo in Finder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the Photo in Finder"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở thư mục chứa ảnh"
+          }
+        }
+      }
+    },
+    "Show the Video in Finder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the Video in Finder"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở thư mục chứa video"
+          }
+        }
+      }
+    },
     "Shown for %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1685,19 +1770,19 @@
         }
       }
     },
-    "This is not the same photo as before. Choose the photo you want. It keeps its place in the list, and is shown for as long as you decided." : {
+    "This is not the same photo as before. The photo you choose will stay in the same place and be shown for the same length of time." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This is not the same photo as before. Choose the photo you want. It keeps its place in the list, and is shown for as long as you decided."
+            "value" : "This is not the same photo as before. The photo you choose will stay in the same place and be shown for the same length of time."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Đây không còn là ảnh lúc trước. Hãy chọn ảnh bạn muốn dùng. Ảnh vẫn ở đúng chỗ trong danh sách và hiện đủ lâu như bạn đã chọn."
+            "value" : "Đây không còn là ảnh lúc trước. Hãy chọn ảnh bạn muốn dùng. Ảnh bạn chọn sẽ ở đúng chỗ trong danh sách và hiện trong khoảng thời gian bạn đã chọn."
           }
         }
       }
@@ -1770,19 +1855,19 @@
         }
       }
     },
-    "This photo or video is not on this Mac yet. It is still stored online." : {
+    "This photo or video is not on this Mac yet. It is still stored online. Open its folder in Finder, then click the cloud next to its name to download it." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This photo or video is not on this Mac yet. It is still stored online."
+            "value" : "This photo or video is not on this Mac yet. It is still stored online. Open its folder in Finder, then click the cloud next to its name to download it."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ảnh hoặc video này chưa có sẵn trên máy, vẫn còn nằm trên mạng."
+            "value" : "Ảnh hoặc video này chưa có trên máy Mac, vẫn còn ở trên mạng. Hãy mở thư mục chứa ảnh hoặc video đó, rồi bấm vào hình đám mây cạnh tên để tải về."
           }
         }
       }

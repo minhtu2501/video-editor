@@ -211,6 +211,11 @@ private struct ClipCard: View {
                         .buttonStyle(.big())
                         .accessibilityLabel(clip.isPhoto ? "Choose again, photo \(number)" : "Choose again, video \(number)")
                 }
+                if problem == .notOnThisMac {
+                    Button { NSWorkspace.shared.activateFileViewerSelecting([clip.url]) } label: { Label(clip.isPhoto ? "Show the Photo in Finder" : "Show the Video in Finder", systemImage: "folder") }
+                        .buttonStyle(.big())
+                        .accessibilityLabel(clip.isPhoto ? "Show in Finder, photo \(number)" : "Show in Finder, video \(number)")
+                }
                 if clip.isPhoto, problem == nil { timeButtons }
             }
             Spacer(minLength: 0)

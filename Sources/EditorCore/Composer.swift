@@ -50,7 +50,10 @@ final class Composer: NSObject, AVVideoCompositing, @unchecked Sendable {
     private let converter = ColorConverter()
     /// The photo on screen, so that it is only read once.
     private var photo: (url: URL, picture: CVPixelBuffer)?
+    private var photoFailed: (@Sendable (ClipProblem) -> Void)?
     private let lock = NSLock()
+
+    func tellAboutPhotos(_ photoFailed: @escaping @Sendable (ClipProblem) -> Void) { lock.withLock { self.photoFailed = photoFailed } }
 
     func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
 
@@ -66,14 +69,26 @@ final class Composer: NSObject, AVVideoCompositing, @unchecked Sendable {
                 guard let source = request.sourceFrame(byTrackID: trackID) else { throw ClipProblem.unreadable }
                 picture = try converter.ordinary(source, storedIn: colors)
             case .photo(let next):
-                if photo?.url != next.url { photo = (next.url, try next.picture()) }
-                picture = photo!.picture
+                picture = try self.picture(of: next)
             }
             let frame = CGRect(origin: .zero, size: request.renderContext.size)
             context.render(Self.place(picture, by: shot.placement, in: frame), to: result, bounds: frame, colorSpace: nil)
             request.finish(withComposedVideoFrame: result)
         } catch {
             request.finish(with: error)
+        }
+    }
+
+    private func picture(of next: Photo) throws -> CVPixelBuffer {
+        if let photo, photo.url == next.url { return photo.picture }
+        do {
+            let picture = try next.picture()
+            photo = (next.url, picture)
+            return picture
+        } catch {
+            photoFailed?(error as? ClipProblem ?? .unreadable)
+            photoFailed = nil
+            throw error
         }
     }
 
@@ -89,6 +104,14 @@ final class Composer: NSObject, AVVideoCompositing, @unchecked Sendable {
             .transformed(by: toSquare.concatenating(placement).concatenating(toFrame), highQualityDownsample: true)
             .cropped(to: area)
             .composited(over: CIImage(color: .black).cropped(to: frame))
+    }
+}
+
+extension AVPlayerItem {
+    /// Photos are read while the item plays, and the player says nothing when one cannot be shown. `photoFailed` hears
+    /// about the first one, on a queue of AVFoundation. The item needs to have its video composition by now.
+    public func tellAboutPhotos(_ photoFailed: @escaping @Sendable (ClipProblem) -> Void) {
+        (customVideoCompositor as? Composer)?.tellAboutPhotos(photoFailed)
     }
 }
 

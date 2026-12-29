@@ -20,6 +20,14 @@ import Testing
         return next.workOfLastTime
     }
 
+    /// Opens the app again and says yes. Stops the test, instead of all of them, if nothing was offered.
+    private func carryOnInNewApp() async throws -> AppModel {
+        let model = openApp()
+        try #require(model.workOfLastTime?.clips.isEmpty == false)
+        await model.carryOn()
+        return model
+    }
+
     /// A photo and a video with one part kept, in an order of the user's own.
     private func workOnSomething(in model: AppModel) async throws -> (photo: URL, video: URL) {
         let photo = try Fixture().writePhoto(in: folder), video = try await Fixture(frames: 60).write(in: folder)
@@ -70,8 +78,7 @@ import Testing
         let away = folder.url.appending(path: "away.mov")
         try FileManager.default.moveItem(at: video, to: away)
         close(before)
-        let model = openApp()
-        await model.carryOn()
+        let model = try await carryOnInNewApp()
         #expect(model.rejections.map(\.name) == [video.friendlyName])
         #expect(model.rejections.map(\.problem) == [.missing])
         #expect(model.isAboutLastTime)
@@ -90,8 +97,7 @@ import Testing
         #expect(model.troubles == [model.clips[1].id: .missing])
         model.remove(model.clips[1])
         close(model)
-        let next = openApp()
-        await next.carryOn()
+        let next = try await carryOnInNewApp()
         #expect(next.clips.map(\.url) == [video])
         #expect(next.rejections.isEmpty)
     }
@@ -105,8 +111,7 @@ import Testing
         try FileManager.default.removeItem(at: video)
         try FileManager.default.moveItem(at: try await other.write(in: folder), to: video)
         close(before)
-        let model = openApp()
-        await model.carryOn()
+        let model = try await carryOnInNewApp()
         #expect(model.rejections.map(\.problem) == [.anotherVideo])
         #expect(model.troubles.isEmpty)
         #expect(model.clips[0].keptRanges == [CMTimeRange(start: .zero, duration: other.pictureEdges.last!)])
@@ -218,8 +223,7 @@ import Testing
         try replace(photo, with: Fixture(id: 2))
         close(before)
         for _ in 0..<2 { // the same at every start
-            let undecided = openApp()
-            await undecided.carryOn()
+            let undecided = try await carryOnInNewApp()
             #expect(undecided.rejections.map(\.name) == [photo.friendlyName])
             #expect(undecided.rejections.map(\.problem) == [.anotherPhoto])
             #expect(undecided.isAboutLastTime)
@@ -227,8 +231,7 @@ import Testing
             #expect(undecided.clips.map(\.duration) == before.clips.map(\.duration))
             close(undecided)
         }
-        let model = openApp()
-        await model.carryOn()
+        let model = try await carryOnInNewApp()
         let id = model.clips[1].id
         #expect(model.troubles == [id: .anotherPhoto])
         await #expect(throws: ClipProblem.anotherPhoto) { _ = try await model.clips[1].thumbnail() }
@@ -284,6 +287,44 @@ import Testing
         #expect(model.troubles == [model.clips[1].id: .anotherPhoto])
     }
 
+    /// Such a file has to be refused before it is opened, because opening it would wait for a download. Nobody may open
+    /// these ones, so trying would show as `noAccess`.
+    @Test func aFileThatIsOnlyOnlineIsNotReadUntilItIsBack() async throws {
+        let model = openApp()
+        let (photo, video) = try await workOnSomething(in: model)
+        let marks = model.clips[0].moments
+        for (place, url) in [video, photo].enumerated() {
+            let clip = model.clips[place]
+            let loaded = try Photo(url: photo, file: model.clips[1].file)
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+            try await URL.$standInsForOnlineFiles.withValue([url]) {
+                await #expect(throws: ClipProblem.notOnThisMac) { _ = try await Assembly([clip]) }
+                await #expect(throws: ClipProblem.notOnThisMac) { _ = try await clip.thumbnail() }
+                if clip.isPhoto { #expect(throws: ClipProblem.notOnThisMac) { _ = try loaded.picture() } }
+                model.show(.preview)
+                while model.player.state == .loading { try await Task.sleep(for: .milliseconds(5)) }
+                #expect(model.player.state == .failed(.notOnThisMac))
+                model.save(to: .init(folder: folder.url, name: "My Video"))
+                while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+                guard case .failed(ClipProblem.notOnThisMac) = model.saving else { Issue.record("\(model.saving as Any)"); return }
+                model.goBackAndChange()
+                #expect(model.step == .choose)
+                let deadline = ContinuousClock.now + .seconds(10)
+                while model.troubles.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+                #expect(model.troubles == [clip.id: .notOnThisMac])
+            }
+            // Downloaded.
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+            await model.lookForFiles()
+            #expect(model.troubles.isEmpty)
+            _ = try await Assembly(model.clips)
+        }
+        #expect(model.clips[0].moments == marks)
+        // What comes back may be something else.
+        try replace(photo, with: Fixture(id: 2))
+        await #expect(throws: ClipProblem.anotherPhoto) { _ = try await Assembly(model.clips) }
+    }
+
     /// Draws a picture the way the preview does.
     private nonisolated func draw(_ assembly: Assembly, at time: CMTime) async throws {
         let pictures = AVAssetImageGenerator(asset: assembly.composition)
@@ -297,11 +338,24 @@ import Testing
         let clips = [try await Fixture(frames: 60).clip(in: folder), try await Clip(at: photo)]
         let assembly = try await Assembly(clips), turn = CMTime(value: 4, timescale: 1)
         try await draw(assembly, at: turn)
+        let player = PlayerModel()
+        player.load(clips)
+        try await waitUntilReady(player)
+        // Without a window, nothing would be drawn.
+        player.player.currentItem?.add(AVPlayerItemVideoOutput())
         try replace(photo, with: Fixture(id: 2))
         await #expect(throws: ClipProblem.anotherPhoto) {
             try await MovieWriter.write(assembly, to: folder.url.appending(path: "x.mp4")) { _ in }
         }
         await #expect(throws: (any Error).self) { try await draw(assembly, at: turn) }
+        // The preview says why, although the player just goes on.
+        player.seek(to: turn)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while player.state == .ready, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(player.state == .failed(.anotherPhoto))
+        // That is over once something else is played.
+        player.load([clips[0]])
+        try await waitUntilReady(player)
     }
 
     @Test func aFileThatMayNotBeOpenedOrWasMovedCanBeChosenAgain() async throws {
@@ -310,8 +364,7 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: video.path)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: photo.path)
         close(before)
-        let model = openApp()
-        await model.carryOn()
+        let model = try await carryOnInNewApp()
         #expect(model.rejections.map(\.problem) == [.noAccess, .noAccess])
         #expect(model.clips.map(\.id) == before.clips.map(\.id))
         await #expect(throws: ClipProblem.noAccess) { _ = try await Assembly(model.clips) }
@@ -380,6 +433,18 @@ import Testing
         #expect(second.wouldLoseWork)
         second.startNewVideo()
         #expect(offer(after: second)?.clips.map(\.duration.seconds) == [6])
+    }
+
+    /// A process that is being started has a copy of all open files for a moment, and with it the lock.
+    @Test func closingLetsGoOfTheWorkEvenWhileAProcessIsBeingStarted() async throws {
+        let first = openApp()
+        await first.open([try Fixture().writePhoto(in: folder)])
+        var place = stat(), other = stat()
+        try #require(stat(file.deletingLastPathComponent().path, &place) == 0)
+        let copies = (0..<getdtablesize()).filter { fstat($0, &other) == 0 && other.st_ino == place.st_ino && other.st_dev == place.st_dev }.map { dup($0) }
+        defer { copies.forEach { Darwin.close($0) } }
+        #expect(copies.count == 1)
+        #expect(offer(after: first)?.clips.count == 1)
     }
 
     @Test func aSecondAppMayKeepItsWorkOnceTheFirstHasLeftNothing() async throws {

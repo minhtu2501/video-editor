@@ -77,6 +77,8 @@ struct SaveView: View {
             "This Mac does not let the app open one of your photos or videos. Go back to the list to choose it again."
         case ClipProblem.anotherVideo, ClipProblem.anotherPhoto:
             "One of your photos or videos is not the same as before. Go back to the list to see which one."
+        case ClipProblem.notOnThisMac:
+            "One of your photos or videos is still stored online. Go back to the list to see which one, and how to get it onto this Mac."
         default:
             "Something went wrong while saving. Please try again."
         }

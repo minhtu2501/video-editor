@@ -95,6 +95,14 @@ final class PlayerModel {
             .receive(on: DispatchQueue.main).sink { [weak self] _ in
                 MainActor.assumeIsolated { self?.state = .failed(.unreadable) }
             }.store(in: &itemWatchers)
+        item.tellAboutPhotos { [weak self, weak item] problem in
+            Task { @MainActor in
+                // Something else may be playing by now.
+                guard let self, let item, self.player.currentItem === item else { return }
+                self.stop()
+                self.state = .failed(problem)
+            }
+        }
     }
 
     func togglePlaying() {

@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 extension Clip {
     /// Opens a chosen file and checks that this version can handle it.
     public init(at url: URL) async throws(ClipProblem) {
-        guard !Self.isOnlyOnline(url) else { throw .notOnThisMac }
+        guard !url.isOnlyOnline else { throw .notOnThisMac }
         let file = try FileStamp(of: url)
         if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image) {
             let photo = try Photo(url: url)
@@ -24,18 +24,25 @@ extension Clip {
     }
 
     /// Whether nothing has happened to the file since it was opened. Does not open it.
-    public var isFileUntouched: Bool { file?.isUntouched(at: url) == true && !Self.isOnlyOnline(url) }
+    public var isFileUntouched: Bool { file?.isUntouched(at: url) == true && !url.isOnlyOnline }
 
     /// Marks made in one video mean nothing in another, and nobody chose a photo that merely has the name of the chosen one.
-    func checkForAnotherFile() throws(ClipProblem) {
+    /// Comes before anything is read.
+    func checkFile() throws(ClipProblem) {
+        guard !url.isOnlyOnline else { throw .notOnThisMac }
         if let file, try !file.isStillTrue(of: url) { throw isPhoto ? .anotherPhoto : .anotherVideo }
     }
+}
 
+extension URL {
     /// Online-only files look normal in Finder, but opening one would wait for a download.
-    private static func isOnlyOnline(_ url: URL) -> Bool {
+    var isOnlyOnline: Bool {
         var info = stat()
-        return stat(url.path, &info) == 0 && info.st_flags & UInt32(SF_DATALESS) != 0
+        return stat(path, &info) == 0 && info.st_flags & UInt32(SF_DATALESS) != 0 || Self.standInsForOnlineFiles.contains(self)
     }
+
+    /// Only macOS can make such a file, so the tests name ordinary ones that are to be taken for one.
+    @TaskLocal static var standInsForOnlineFiles: Set<URL> = []
 }
 
 extension SourceTracks {
@@ -116,6 +123,7 @@ extension SourceTracks {
 extension Clip {
     /// A small still of the picture shown at `time`.
     public func thumbnail(at time: CMTime = .zero) async throws -> CGImage {
+        try checkFile()
         if case .photo(let url) = media { return try Photo(url: url, file: file).image(largestSide: 480) }
         let source = try await SourceTracks(url: url)
         let generator = AVAssetImageGenerator(asset: source.asset)

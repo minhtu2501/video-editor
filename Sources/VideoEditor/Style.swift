@@ -92,10 +92,10 @@ extension ClipProblem {
         case .unreadable: "This photo or video cannot be opened. It may be damaged."
         case .missing: "This photo or video is no longer where it was. It may have been moved or deleted."
         case .noAccess: "This Mac does not let the app open this photo or video."
-        case .notOnThisMac: "This photo or video is not on this Mac yet. It is still stored online."
+        case .notOnThisMac: "This photo or video is not on this Mac yet. It is still stored online. Open its folder in Finder, then click the cloud next to its name to download it."
         case .unsupported: "This kind of video cannot be used yet."
         case .anotherVideo: "This is not the same video as before. All of it is kept now, so please pick the parts once more."
-        case .anotherPhoto: "This is not the same photo as before. Choose the photo you want. It keeps its place in the list, and is shown for as long as you decided."
+        case .anotherPhoto: "This is not the same photo as before. The photo you choose will stay in the same place and be shown for the same length of time."
         }
     }
 }
