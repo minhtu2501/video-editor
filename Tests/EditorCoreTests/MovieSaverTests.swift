@@ -7,10 +7,10 @@ struct MovieSaverTests {
     let folder = try! TemporaryFolder()
 
     private func clip(frames: Int = 10) async throws -> Clip { try await Fixture(frames: frames, sound: .init()).clip(in: folder) }
-    private func destination(_ name: String = "My Video", replacing: Bool = false) throws -> MovieSaver.Destination {
+    private func destination(_ name: String = "My Video") throws -> MovieSaver.Destination {
         let url = folder.url.appending(path: "Movies")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return .init(folder: url, name: name, replacing: replacing)
+        return .init(folder: url, name: name)
     }
     private var saved: [String] {
         get throws { try FileManager.default.contentsOfDirectory(atPath: folder.url.appending(path: "Movies").path).sorted() }
@@ -28,33 +28,34 @@ struct MovieSaverTests {
         #expect(try await DecodedVideo(second).markers.count == 10)
     }
 
-    @Test func aFileThatAppearsWhileSavingIsNotReplaced() throws {
-        let destination = try destination()
+    @Test func aFileThatAppearsWhileSavingIsNotReplaced() async throws {
+        let clip = try await clip(), destination = try destination()
         let taken = destination.folder.appending(path: "My Video.mp4")
-        let finished = folder.url.appending(path: "finished.mp4")
-        try Data("someone else's".utf8).write(to: taken)
-        try Data("ours".utf8).write(to: finished)
-        let published = try MovieSaver.publish(finished, to: destination, protecting: [])
+        let published = try await MovieSaver.save([clip], to: destination, progress: { _ in }) { stage in
+            if stage == .publishing { try? Data("someone else's".utf8).write(to: taken) }
+        }
         #expect(try String(contentsOf: taken, encoding: .utf8) == "someone else's")
-        #expect(try String(contentsOf: published, encoding: .utf8) == "ours")
         #expect(published.lastPathComponent == "My Video 2.mp4")
+        #expect(try await DecodedVideo(published).markers.count == 10)
+        #expect(try saved == ["My Video 2.mp4", "My Video.mp4"])
     }
 
-    @Test func confirmedReplacementReplaces() async throws {
-        let destination = try destination(replacing: true)
-        let existing = destination.folder.appending(path: "My Video.mp4")
-        try Data("old".utf8).write(to: existing)
-        let url = try await MovieSaver.save([try await clip()], to: destination)
-        #expect(url == existing)
-        #expect(try saved == ["My Video.mp4"])
-        #expect(try await DecodedVideo(url).markers.count == 10)
+    @Test func aFileThatAppearsBeforeTryingAgainIsNotReplaced() async throws {
+        let clip = try await clip(), destination = try destination()
+        let hidden = folder.url.appending(path: "elsewhere.mov"), taken = destination.folder.appending(path: "My Video.mp4")
+        try FileManager.default.moveItem(at: clip.url, to: hidden)
+        #expect(await failure(of: clip, to: destination) as? ClipProblem == .missing)
+        try FileManager.default.moveItem(at: hidden, to: clip.url)
+        try Data("someone else's".utf8).write(to: taken)
+        #expect(try await MovieSaver.save([clip], to: destination).lastPathComponent == "My Video 2.mp4")
+        #expect(try String(contentsOf: taken, encoding: .utf8) == "someone else's")
     }
 
     enum Alias: CaseIterable { case samePath, otherLetterCase, symbolicLink, hardLink }
 
     @Test(arguments: Alias.allCases)
     func anOriginalIsNeverReplacedUnderAnyName(alias: Alias) async throws {
-        var destination = try destination(replacing: true)
+        var destination = try destination()
         let target = destination.folder.appending(path: "My Video.mp4")
         let made = try await clip()
         var original = made.url
@@ -70,21 +71,42 @@ struct MovieSaverTests {
         }
         let clip = Clip(media: .video(original), duration: made.duration, frameDuration: made.frameDuration)
         let before = try Data(contentsOf: original)
-        #expect(await failure(of: clip, to: destination) as? SaveProblem == .wouldReplaceOriginal)
+        let url = try await MovieSaver.save([clip], to: destination)
+        #expect(url.lastPathComponent == destination.name + " 2.mp4")
         #expect(try Data(contentsOf: original) == before)
-        #expect(try saved == ["My Video.mp4"])
+        #expect(try saved == [destination.name + " 2.mp4", "My Video.mp4"].sorted())
     }
 
-    private func failure(of clip: Clip, to destination: MovieSaver.Destination, protecting: [URL] = []) async -> (any Error)? {
-        do { _ = try await MovieSaver.save([clip], to: destination, protecting: protecting) } catch { return error }
+    /// Most USB sticks: they have no way to name a file without risking the one already there.
+    @Test func aDiskThatCannotNameFilesSafelyIsRefusedBeforeAnyWork() async throws {
+        let clip = try await clip()
+        let image = folder.url.appending(path: "stick.dmg").path, stick = folder.url.appending(path: "stick")
+        try run("/usr/bin/hdiutil", "create", "-quiet", "-size", "40m", "-fs", "ExFAT", "-volname", "STICK", image)
+        try run("/usr/bin/hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", stick.path, image)
+        defer { try? run("/usr/bin/hdiutil", "detach", "-quiet", "-force", stick.path) }
+        let taken = stick.appending(path: "My Video.mp4")
+        try Data("already here".utf8).write(to: taken)
+        for name in ["My Video", "Another"] {
+            await #expect(throws: SaveProblem.unsafeFolder) {
+                try await MovieSaver.save([clip], to: .init(folder: stick, name: name), progress: { _ in }) { _ in
+                    Issue.record("the whole video was made before refusing")
+                }
+            }
+        }
+        #expect(try String(contentsOf: taken, encoding: .utf8) == "already here")
+        let names = try FileManager.default.contentsOfDirectory(atPath: stick.path)
+        #expect(names.filter { $0.hasSuffix(".mp4") && !$0.hasPrefix("._") || $0.hasPrefix(".unfinished") } == ["My Video.mp4"])
+    }
+
+    private func run(_ tool: String, _ arguments: String...) throws {
+        let process = try Process.run(URL(filePath: tool), arguments: arguments)
+        process.waitUntilExit()
+        try #require(process.terminationStatus == 0)
+    }
+
+    private func failure(of clip: Clip, to destination: MovieSaver.Destination) async -> (any Error)? {
+        do { _ = try await MovieSaver.save([clip], to: destination) } catch { return error }
         return nil
-    }
-
-    @Test func anOriginalNoLongerInThePlanIsStillProtected() async throws {
-        let used = try await clip(), removed = try await clip()
-        let destination = try destination(replacing: true)
-        try FileManager.default.linkItem(at: removed.url, to: destination.folder.appending(path: "My Video.mp4"))
-        #expect(await failure(of: used, to: destination, protecting: [removed.url]) as? SaveProblem == .wouldReplaceOriginal)
     }
 
     @Test func aFailedSaveLeavesNothingBehindAndWorksWhenTriedAgain() async throws {

@@ -155,6 +155,23 @@
         }
       }
     },
+    "Choose the folder to save your video in." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the folder to save your video in."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy chọn thư mục để lưu video."
+          }
+        }
+      }
+    },
     "Choose videos" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -818,6 +835,23 @@
         }
       }
     },
+    "Save Here" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save Here"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lưu vào đây"
+          }
+        }
+      }
+    },
     "Save Somewhere Else" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -831,6 +865,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lưu vào chỗ khác"
+          }
+        }
+      }
+    },
+    "Save in Movies" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save in Movies"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lưu vào thư mục Phim"
           }
         }
       }
@@ -971,23 +1022,6 @@
         }
       }
     },
-    "That name belongs to one of your original videos. Please save with a different name." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "That name belongs to one of your original videos. Please save with a different name."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tên này trùng với một video gốc. Hãy lưu bằng tên khác."
-          }
-        }
-      }
-    },
     "The parts you chose are all still here." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1001,6 +1035,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Những đoạn đã chọn vẫn còn nguyên."
+          }
+        }
+      }
+    },
+    "The video cannot be saved straight to this place, for example a USB stick. Save it in Movies first, then copy it over." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The video cannot be saved straight to this place, for example a USB stick. Save it in Movies first, then copy it over."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể lưu thẳng video vào chỗ này, ví dụ như USB. Hãy lưu vào thư mục Phim (Movies) trước, rồi chép sang."
           }
         }
       }

@@ -24,8 +24,6 @@ final class AppModel {
     private(set) var mayClose = false
     let player = PlayerModel()
 
-    /// Every file opened since the app started. None of them may ever be replaced.
-    @ObservationIgnored private var originals: Set<URL> = []
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var lastDestination: MovieSaver.Destination?
     private var savedPlan: EditPlan?
@@ -62,7 +60,6 @@ final class AppModel {
         for url in urls {
             do {
                 added.append(try await Clip(videoAt: url))
-                originals.insert(url)
             } catch {
                 turnedDown.append(Rejection(name: url.friendlyName, problem: error))
             }
@@ -134,25 +131,25 @@ final class AppModel {
 
     // MARK: Saving
 
-    func save() {
-        let day = Date.now.formatted(.iso8601.year().month().day().timeZone(separator: .omitted))
-        save(to: .init(folder: .moviesDirectory, name: String(localized: "My Video") + " " + day.prefix(10)))
+    func save() { save(in: .moviesDirectory) }
+
+    /// Asks for a folder only. A save window with a name field would offer to replace files.
+    func saveSomewhereElse() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.message = String(localized: "Choose the folder to save your video in.")
+        panel.prompt = String(localized: "Save Here")
+        panel.begin { response in
+            guard response == .OK, let folder = panel.url else { return }
+            self.save(in: folder)
+        }
     }
 
-    func saveSomewhereElse() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.mpeg4Movie]
-        panel.canCreateDirectories = true
-        panel.isExtensionHidden = true
-        panel.showsTagField = false
-        panel.nameFieldStringValue = String(localized: "My Video")
-        panel.prompt = String(localized: "Save")
-        panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
-            // The panel has already asked about replacing, but only if the file was there at that moment.
-            self.save(to: .init(folder: url.deletingLastPathComponent(), name: url.deletingPathExtension().lastPathComponent,
-                                replacing: FileManager.default.fileExists(atPath: url.path)))
-        }
+    private func save(in folder: URL) {
+        let day = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        save(to: .init(folder: folder, name: String(localized: "My Video") + " " + day))
     }
 
     func trySavingAgain() {
@@ -164,13 +161,13 @@ final class AppModel {
         lastDestination = destination
         saving = .working(0)
         show(.save)
-        let plan = session.plan, originals = Array(originals)
+        let plan = session.plan
         saveTask = Task {
             let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
                                                                  reason: "Saving a video")
             defer { ProcessInfo.processInfo.endActivity(activity) }
             do {
-                let url = try await MovieSaver.save(plan.clips, to: destination, protecting: originals) { fraction in
+                let url = try await MovieSaver.save(plan.clips, to: destination) { fraction in
                     Task { @MainActor in if self.isSaving { self.saving = .working(fraction) } }
                 }
                 savedPlan = plan

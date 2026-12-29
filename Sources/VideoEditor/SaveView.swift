@@ -55,8 +55,11 @@ struct SaveView: View {
         Text(reason(for: error)).font(.bigBody)
         Text("The parts you chose are all still here.").font(.bigBody)
         HStack(spacing: 12) {
-            // The same name would only fail again.
-            if error as? SaveProblem != .wouldReplaceOriginal {
+            if error as? SaveProblem == .unsafeFolder {
+                Button("Save in Movies") { model.save() }
+                    .buttonStyle(.big(.primary))
+                    .keyboardShortcut(.defaultAction)
+            } else {
                 Button { model.trySavingAgain() } label: { Label("Try Again", systemImage: "arrow.clockwise") }
                     .buttonStyle(.big(.primary))
                     .keyboardShortcut(.defaultAction)
@@ -69,8 +72,8 @@ struct SaveView: View {
 
     private func reason(for error: any Error) -> LocalizedStringKey {
         switch error {
-        case SaveProblem.wouldReplaceOriginal:
-            "That name belongs to one of your original videos. Please save with a different name."
+        case SaveProblem.unsafeFolder:
+            "The video cannot be saved straight to this place, for example a USB stick. Save it in Movies first, then copy it over."
         case SaveProblem.noSpace:
             "There is not enough free space. Empty the Trash or save somewhere else."
         case ClipProblem.missing:
