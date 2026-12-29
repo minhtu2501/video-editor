@@ -57,6 +57,12 @@ import Testing
         #expect(!model.hasUnsavedWork)
     }
 
+    @Test func theNameCarriesTheDayOnTheUsersClock() throws {
+        let justAfterMidnight = try Date("2026-12-28T17:01:00Z", strategy: .iso8601) // 00:01 on the 29th in Vietnam
+        let vietnam = try #require(TimeZone(identifier: "Asia/Ho_Chi_Minh"))
+        #expect(AppModel.videoName(on: justAfterMidnight, in: vietnam).hasSuffix(" 2026-12-29"))
+    }
+
     @Test func aVideoLeftBehindCannotDisturbTheOneOnScreen() async throws {
         let missing = Clip(media: .video(folder.url.appending(path: "gone.mov")), duration: CMTime(value: 1, timescale: 1),
                            frameDuration: CMTime(value: 1, timescale: 30))

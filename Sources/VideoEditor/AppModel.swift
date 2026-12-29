@@ -151,8 +151,12 @@ final class AppModel {
     }
 
     private func save(in folder: URL) {
-        let day = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
-        save(to: .init(folder: folder, name: String(localized: "My Video") + " " + day))
+        save(to: .init(folder: folder, name: Self.videoName(on: .now, in: .current)))
+    }
+
+    /// The day as the user's own clock shows it.
+    static func videoName(on date: Date, in zone: TimeZone) -> String {
+        String(localized: "My Video") + " " + date.formatted(Date.ISO8601FormatStyle(timeZone: zone).year().month().day())
     }
 
     func trySavingAgain() {
