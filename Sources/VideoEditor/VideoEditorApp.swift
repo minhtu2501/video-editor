@@ -24,7 +24,10 @@ struct VideoEditorApp: App {
                 .environment(model)
                 .environment(\.locale, .app)
                 .frame(minWidth: 1000, minHeight: 700)
-                .onAppear { delegate.model = model }
+                .onAppear {
+                    delegate.model = model
+                    DispatchQueue.main.async { delegate.windowAppeared() }
+                }
         }
         .defaultSize(width: 1200, height: 820)
         .commands {
@@ -53,30 +56,22 @@ struct VideoEditorApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var model: AppModel?
 
-    func applicationDidBecomeActive(_ notification: Notification) {
-        // The red button asks the same question as Quit, before the window disappears.
-        for window in NSApp.windows {
-            guard let button = window.standardWindowButton(.closeButton), !(window is NSPanel) else { continue }
-            button.target = NSApp
-            button.action = #selector(NSApplication.terminate(_:))
-        }
+    private var window: NSWindow? {
+        NSApp.windows.first { !($0 is NSPanel) && $0.styleMask.contains(.closable) }
+    }
+
+    /// The red button asks the same question as Quit, before the window disappears.
+    func windowAppeared() {
+        let button = window?.standardWindowButton(.closeButton)
+        button?.target = NSApp
+        button?.action = #selector(NSApplication.terminate(_:))
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model, model.hasUnsavedWork else { return .terminateNow }
-        let alert = NSAlert()
-        alert.messageText = model.isSaving
-            ? String(localized: "Your video is still being saved.")
-            : String(localized: "Your video is not saved yet.")
-        alert.informativeText = String(localized: "If you close now, the parts you chose will be lost. Your original videos stay safe.")
-        alert.addButton(withTitle: String(localized: "Keep Working"))
-        alert.addButton(withTitle: String(localized: "Close Anyway"))
-        guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
-        Task {
-            await model.stopSaving()
-            sender.reply(toApplicationShouldTerminate: true)
-        }
-        return .terminateLater
+        guard let model, model.hasUnsavedWork, !model.mayClose else { return .terminateNow }
+        model.isAskingToClose = true
+        window?.makeKeyAndOrderFront(nil)
+        return .terminateCancel
     }
 }
 

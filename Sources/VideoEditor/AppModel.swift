@@ -20,6 +20,8 @@ final class AppModel {
     private(set) var isOpeningVideos = false
     private(set) var saving: Saving?
     var rejections: [Rejection] = []
+    var isAskingToClose = false
+    private(set) var mayClose = false
     let player = PlayerModel()
 
     /// Every file opened since the app started. None of them may ever be replaced.
@@ -142,6 +144,7 @@ final class AppModel {
         panel.allowedContentTypes = [.mpeg4Movie]
         panel.canCreateDirectories = true
         panel.isExtensionHidden = true
+        panel.showsTagField = false
         panel.nameFieldStringValue = String(localized: "My Video")
         panel.prompt = String(localized: "Save")
         panel.begin { response in
@@ -186,6 +189,12 @@ final class AppModel {
     func stopSaving() async {
         saveTask?.cancel()
         await saveTask?.value
+    }
+
+    func closeAnyway() async {
+        await stopSaving()
+        mayClose = true
+        isAskingToClose = false
     }
 
     private func announce(_ text: String) {

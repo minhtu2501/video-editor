@@ -22,6 +22,12 @@ struct ContentView: View {
         .sheet(isPresented: Binding { !model.rejections.isEmpty } set: { if !$0 { model.rejections = [] } }) {
             RejectionSheet()
         }
+        .sheet(isPresented: $model.isAskingToClose) {
+            // macOS refuses to quit while the sheet is still up.
+            if model.mayClose { NSApp.terminate(nil) }
+        } content: {
+            ClosingSheet()
+        }
     }
 }
 
@@ -56,6 +62,30 @@ private extension AppModel.Step {
         case .preview: "Watch it"
         case .save: "Save"
         }
+    }
+}
+
+/// Closing would lose the user's choices, so it asks first.
+private struct ClosingSheet: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text(model.isSaving ? "Your video is still being saved." : "Your video is not saved yet.").font(.bigTitle)
+            Text("If you close now, the parts you chose will be lost. Your original videos stay safe.")
+                .font(.bigBody)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Keep Working") { model.isAskingToClose = false }
+                    .buttonStyle(.big(.primary))
+                    .keyboardShortcut(.defaultAction)
+                Button("Close Anyway") { Task { await model.closeAnyway() } }
+                    .buttonStyle(.big())
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(32)
+        .frame(width: 680)
     }
 }
 

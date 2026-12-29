@@ -55,9 +55,12 @@ struct SaveView: View {
         Text(reason(for: error)).font(.bigBody)
         Text("The parts you chose are all still here.").font(.bigBody)
         HStack(spacing: 12) {
-            Button { model.trySavingAgain() } label: { Label("Try Again", systemImage: "arrow.clockwise") }
-                .buttonStyle(.big(.primary))
-                .keyboardShortcut(.defaultAction)
+            // The same name would only fail again.
+            if error as? SaveProblem != .wouldReplaceOriginal {
+                Button { model.trySavingAgain() } label: { Label("Try Again", systemImage: "arrow.clockwise") }
+                    .buttonStyle(.big(.primary))
+                    .keyboardShortcut(.defaultAction)
+            }
             Button("Save Somewhere Else") { model.saveSomewhereElse() }.buttonStyle(.big())
             Button { model.show(.pick) } label: { Label("Go Back and Change", systemImage: "arrow.left") }
                 .buttonStyle(.big())
