@@ -1,11 +1,12 @@
 @preconcurrency import AVFoundation
 import Foundation
+import VideoToolbox
 @testable import EditorCore
 
 /// A small generated video. Every picture carries its clip number and its own number as a 4x4 grid of
 /// black and white squares, so a decoded picture can be traced back to exactly where it came from.
-struct Fixture {
-    struct Sound {
+struct Fixture: Sendable {
+    struct Sound: Sendable {
         var sampleRate = 48_000.0
         var channels = 2
         var isAAC = true
@@ -25,8 +26,10 @@ struct Fixture {
     var pictureDelay = CMTime.zero
     var rotated = false
     var isHDR = false
+    /// Width to height of a single pixel, as in some older camcorder files.
+    var pixelShape: (Int, Int)?
     /// Extra time each picture stays on screen, to break the steady rhythm.
-    var stretch: (Int) -> CMTime = { _ in .zero }
+    var stretch: @Sendable (Int) -> CMTime = { _ in .zero }
 
     func write(in folder: TemporaryFolder) async throws -> URL {
         let url = folder.url.appending(path: "\(UUID()).\(fileType == .mp4 ? "mp4" : "mov")")
@@ -36,6 +39,12 @@ struct Fixture {
         if codec == .h264 || codec == .hevc {
             var compression: [String: Any] = [AVVideoMaxKeyFrameIntervalKey: 10_000]
             if isHDR { compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String }
+            video[AVVideoCompressionPropertiesKey] = compression
+        }
+        if let pixelShape {
+            var compression = video[AVVideoCompressionPropertiesKey] as! [String: Any]
+            compression[AVVideoPixelAspectRatioKey] = [AVVideoPixelAspectRatioHorizontalSpacingKey: pixelShape.0,
+                                                       AVVideoPixelAspectRatioVerticalSpacingKey: pixelShape.1]
             video[AVVideoCompressionPropertiesKey] = compression
         }
         if isHDR {

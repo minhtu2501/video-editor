@@ -3,7 +3,7 @@
 /// The picture and sound of a source file, with the clock that both are measured against.
 struct SourceTracks: @unchecked Sendable {
     /// Tracks only hold their file weakly, so it has to be kept here.
-    private let asset: AVURLAsset
+    let asset: AVURLAsset
     let video: AVAssetTrack
     /// Where the first picture appears on the file's own clock. Clip time zero.
     let origin: CMTime
@@ -11,7 +11,7 @@ struct SourceTracks: @unchecked Sendable {
     let pictureSize: CGSize
     let audio: (track: AVAssetTrack, range: CMTimeRange)?
 
-    init(url: URL) async throws {
+    init(url: URL) async throws(ClipProblem) {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         self.asset = asset
         do {
