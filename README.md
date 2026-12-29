@@ -6,33 +6,42 @@ Works on Macs with Apple silicon and macOS 14 or newer. See [docs/plan.md](docs/
 
 ## Install
 
-Open **Terminal**, paste this line and press Return. It needs no password and no developer tools. It works once the first release is published.
+Installing is the one time Terminal is needed. Open **Terminal**, paste this line and press Return. It asks for no password and needs no developer tools. It works once the first release is published.
 
 ```sh
 s=$(curl -qfsS --max-time 60 --max-filesize 100000 https://raw.githubusercontent.com/minhtu2501/video-editor/main/install.sh) && sh -c "$s"
 ```
 
-[install.sh](install.sh) downloads the latest [release](https://github.com/minhtu2501/video-editor/releases), compares it with its checksum and puts the app in `~/Applications`. An earlier copy is replaced only once the new one is complete. Then open **My Video** (shown as **Video của tôi** on a Mac in Vietnamese) from Launchpad (called Apps since macOS 26), Spotlight or that folder; they may need a moment to notice it.
+[install.sh](install.sh) downloads the latest [release](https://github.com/minhtu2501/video-editor/releases) into a temporary folder and compares it with its checksum. Only then does it put the app in `~/Applications`. An earlier copy is replaced only once the new one is complete, and never by an older version. The line also repairs a copy of the same version, and replaces the test version 0.1. Close the app first. Afterwards open **My Video** (shown as **Video của tôi** on a Mac in Vietnamese) from Launchpad (called Apps since macOS 26), Spotlight or that folder; they may need a moment to notice it.
 
-macOS blocks apps that come from a web browser or a message unless Apple has checked them, and this one is not. Files fetched by `curl` do not get the mark that causes this. On the one Mac where it was tried (Apple silicon, macOS 27.3, administrator account) the app opened at once, without a question or a password. Not tried yet: a second Mac, a standard account, a managed Mac, macOS 14. Do not send the zip from the release by mail or chat, because it would be blocked.
+macOS blocks apps that come from a web browser or a message unless Apple has checked them, and this one is not. Files fetched by `curl` do not get the mark that causes this. This was tried on one Mac only (Apple silicon, macOS 27.3, administrator account), where the app opened without a question or a password. How a second Mac, a standard account, a managed Mac or macOS 14 behaves is not known yet; an organisation may block such apps altogether. Do not send the zip from the release by mail or chat, because it would be blocked.
 
 ## Updates
 
-When the app starts, at most once a day, it asks GitHub whether there is a newer release. If so, the start screen says **Ứng dụng có bản mới**, with the buttons **Cập nhật** (Update) and **Để sau** (Later). Nothing is downloaded before the user presses **Cập nhật**. The app then checks the new version, takes its place and opens again. If anything goes wrong, the current version stays and the screen says so. Without internet the app says nothing. The message never appears once the user has chosen photos or videos.
+When the app starts, at most once a day, it asks GitHub for the number of the latest release. That is one small request, and nothing else is downloaded before the user agrees. If GitHub cannot be reached, the app says nothing and asks again at the next start, even on the same day.
+
+If there is a newer release, the start screen says **Ứng dụng có bản mới**, with the buttons **Cập nhật** (Update) and **Để sau** (Later). The message never appears once the user has chosen photos or videos. After **Cập nhật** the app downloads and checks the new version, puts it in its own place and opens it. The earlier version is kept until the new one has opened. If something goes wrong before that, the earlier version stays or gets its place back, and the screen says so. In the rare case that it cannot be put back, the screen says where it is kept, and the line above installs the app again.
 
 ## What protects a download
 
-The app has no Apple Developer ID. What vouches for a download is the encrypted connection to GitHub and the checksum published in the same release. That protects against a download that is broken or changed on its way. It does **not** protect against someone who gets into the GitHub account, because they could replace the app and its checksum together. Both the installer and the app only ask this one repository, only over HTTPS, only follow redirects to GitHub's own hosts, limit the size of a download, and start nothing from it except the checked app.
+The app has no Apple Developer ID. What vouches for a download is the encrypted connection to GitHub and the checksum published in the same release. That protects against a download that is broken or changed on its way. It does **not** protect against someone who gets into the GitHub account, because they could replace the app and its checksum together.
+
+Both the installer and the app
+
+- only use HTTPS and the exact addresses of this project's releases, take the app and its checksum from the same release, and follow a download only to GitHub's own storage;
+- limit the size of every download, and look through the zip before unpacking it: it may hold nothing but the app, as ordinary files, and not too many or too large;
+- accept only this app, in the version the release says it is, with an intact signature, for Apple silicon and for the macOS it runs on;
+- replace exactly the copy they looked at before, and only with a version that is not older. If another copy takes its place meanwhile, that one stays.
 
 ## Publish a release
 
 1. Raise `CFBundleShortVersionString` in `Sources/VideoEditor/Resources/Info.plist`, for example to `1.1`, and commit. Installed apps only offer a release with a higher number.
-2. Run the tests (see below), then `scripts/release.sh`. It builds the app and writes `build/My-Video.zip` and `build/My-Video.zip.sha256`. It publishes nothing.
+2. Run the tests (see below), then `scripts/release.sh`. It builds the app, checks the zip by the same rules as the installer, and writes the folder `build/release-<version>` with `My-Video.zip` and `My-Video.zip.sha256`. It publishes nothing.
 3. Push the commit, then publish. The tag has to be `v` and the same version number, and the two files have to keep their names.
 
 ```sh
 version="$(plutil -extract CFBundleShortVersionString raw Sources/VideoEditor/Resources/Info.plist)"
-gh release create "v$version" build/My-Video.zip build/My-Video.zip.sha256 \
+gh release create "v$version" "build/release-$version/My-Video.zip" "build/release-$version/My-Video.zip.sha256" \
     --repo minhtu2501/video-editor --target "$(git rev-parse HEAD)" --title "My Video $version" --notes "What is new"
 ```
 
