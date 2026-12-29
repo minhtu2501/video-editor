@@ -27,14 +27,14 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>This lets the app open and save videos on your Desktop.</string>
+	<string>This lets the app open photos and videos and save your video on your Desktop.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>This lets the app open and save videos in your Documents.</string>
+	<string>This lets the app open photos and videos and save your video in your Documents.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>This lets the app open and save videos in your Downloads.</string>
+	<string>This lets the app open photos and videos and save your video in your Downloads.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>This lets the app open and save videos on this shared folder.</string>
+	<string>This lets the app open photos and videos and save your video on this shared folder.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>This lets the app open and save videos on this drive.</string>
+	<string>This lets the app open photos and videos and save your video on this drive.</string>
 </dict>
 </plist>

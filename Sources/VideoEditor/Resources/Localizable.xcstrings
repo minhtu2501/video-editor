@@ -308,6 +308,23 @@
         }
       }
     },
+    "If it does not open again by itself, close it and open it once more." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If it does not open again by itself, close it and open it once more."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nếu ứng dụng không tự mở lại, hãy đóng rồi mở lại lần nữa."
+          }
+        }
+      }
+    },
     "If you close now, everything you chose will be lost. Your original photos and videos stay safe." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -423,6 +440,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Đang giữ đến hết video. Bấm “Dừng giữ ở đây” khi đoạn đẹp kết thúc."
+          }
+        }
+      }
+    },
+    "Later" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Later"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Để sau"
           }
         }
       }
@@ -614,6 +648,23 @@
         }
       }
     },
+    "Nothing has changed, and you can keep using the app. Check the internet connection, then try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing has changed, and you can keep using the app. Check the internet connection, then try again."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không có gì thay đổi, bạn vẫn dùng ứng dụng như thường. Hãy kiểm tra kết nối mạng rồi thử lại."
+          }
+        }
+      }
+    },
     "One of your photos or videos is no longer where it was. Put it back, or go back and remove it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -797,6 +848,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Phát"
+          }
+        }
+      }
+    },
+    "Please leave this window open. The app opens again when it is done." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please leave this window open. The app opens again when it is done."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cứ để cửa sổ này mở. Xong rồi ứng dụng sẽ tự mở lại."
           }
         }
       }
@@ -1192,6 +1260,40 @@
         }
       }
     },
+    "The app could not be updated" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app could not be updated"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa cập nhật được ứng dụng"
+          }
+        }
+      }
+    },
+    "The app is updated" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app is updated"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã cập nhật xong ứng dụng"
+          }
+        }
+      }
+    },
     "The video cannot be saved straight to this place, for example a USB stick. Save it in Movies first, then copy it over." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1205,6 +1307,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Không thể lưu thẳng video vào chỗ này, ví dụ như USB. Hãy lưu vào thư mục Phim (Movies) trước, rồi chép sang."
+          }
+        }
+      }
+    },
+    "There is a new version of the app" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is a new version of the app"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ứng dụng có bản mới"
           }
         }
       }
@@ -1341,6 +1460,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hoàn tác"
+          }
+        }
+      }
+    },
+    "Update" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cập nhật"
+          }
+        }
+      }
+    },
+    "Updating takes a moment, then the app opens again. Your photos and videos are not changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating takes a moment, then the app opens again. Your photos and videos are not changed."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cập nhật chỉ mất một lát, rồi ứng dụng tự mở lại. Ảnh và video của bạn vẫn giữ nguyên."
+          }
+        }
+      }
+    },
+    "Updating the app…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating the app…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang cập nhật ứng dụng…"
           }
         }
       }

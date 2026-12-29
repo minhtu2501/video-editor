@@ -23,10 +23,13 @@ final class AppModel {
     var isAskingToClose = false
     private(set) var mayClose = false
     let player = PlayerModel()
+    let updates: UpdateModel
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var lastDestination: MovieSaver.Destination?
     private var savedPlan: EditPlan?
+
+    init(updates: UpdateModel = UpdateModel()) { self.updates = updates }
 
     var clips: [Clip] { session.plan.clips }
     var currentClip: Clip? { currentClipID.flatMap { session.plan[$0] } }
@@ -38,7 +41,7 @@ final class AppModel {
     func number(of clip: Clip) -> Int {
         clips.prefix { $0.id != clip.id }.count { $0.isPhoto == clip.isPhoto } + 1
     }
-    var canEdit: Bool { (step == .choose || step == .pick) && !isOpeningFiles }
+    var canEdit: Bool { (step == .choose || step == .pick) && !isOpeningFiles && !updates.isBusy }
     var canUndo: Bool { canEdit && session.canUndo }
     var isSaving: Bool { if case .working = saving { true } else { false } }
     var hasUnsavedWork: Bool { isSaving || (!clips.isEmpty && savedPlan != session.plan) }
@@ -60,6 +63,8 @@ final class AppModel {
     }
 
     func open(_ urls: [URL]) async {
+        // The window for choosing files may still have been open when the update began.
+        guard !updates.isBusy else { return }
         isOpeningFiles = true
         defer { isOpeningFiles = false }
         var added: [Clip] = []
@@ -219,11 +224,9 @@ final class AppModel {
         mayClose = true
         isAskingToClose = false
     }
-
-    private func announce(_ text: String) {
-        AccessibilityNotification.Announcement(text).post()
-    }
 }
+
+func announce(_ text: String) { AccessibilityNotification.Announcement(text).post() }
 
 extension URL {
     /// The file's name as a person would say it.

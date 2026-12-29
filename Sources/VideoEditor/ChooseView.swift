@@ -5,7 +5,9 @@ struct ChooseView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if model.isOpeningFiles {
+        if model.updates.isBusy {
+            UpdateProgress(updates: model.updates)
+        } else if model.isOpeningFiles {
             VStack(spacing: 16) {
                 ProgressView().controlSize(.large)
                 Text("Opening your photos and videos…").font(.bigBody)
@@ -23,6 +25,8 @@ struct ChooseView: View {
                 .keyboardShortcut(.defaultAction)
             }
             .padding(40)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom) { UpdateOffer(updates: model.updates) }
         } else {
             VStack(spacing: 0) {
                 ScrollView {

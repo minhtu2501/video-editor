@@ -28,6 +28,7 @@ struct VideoEditorApp: App {
                     delegate.model = model
                     DispatchQueue.main.async { delegate.windowAppeared() }
                 }
+                .task { await model.updates.check(at: .now) }
         }
         .defaultSize(width: 1200, height: 820)
         .commands {
@@ -68,6 +69,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let updates = model?.updates, updates.isWorking {
+            Task {
+                await updates.stop()
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
+        }
         guard let model, model.hasUnsavedWork, !model.mayClose else { return .terminateNow }
         model.isAskingToClose = true
         window?.makeKeyAndOrderFront(nil)

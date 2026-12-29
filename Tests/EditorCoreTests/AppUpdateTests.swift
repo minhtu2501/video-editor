@@ -288,7 +288,23 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
         await model.update()
         #expect(version(of: app) == "2.0")
         #expect(opened == [app])
-        #expect(model.isBusy) // nothing new can be started in the old version
+        // Nothing new can be started in the old version.
+        let app = AppModel(updates: model)
+        await app.open([try Fixture().writePhoto(in: folder)])
+        #expect(!app.canEdit && app.clips.isEmpty)
+    }
+
+    @MainActor @Test func quittingInTheMiddleOfAnUpdateLeavesTheOldVersion() async throws {
+        var opened: [URL] = []
+        let model = model(try installed()) { opened.append($0) }
+        StandInGitHub.play(StandInGitHub.release(try zipped()))
+        await model.check(at: .now)
+        async let updating: Void = model.update()
+        while !model.isWorking { await Task.yield() }
+        await model.stop()
+        await updating
+        #expect(version(of: app) == "1.0" && opened.isEmpty)
+        #expect(try names() == ["My Video.app"])
     }
 
     @MainActor @Test func aFailedUpdateSaysSoAndCanBeTriedAgain() async throws {
