@@ -102,7 +102,7 @@ struct Fixture: Sendable {
                                            AVSampleRateKey: sound.sampleRate, AVNumberOfChannelsKey: sound.channels]
             if !sound.isAAC {
                 settings.merge([AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
-                                AVLinearPCMIsNonInterleaved: false]) { $1 }
+                                AVLinearPCMIsNonInterleaved: false, AVChannelLayoutKey: sound.layoutData]) { $1 }
             }
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
             writer.add(input)
@@ -215,9 +215,16 @@ extension Clip {
 }
 
 extension Fixture.Sound {
+    /// Four channels go around the listener, as in the spatial sound of iPhones.
+    private var layout: AVAudioChannelLayout {
+        AVAudioChannelLayout(layoutTag: [1: kAudioChannelLayoutTag_Mono, 4: kAudioChannelLayoutTag_Quadraphonic][channels] ?? kAudioChannelLayoutTag_Stereo)!
+    }
+    var layoutData: Data {
+        withExtendedLifetime(layout) { Data(bytes: $0.layout, count: MemoryLayout<AudioChannelLayout>.offset(of: \.mChannelDescriptions)!) }
+    }
+
     func buffer(from position: Int, count: Int) throws -> CMSampleBuffer {
-        let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate,
-                                   channels: AVAudioChannelCount(channels), interleaved: true)!
+        let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, interleaved: true, channelLayout: layout)
         var samples = [Int16](repeating: 0, count: count * channels)
         for index in 0..<count {
             let time = Double(position + index) / sampleRate

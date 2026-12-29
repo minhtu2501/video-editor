@@ -326,6 +326,24 @@ import Testing
         #expect(try await save([parts, landscape], areas: [11: Self.wideInUpright]).size == Self.upright)
     }
 
+    /// Newer iPhones store their sound twice: around the listener, which few apps can play, and as plain stereo. The stereo
+    /// one is switched off and marked as standing in for the other.
+    @Test(arguments: [true, false])
+    func iPhoneSpatialSoundUsesItsStereoVersion(belongTogether: Bool) async throws {
+        let spatial = try await Fixture(id: 1, frames: 30, sound: .init(channels: 4, isAAC: false, tones: [0.1...0.2])).write(in: folder)
+        let stereo = try await Fixture(id: 2, frames: 30, sound: .init(isAAC: false, tones: [0.3...0.4])).write(in: folder)
+        let url = try edit(try await combine([(spatial, true), (stereo, false)], in: folder), in: folder) {
+            for track in $0.tracks(withMediaType: .audio) { track.alternateGroupID = belongTogether ? 1 : 0 }
+        }
+        guard belongTogether else {
+            await #expect(throws: ClipProblem.unsupported) { try await Clip(at: url) }
+            return
+        }
+        let result = try await save([try await Clip(at: url)])
+        #expect(result.markers == frames(1, 0..<30))
+        expectTones(result.tones(), [0.3...0.4])
+    }
+
     /// A player shows and plays the first track that is switched on, so that is the one to keep.
     @Test(arguments: [[true, true], [false, true]])
     func theFirstTrackThatIsSwitchedOnIsUsed(enabled: [Bool]) async throws {

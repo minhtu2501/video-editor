@@ -31,7 +31,7 @@ struct SourceTracks: @unchecked Sendable {
             turn = CGAffineTransform(scaleX: stored.width, y: stored.height).concatenating(transform)
                 .concatenating(CGAffineTransform(translationX: -shown.minX, y: -shown.minY))
             colors = StoredColors(format)
-            if let track = try await Self.mainTrack(of: .audio, in: asset),
+            if let track = try await Self.playableSound(of: asset),
                let range = try await Self.presentedRange(of: track) {
                 audio = (track, range)
             } else {
@@ -49,6 +49,17 @@ struct SourceTracks: @unchecked Sendable {
             if isEnabled, !traits.contains(.isAuxiliaryContent) { return track }
         }
         return nil
+    }
+
+    /// Newer iPhones switch on a track with spatial sound, and store the same sound as plain stereo in another one of its group.
+    private static func playableSound(of asset: AVAsset) async throws -> AVAssetTrack? {
+        guard let main = try await mainTrack(of: .audio, in: asset) else { return nil }
+        if try await isOrdinarySound(main) { return main }
+        let group = try await asset.load(.trackGroups).map { $0.trackIDs.map(\.int32Value) }.first { $0.contains(main.trackID) }
+        for track in try await asset.loadTracks(withMediaType: .audio) where group?.contains(track.trackID) == true {
+            if try await isOrdinarySound(track) { return track }
+        }
+        return main
     }
 
     /// From the first to the last moment the track really shows or plays something.

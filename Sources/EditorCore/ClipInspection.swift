@@ -37,10 +37,7 @@ extension SourceTracks {
         let pictures = try await video.load(.formatDescriptions)
         guard !pictures.isEmpty, pictures.allSatisfy({ Self.isUsablePicture($0) && StoredColors($0) == colors })
         else { throw ClipProblem.unsupported }
-        if let audio {
-            let sounds = try await audio.track.load(.formatDescriptions)
-            guard !sounds.isEmpty, sounds.allSatisfy(Self.isOrdinarySound) else { throw ClipProblem.unsupported }
-        }
+        if let audio, try await !Self.isOrdinarySound(audio.track) { throw ClipProblem.unsupported }
 
         // Slow motion and holes in the picture.
         let mappings = try await video.load(.segments).filter { !$0.isEmpty }.map(\.timeMapping)
@@ -75,10 +72,13 @@ extension SourceTracks {
         }
     }
 
-    private static func isOrdinarySound(_ format: CMFormatDescription) -> Bool {
-        guard let sound = format.audioStreamBasicDescription, (1...2).contains(sound.mChannelsPerFrame) else { return false }
-        return [kAudioFormatLinearPCM, kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2]
-            .contains(sound.mFormatID)
+    static func isOrdinarySound(_ track: AVAssetTrack) async throws -> Bool {
+        let formats = try await track.load(.formatDescriptions)
+        return !formats.isEmpty && formats.allSatisfy { format in
+            guard let sound = format.audioStreamBasicDescription, (1...2).contains(sound.mChannelsPerFrame) else { return false }
+            return [kAudioFormatLinearPCM, kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2]
+                .contains(sound.mFormatID)
+        }
     }
 
     /// The file lists its pictures on a clock of their own, and `mappings` tells which stretches of it are shown when.
