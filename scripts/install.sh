@@ -7,11 +7,5 @@ if pgrep -xq VideoEditor; then
     echo "The app is open. Close it first, then run this again." >&2
     exit 1
 fi
-scripts/build-app.sh
-mkdir -p ~/Applications
-rm -rf ~/Applications/"My Video.app"
-# Moved, not copied, so that Spotlight and Launchpad only ever show one.
-mv "build/My Video.app" ~/Applications/
-# Makes Launchpad and Spotlight notice it right away.
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f ~/Applications/"My Video.app"
-echo "Installed. Open “My Video” from Launchpad, Spotlight or ~/Applications."
+scripts/build-app.sh ~/Applications
+echo "Installed in ~/Applications. Launchpad and Spotlight may need a moment to show it."
