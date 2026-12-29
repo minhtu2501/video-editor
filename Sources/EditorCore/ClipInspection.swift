@@ -23,8 +23,14 @@ extension Clip {
                   taken: await source.taken, file: file)
     }
 
+    /// A video this app has just made, with what tells it from any other.
+    public init(saved url: URL) { self.init(media: .video(url), duration: .zero, pictureStarts: [], file: try? FileStamp(of: url)) }
+
     /// Whether nothing has happened to the file since it was opened. Does not open it.
     public var isFileUntouched: Bool { file?.isUntouched(at: url) == true && !url.isOnlyOnline }
+
+    /// Whether the very same photo or video is still there, whatever else has happened. Opens the file only if it was touched.
+    public var isFileTheSame: Bool { (try? file?.isStillTrue(of: url)) == true && !url.isOnlyOnline }
 
     /// Marks made in one video mean nothing in another, and nobody chose a photo that merely has the name of the chosen one.
     /// Comes before anything is read.

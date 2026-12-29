@@ -10,6 +10,7 @@ final class PlayerModel {
     enum State: Equatable { case loading, ready, failed(ClipProblem) }
 
     private(set) var state = State.loading
+    var hasFailed: Bool { if case .failed = state { true } else { false } }
     private(set) var isPlaying = false
     private(set) var time = CMTime.zero
     private(set) var duration = CMTime.zero
@@ -284,12 +285,21 @@ struct PlayerScreen: View {
                 .environment(\.colorScheme, .dark)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 180, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, minHeight: 160, maxHeight: .infinity)
         .background(.black)
         .clipShape(.rect(cornerRadius: 12))
         .accessibilityElement(children: player.state == .ready ? .ignore : .contain)
         .accessibilityLabel("Video")
         .accessibilityAction { player.togglePlaying() }
+    }
+}
+
+struct FromStartButton: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button { model.player.startOver() } label: { Label("From Start", systemImage: "backward.end.fill") }
+            .accessibilityLabel("Play From Start")
     }
 }
 

@@ -287,6 +287,26 @@ import Testing
         #expect(model.troubles == [model.clips[1].id: .anotherPhoto])
     }
 
+    /// The app looks at the second file when the first one, just found missing, comes back.
+    @Test func aFileThatComesBackDuringALookIsFound() async throws {
+        let model = openApp()
+        let (photo, video) = try await workOnSomething(in: model)
+        let away = [video, photo].map { ($0, $0.appendingPathExtension("away")) }
+        for (url, other) in away { try FileManager.default.moveItem(at: url, to: other) }
+        @MainActor final class Seen { var isLooking = false }
+        let seen = Seen()
+        withObservationTracking { _ = model.troubles } onChange: {
+            MainActor.assumeIsolated {
+                for (url, other) in away { try? FileManager.default.moveItem(at: other, to: url) }
+                Task { seen.isLooking = model.isLookingForFiles; await model.lookForFiles() }
+            }
+        }
+        model.show(.choose)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !seen.isLooking || model.isLookingForFiles, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(seen.isLooking && model.troubles.isEmpty)
+    }
+
     /// Such a file has to be refused before it is opened, because opening it would wait for a download. Nobody may open
     /// these ones, so trying would show as `noAccess`.
     @Test func aFileThatIsOnlyOnlineIsNotReadUntilItIsBack() async throws {
@@ -315,12 +335,9 @@ import Testing
             }
             // Downloaded.
             try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
-            // Going back has started a look at every file. While that is under way, another one is not begun.
-            let deadline = ContinuousClock.now + .seconds(10)
-            repeat {
-                await model.lookForFiles()
-                try await Task.sleep(for: .milliseconds(5))
-            } while !model.troubles.isEmpty && ContinuousClock.now < deadline
+            // Going back has started a look at every file. To that one the file stays online, as the stand-ins belong to its task.
+            while model.isLookingForFiles { try await Task.sleep(for: .milliseconds(5)) }
+            await model.lookForFiles()
             #expect(model.troubles.isEmpty)
             _ = try await Assembly(model.clips)
         }
@@ -589,6 +606,43 @@ import Testing
         #expect(third.typedName == nil)
         third.startNewVideo()
         #expect(offer(after: third) == nil)
+    }
+
+    /// The video is saved. Then the user goes back and only gives it another name.
+    @Test func aNewNameAfterSavingIsKept() async throws {
+        let first = openApp()
+        _ = try await workOnSomething(in: first)
+        first.name = "Tết"
+        let movies = folder.url.appending(path: "Movies")
+        try FileManager.default.createDirectory(at: movies, withIntermediateDirectories: true)
+        first.save(to: .init(folder: movies, name: "Tết"))
+        first.name = "Tết ở quê" // even while the other one is being saved
+        while first.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        guard case .done(let url) = first.saving else { Issue.record("not saved"); return }
+        #expect(!first.wouldLoseWork && FileManager.default.fileExists(atPath: file.path))
+        first.goBack(to: .preview)
+        first.name = "Tết"
+        #expect(!first.wouldLoseWork && !FileManager.default.fileExists(atPath: file.path)) // exactly what is saved
+        first.name = "Tết ở quê"
+        #expect(offer(after: first)?.clips.map(\.moments) == first.clips.map(\.moments))
+        let second = try await carryOnInNewApp()
+        #expect(second.name == "Tết ở quê")
+        second.save(to: .init(folder: movies, name: "Tết ở quê"))
+        while second.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(offer(after: second) == nil)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    /// Where nothing can be kept, closing has to ask.
+    @Test func aNewNameThatCannotBeKeptIsNotLostSilently() async throws {
+        let first = openApp(), model = openApp() // the second one may not write
+        _ = try await workOnSomething(in: model)
+        model.save(to: .init(folder: folder.url, name: "Tết"))
+        while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(!model.wouldLoseWork)
+        model.name = "Tết ở quê"
+        #expect(model.wouldLoseWork)
+        close(first)
     }
 
     /// What version 1.1 left behind has no name in it.

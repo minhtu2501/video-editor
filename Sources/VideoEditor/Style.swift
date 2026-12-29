@@ -212,9 +212,10 @@ extension View {
     }
 }
 
-/// Moves things on screen, unless the user has asked the Mac for less motion.
+/// Moves things on screen, unless the user has asked the Mac for less motion. VoiceOver needs them in their place at once.
 @MainActor func animated(_ animation: Animation = .default, _ body: () -> Void) {
-    withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : animation, body)
+    let mac = NSWorkspace.shared
+    withAnimation(mac.accessibilityDisplayShouldReduceMotion || mac.isVoiceOverEnabled ? nil : animation, body)
 }
 
 extension CMTime {

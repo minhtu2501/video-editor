@@ -14,6 +14,7 @@ struct SaveView: View {
                 case .working(let fraction): working(fraction)
                 case .done(let url): done(url)
                 case .failed(let error): failed(error)
+                case .gone(let url): gone(url)
                 case nil: EmptyView()
                 }
             }
@@ -38,7 +39,7 @@ struct SaveView: View {
     }
 
     @ViewBuilder private func done(_ url: URL) -> some View {
-        Thumbnail(clip: Clip(media: .video(url), duration: .zero, pictureStarts: []))
+        Group { if let video = model.savedVideo { Thumbnail(clip: video) } }
             .frame(width: isCompact ? 180 : 240)
             .overlay(alignment: .bottomTrailing) {
                 Image(systemName: "checkmark.circle.fill")
@@ -52,11 +53,11 @@ struct SaveView: View {
         Text("It is saved in the folder “\(url.deletingLastPathComponent().folderName)” with the name “\(url.friendlyName)”.")
             .textStyle(.body).fixedSize(horizontal: false, vertical: true)
         Flow {
-            Button { NSWorkspace.shared.open(url) } label: { Label("Watch Video", systemImage: "play.fill") }
+            Button { if model.isSavedVideoThere() { NSWorkspace.shared.open(url) } } label: { Label("Watch Video", systemImage: "play.fill") }
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)
             SendButton(url: url)
-            Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Label("Show in Finder", systemImage: "folder") }
+            Button { if model.isSavedVideoThere() { NSWorkspace.shared.activateFileViewerSelecting([url]) } } label: { Label("Show in Finder", systemImage: "folder") }
                 .buttonStyle(.big())
         }
         Text("To send it with Zalo or another chat app, press “Show in Finder” and drag the video into the chat.")
@@ -68,12 +69,26 @@ struct SaveView: View {
             Button { isAskingToStartNew = true } label: { Label("Make Another Video", systemImage: "plus") }
                 .buttonStyle(.big())
         }
-        .sheet(isPresented: $isAskingToStartNew) { startNew(url) }
+        .sheet(isPresented: $isAskingToStartNew) {
+            startNew("The video “\(url.friendlyName)” is saved and stays where it is. The list of photos and videos will be empty again, and you can no longer go back and change this video.")
+        }
     }
 
-    private func startNew(_ url: URL) -> some View {
-        Question(title: "Do you want to make another video?",
-                 text: "The video “\(url.friendlyName)” is saved and stays where it is. The list of photos and videos will be empty again, and you can no longer go back and change this video.") {
+    /// Someone may have moved the video on purpose, so this does not call it lost.
+    @ViewBuilder private func gone(_ url: URL) -> some View {
+        Text("The video is no longer where it was saved.").textStyle(.title)
+        Warning(text: Text("It was in the folder “\(url.deletingLastPathComponent().folderName)” with the name “\(url.friendlyName)”. It may have been moved, renamed or deleted."))
+        Text("If you cannot find it, save it again. Everything you chose is still here.").textStyle(.body)
+        saveAgain
+        Button { isAskingToStartNew = true } label: { Label("Make Another Video", systemImage: "plus") }
+            .buttonStyle(.big())
+            .sheet(isPresented: $isAskingToStartNew) {
+                startNew("The list of photos and videos will be empty again, and you can no longer go back and change this video.")
+            }
+    }
+
+    private func startNew(_ text: LocalizedStringKey) -> some View {
+        Question(title: "Do you want to make another video?", text: text) {
             Button("Stay Here") { isAskingToStartNew = false }
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)
@@ -95,15 +110,19 @@ struct SaveView: View {
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)
         } else {
-            // Trying again is a new decision about where the video goes, so it looks the same as the first one.
-            NameAndFolder()
-            Flow {
-                Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
-                    .buttonStyle(.big())
-                Button { model.save() } label: { Label("Save Finished Video", systemImage: "square.and.arrow.down") }
-                    .buttonStyle(.big(.primary))
-                    .keyboardShortcut(.defaultAction)
-            }
+            saveAgain
+        }
+    }
+
+    /// Trying again is a new decision about where the video goes, so it looks the same as the first one.
+    @ViewBuilder private var saveAgain: some View {
+        NameAndFolder()
+        Flow {
+            Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
+                .buttonStyle(.big())
+            Button { model.save() } label: { Label("Save Finished Video", systemImage: "square.and.arrow.down") }
+                .buttonStyle(.big(.primary))
+                .keyboardShortcut(.defaultAction)
         }
     }
 
@@ -121,6 +140,8 @@ struct SaveView: View {
             "One of your photos or videos is not the same as before. Go back to the list to see which one."
         case ClipProblem.notOnThisMac:
             "One of your photos or videos is still stored online. Go back to the list to see which one, and how to get it onto this Mac."
+        case is ClipProblem:
+            "One of your photos or videos cannot be used. Go back to the list to see which one."
         default:
             "Something went wrong while saving. Please try again."
         }
@@ -129,11 +150,15 @@ struct SaveView: View {
 
 /// Opens what macOS offers for sending a file: AirDrop, Mail, Messages and whatever else is set up.
 private struct SendButton: View {
+    @Environment(AppModel.self) private var model
     let url: URL
     @State private var place = NSView()
 
     var body: some View {
-        Button { NSSharingServicePicker(items: [url]).show(relativeTo: place.bounds, of: place, preferredEdge: .minY) } label: {
+        Button {
+            guard model.isSavedVideoThere() else { return }
+            NSSharingServicePicker(items: [url]).show(relativeTo: place.bounds, of: place, preferredEdge: .minY)
+        } label: {
             Label("Send Video", systemImage: "square.and.arrow.up")
         }
         .buttonStyle(.big())

@@ -14,28 +14,30 @@ struct PreviewView: View {
                     (part ?? Text(verbatim: " ")).textStyle(.heading).lineLimit(1).truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     PlayerScreen(loadingMessage: "Getting your video ready to watch…")
-                    SeekBar(duration: player.duration, part: part) { width in
-                        // A line wherever a new part starts.
-                        ZStack(alignment: .leading) {
-                            ForEach(player.pieces.dropFirst(), id: \.start.seconds) { piece in
-                                Rectangle().fill(Palette.ink.color)
-                                    .frame(width: 3)
-                                    .offset(x: width * piece.start.seconds / max(player.duration.seconds, 0.001) - 1.5)
+                    if !player.hasFailed { // then they would do nothing, and what went wrong needs the room
+                        SeekBar(duration: player.duration, part: part) { width in
+                            // A line wherever a new part starts.
+                            ZStack(alignment: .leading) {
+                                ForEach(player.pieces.dropFirst(), id: \.start.seconds) { piece in
+                                    Rectangle().fill(Palette.ink.color)
+                                        .frame(width: 3)
+                                        .offset(x: width * piece.start.seconds / max(player.duration.seconds, 0.001) - 1.5)
+                                }
                             }
                         }
-                    }
-                    Flow {
-                        PlayPauseButton()
-                        Button { player.startOver() } label: { Label("From Start", systemImage: "backward.end.fill") }
-                        if player.pieces.count > 1 {
-                            Button { player.showPiece(-1) } label: { Label("Previous Part", systemImage: "backward.fill") }
-                                .disabled(player.currentPiece == 0)
-                            Button { player.showPiece(1) } label: { Label("Next Part", systemImage: "forward.fill") }
-                                .disabled(player.currentPiece == player.pieces.count - 1)
+                        Flow {
+                            PlayPauseButton()
+                            FromStartButton()
+                            if player.pieces.count > 1 {
+                                Button { player.showPiece(-1) } label: { Label("Previous Part", systemImage: "backward.fill") }
+                                    .disabled(player.currentPiece == 0)
+                                Button { player.showPiece(1) } label: { Label("Next Part", systemImage: "forward.fill") }
+                                    .disabled(player.currentPiece == player.pieces.count - 1)
+                            }
                         }
+                        .buttonStyle(.big())
+                        .disabled(!isReady)
                     }
-                    .buttonStyle(.big())
-                    .disabled(!isReady)
                 }
                 .padding(.horizontal, 28).padding(.vertical, gap)
             }

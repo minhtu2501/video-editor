@@ -10,7 +10,11 @@ final class AppModel {
         case choose, pick, preview, save
         static func < (one: Self, other: Self) -> Bool { one.rawValue < other.rawValue }
     }
-    enum Saving { case working(Double), done(URL), failed(any Error) }
+    enum Saving {
+        case working(Double), done(URL), failed(any Error)
+        /// It was saved here, but this file is no longer there, or it is another one.
+        case gone(URL)
+    }
     struct Rejection: Identifiable {
         let id = UUID()
         let url: URL
@@ -42,11 +46,15 @@ final class AppModel {
     let updates: UpdateModel
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
-    private var savedPlan: EditPlan?
+    /// What the user had decided when the last video was saved, its name included.
+    private var saved: (plan: EditPlan, name: String?)?
+    /// That video, to tell it from anything else that gets its name later.
+    private(set) var savedVideo: Clip?
     @ObservationIgnored private let unfinished: UnfinishedWork?
     /// Whether everything the user has decided would survive closing the app.
     private var isWorkKept = false
-    @ObservationIgnored private var isLookingForFiles = false
+    @ObservationIgnored private(set) var isLookingForFiles = false
+    @ObservationIgnored private var shouldLookAgain = false
 
     init(updates: UpdateModel = UpdateModel(), unfinished: UnfinishedWork? = nil) {
         self.updates = updates
@@ -71,7 +79,7 @@ final class AppModel {
     var isAskingAboutLastTime: Bool { workOfLastTime != nil || isLastWorkUnreadable }
     var canUndo: Bool { canEdit && session.canUndo }
     var isSaving: Bool { if case .working = saving { true } else { false } }
-    private var isFinished: Bool { clips.isEmpty || savedPlan == session.plan }
+    private var isFinished: Bool { clips.isEmpty || saved.map { $0.plan == session.plan && $0.name == typedName } == true }
     /// Whether closing now would lose something.
     var wouldLoseWork: Bool { isSaving || (!isFinished && !isWorkKept) }
     var isEverythingChosenKept: Bool { isFinished || isWorkKept }
@@ -203,7 +211,12 @@ final class AppModel {
 
     /// Only back to what is done already. Going on is what the large button of each screen is for.
     func canGoBack(to earlier: Step) -> Bool {
-        isDone(earlier) && !isSaving && !isOpeningFiles && !updates.isBusy
+        isDone(earlier) && !isSaving && !isOpeningFiles && !updates.isBusy && (!hasFileStoppedSaving || earlier == .choose)
+    }
+
+    /// Only the list can put that right.
+    private var hasFileStoppedSaving: Bool {
+        if step == .save, case .failed(let error) = saving { error is ClipProblem } else { false }
     }
 
     func goBack(to earlier: Step) { if canGoBack(to: earlier) { show(earlier) } }
@@ -231,9 +244,7 @@ final class AppModel {
     }
 
     func goBackAndChange() {
-        // A file that got in the way of saving can only be put right in the list.
-        if step == .save, case .failed(let error) = saving, error is ClipProblem { return show(.choose) }
-        show(videos.isEmpty ? .choose : .pick)
+        show(videos.isEmpty || hasFileStoppedSaving ? .choose : .pick)
     }
 
     func startNewVideo() {
@@ -275,11 +286,20 @@ final class AppModel {
         isLastWorkUnreadable = false
     }
 
-    /// Files can go, come back, or be changed at any time.
+    /// Files can go, come back, or be changed at any time, also while the app is looking at them. Then it looks once more.
     func lookForFiles() async {
-        guard step == .choose, !isOpeningFiles, !isLookingForFiles else { return }
+        shouldLookAgain = true
+        guard !isLookingForFiles else { return }
         isLookingForFiles = true
         defer { isLookingForFiles = false }
+        while shouldLookAgain {
+            shouldLookAgain = false
+            await lookOnce()
+        }
+    }
+
+    private func lookOnce() async {
+        guard step == .choose, !isOpeningFiles else { return }
         let isSomethingWrong = hasFailed
         let news = await reopen(clips.filter { isSomethingWrong || troubles[$0.id] != nil || !$0.isFileUntouched })
         // Anything else is only marked in the list.
@@ -399,16 +419,17 @@ final class AppModel {
         guard !isSaving else { return }
         saving = .working(0)
         show(.save)
-        let plan = session.plan
+        let plan = session.plan, name = typedName
         saveTask = Task {
             let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
                                                                  reason: "Saving a video")
             defer { ProcessInfo.processInfo.endActivity(activity) }
             do {
                 let url = try await MovieSaver.save(plan.clips, to: destination) { fraction in
-                    Task { @MainActor in self.saved(fraction) }
+                    Task { @MainActor in self.show(progress: fraction) }
                 }
-                savedPlan = plan
+                savedVideo = Clip(saved: url)
+                saved = (plan, name)
                 keepWork()
                 saving = .done(url)
                 announce(String(localized: "Your video is ready!"))
@@ -423,7 +444,19 @@ final class AppModel {
         }
     }
 
-    private func saved(_ fraction: Double) {
+    /// Before anything is done with the saved video: is it still the one that was saved? If not, what the user had decided
+    /// is unfinished again, so that it can be saved once more.
+    func isSavedVideoThere() -> Bool {
+        guard case .done(let url) = saving else { return false }
+        if savedVideo?.isFileTheSame == true { return true }
+        saved = nil
+        keepWork()
+        saving = .gone(url)
+        announce(String(localized: "The video is no longer where it was saved."))
+        return false
+    }
+
+    private func show(progress fraction: Double) {
         guard case .working(let before) = saving else { return }
         saving = .working(fraction)
         if let milestone = Milestone(reached: fraction, after: before) { announce(String(localized: milestone.text)) }

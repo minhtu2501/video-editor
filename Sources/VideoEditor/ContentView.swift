@@ -90,7 +90,7 @@ private struct StepLabel: View {
             .background(isCurrent ? Palette.surface.color : .clear, in: shape)
             .overlay { if isCurrent { shape.strokeBorder(Palette.ink.color, lineWidth: 2) } }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title)
+            .accessibilityLabel(model.isDone(step) ? Text("\(title), done") : title)
             .accessibilityAddTraits(isCurrent ? .isSelected : [])
         }
     }
@@ -201,15 +201,20 @@ private struct RejectionSheet: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
             // The buttons below stay on the screen, also on a small one.
-            .frame(height: min(height, max(120, room - 64 - 245 * scale)))
+            .frame(height: min(height, max(120, room - 64 - (model.isAboutLastTime ? 205 : 245) * scale)))
             if model.isAboutLastTime {
-                Text("Everything else is as you left it. If a photo or video is marked in your list, choose it again, or remove it.")
-                    .textStyle(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Go to the List") { model.rejections = [] }
-                    .buttonStyle(.big(.primary))
-                    .keyboardShortcut(.defaultAction)
-                    .focused($leadsOn)
+                // Next to each other, which leaves more room for the list.
+                HStack(spacing: 24) {
+                    Text("Everything else is as you left it. If a photo or video is marked in your list, choose it again, or remove it.")
+                        .textStyle(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Go to the List") { model.rejections = [] }
+                        .buttonStyle(.big(.primary))
+                        .fixedSize()
+                        .keyboardShortcut(.defaultAction)
+                        .focused($leadsOn)
+                }
             } else {
                 Text("What you already added is still here.").textStyle(.body)
                 Flow(ends: .apart) {

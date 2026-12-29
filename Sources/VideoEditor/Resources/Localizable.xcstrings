@@ -19,6 +19,23 @@
         }
       }
     },
+    "%@, done" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, done"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, đã xong"
+          }
+        }
+      }
+    },
     "%@, done. Go back to it" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -121,6 +138,23 @@
         }
       }
     },
+    "Ahead (short)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahead"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tới"
+          }
+        }
+      }
+    },
     "Ahead 5 Seconds" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -151,6 +185,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sắp xong…"
+          }
+        }
+      }
+    },
+    "Back (short)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lùi"
           }
         }
       }
@@ -750,6 +801,23 @@
         }
       }
     },
+    "If you cannot find it, save it again. Everything you chose is still here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you cannot find it, save it again. Everything you chose is still here."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nếu không tìm thấy, hãy lưu lại lần nữa. Những gì đã chọn vẫn còn nguyên."
+          }
+        }
+      }
+    },
     "If you close now, everything you chose will be lost. Your original photos and videos stay safe." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -831,6 +899,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Đã lưu vào thư mục “%1$@” với tên “%2$@”."
+          }
+        }
+      }
+    },
+    "It was in the folder “%@” with the name “%@”. It may have been moved, renamed or deleted." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was in the folder “%1$@” with the name “%2$@”. It may have been moved, renamed or deleted."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video từng nằm trong thư mục “%1$@” với tên “%2$@”. Có thể video đã được chuyển đi, đổi tên hoặc bị xóa."
           }
         }
       }
@@ -1260,6 +1345,23 @@
         }
       }
     },
+    "One of your photos or videos cannot be used. Go back to the list to see which one." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One of your photos or videos cannot be used. Go back to the list to see which one."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Có một ảnh hoặc video không dùng được. Hãy về danh sách để xem đó là mục nào."
+          }
+        }
+      }
+    },
     "One of your photos or videos is no longer where it was. Put it back, or go back and remove it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1579,6 +1681,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Phát"
+          }
+        }
+      }
+    },
+    "Play From Start" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play From Start"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phát từ đầu"
           }
         }
       }
@@ -2297,6 +2416,23 @@
         }
       }
     },
+    "The list of photos and videos will be empty again, and you can no longer go back and change this video." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The list of photos and videos will be empty again, and you can no longer go back and change this video."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Danh sách ảnh và video sẽ trống trở lại, và bạn không quay lại sửa video này được nữa."
+          }
+        }
+      }
+    },
     "The update did not finish. Please ask someone to install the app again. Your earlier version is not lost." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2327,6 +2463,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Không thể lưu thẳng video vào chỗ này, ví dụ như USB. Hãy lưu vào thư mục Phim (Movies) trước, rồi chép sang."
+          }
+        }
+      }
+    },
+    "The video is no longer where it was saved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The video is no longer where it was saved."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video không còn ở chỗ đã lưu."
           }
         }
       }

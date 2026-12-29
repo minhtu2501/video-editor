@@ -2,9 +2,19 @@ import EditorCore
 import SwiftUI
 
 struct ChooseView: View {
+    /// Where VoiceOver goes when the button it was on is no longer there.
+    enum Spot: Hashable { case start, clip(Clip.ID) }
+
     @Environment(AppModel.self) private var model
+    @AccessibilityFocusState private var spoken: Spot?
 
     var body: some View {
+        screen.onChange(of: model.clips.isEmpty) { _, isEmpty in
+            if isEmpty { Task { spoken = .start } }
+        }
+    }
+
+    @ViewBuilder private var screen: some View {
         if model.updates.isBusy {
             Fitting { UpdateProgress(updates: model.updates).frame(maxWidth: .infinity, maxHeight: .infinity) }
         } else if model.isOpeningFiles {
@@ -33,6 +43,7 @@ struct ChooseView: View {
                     Label("Choose Photos and Videos", systemImage: "folder").textStyle(.title).padding(16)
                 }
                 .buttonStyle(.big(.primary))
+                .accessibilityFocused($spoken, equals: .start)
                 .keyboardShortcut(.defaultAction)
             }
         } else {
@@ -42,7 +53,7 @@ struct ChooseView: View {
                         .padding(.horizontal, 28).padding(.vertical, 10)
                     Divider()
                 }
-                ClipList()
+                ClipList(spoken: $spoken)
                 Divider()
                 BottomBar {
                     Button { model.chooseFiles() } label: { Label("Add More Photos and Videos", systemImage: "plus") }
@@ -124,8 +135,7 @@ private struct ClipList: View {
     /// Where the cards on screen are, seen from the top left corner of the list.
     @State private var frames: [Clip.ID: CGRect] = [:]
     @State private var height: CGFloat = 0
-    /// Where VoiceOver goes when the button it was on is no longer there.
-    @AccessibilityFocusState private var spoken: Clip.ID?
+    let spoken: AccessibilityFocusState<ChooseView.Spot?>.Binding
 
     private var target: Clip.ID? {
         guard let dragged, let found = card(at: pointer), found != dragged else { return nil }
@@ -147,14 +157,18 @@ private struct ClipList: View {
         if [model.clips.first?.id, model.clips.last?.id].contains(clip.id) { speak(clip.id) }
     }
 
-    private func remove(_ clip: Clip) {
+    private func remove(_ clip: Clip, _ scroller: ScrollViewProxy) {
         let next = model.session.plan.neighbor(of: clip.id)
-        animated { model.remove(clip) }
-        speak(next)
+        animated {
+            model.remove(clip)
+            // Only what is on screen can be spoken. Without another one the start screen comes back and takes over.
+            if let next { scroller.scrollTo(next) }
+        }
+        if let next { speak(next) }
     }
 
     /// Once the list looks the way it will.
-    private func speak(_ id: Clip.ID?) { Task { spoken = id } }
+    private func speak(_ id: Clip.ID) { Task { spoken.wrappedValue = .clip(id) } }
 
     private func card(at point: CGPoint) -> Clip.ID? { frames.first { $0.value.insetBy(dx: 0, dy: -8).contains(point) }?.key }
 
@@ -166,7 +180,7 @@ private struct ClipList: View {
                     ForEach(model.clips) { clip in
                         ClipCard(clip: clip, number: model.number(of: clip.id), problem: model.troubles[clip.id],
                                  isFirst: clip.id == model.clips.first?.id, isLast: clip.id == model.clips.last?.id,
-                                 spoken: $spoken, move: { move(clip, by: $0, scroller) }, remove: { remove(clip) })
+                                 spoken: spoken, move: { move(clip, by: $0, scroller) }, remove: { remove(clip, scroller) })
                             .overlay(alignment: isAfterTarget ? .bottom : .top) {
                                 if clip.id == target {
                                     // In the middle of the gap between two cards.
@@ -189,7 +203,10 @@ private struct ClipList: View {
                         pointer = drag.location
                     }
                     .onEnded { _ in
-                        if let dragged, let target { animated { model.move(dragged, toPlaceOf: target) } }
+                        if let dragged, let target {
+                            animated { model.move(dragged, toPlaceOf: target) }
+                            speak(dragged)
+                        }
                         dragged = nil
                     })
             }
@@ -257,7 +274,7 @@ private struct ClipCard: View {
     let problem: ClipProblem?
     let isFirst: Bool
     let isLast: Bool
-    let spoken: AccessibilityFocusState<Clip.ID?>.Binding
+    let spoken: AccessibilityFocusState<ChooseView.Spot?>.Binding
     let move: (Int) -> Void
     let remove: () -> Void
 
@@ -280,7 +297,7 @@ private struct ClipCard: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityFocused(spoken, equals: clip.id)
+                .accessibilityFocused(spoken, equals: .clip(clip.id))
                 if let problem {
                     problemButtons(problem)
                 } else if clip.isPhoto {

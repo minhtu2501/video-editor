@@ -18,17 +18,19 @@ struct PickView: View {
                                 heading(for: clip, index: index)
                                 PlayerScreen(loadingMessage: "Opening your video…")
                                     .overlay(alignment: .topLeading) { keepingNow(clip) }
-                                SeekBar(duration: clip.duration) { width in
-                                    // The kept parts, in green.
-                                    ZStack(alignment: .leading) {
-                                        ForEach(Array(clip.keptRanges.enumerated()), id: \.offset) { _, range in
-                                            Rectangle().fill(Palette.kept.color)
-                                                .frame(width: max(4, width * range.duration.seconds / clip.duration.seconds))
-                                                .offset(x: width * range.start.seconds / clip.duration.seconds)
+                                if !model.player.hasFailed { // then they would do nothing, and what went wrong needs the room
+                                    SeekBar(duration: clip.duration) { width in
+                                        // The kept parts, in green.
+                                        ZStack(alignment: .leading) {
+                                            ForEach(Array(clip.keptRanges.enumerated()), id: \.offset) { _, range in
+                                                Rectangle().fill(Palette.kept.color)
+                                                    .frame(width: max(4, width * range.duration.seconds / clip.duration.seconds))
+                                                    .offset(x: width * range.start.seconds / clip.duration.seconds)
+                                            }
                                         }
                                     }
+                                    playingButtons
                                 }
-                                playingButtons
                             }
                             .padding(.top, gap).padding(.bottom, ring)
                         }
@@ -78,16 +80,32 @@ struct PickView: View {
     }
 
     private var playingButtons: some View {
-        let player = model.player
-        return Flow {
-            PlayPauseButton()
-            Button { player.goBack(seconds: 5) } label: { Label("Back 5 Seconds", systemImage: "gobackward.5") }
-            Button { player.goBack(seconds: -5) } label: { Label("Ahead 5 Seconds", systemImage: "goforward.5") }
-            Button { player.startOver() } label: { Label("From Start", systemImage: "backward.end.fill") }
+        // In a low window a second line would push something out of sight, so there the names get shorter first.
+        // The pictures on the buttons say "5" as well.
+        Group {
+            if isCompact {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { playingButtons(isShort: false) }
+                    HStack(spacing: 12) { playingButtons(isShort: true) }
+                    HStack(spacing: 6) { playingButtons(isShort: true) }
+                }
+            } else {
+                Flow { playingButtons(isShort: false) }
+            }
         }
         .buttonStyle(.big())
-        .disabled(player.state != .ready)
+        .disabled(model.player.state != .ready)
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private func playingButtons(isShort: Bool) -> some View {
+        let player = model.player
+        PlayPauseButton()
+        Button { player.goBack(seconds: 5) } label: { Label(isShort ? "Back (short)" : "Back 5 Seconds", systemImage: "gobackward.5") }
+            .accessibilityLabel("Back 5 Seconds")
+        Button { player.goBack(seconds: -5) } label: { Label(isShort ? "Ahead (short)" : "Ahead 5 Seconds", systemImage: "goforward.5") }
+            .accessibilityLabel("Ahead 5 Seconds")
+        FromStartButton()
     }
 
     private var keepingButtons: some View {
