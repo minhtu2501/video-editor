@@ -38,9 +38,10 @@ import Testing
             [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
         let reader = try AVAssetReader(asset: asset)
         reader.add(output)
-        reader.startReading()
+        #expect(reader.startReading())
         var pictures: [CVPixelBuffer] = []
         while let sample = output.copyNextSampleBuffer() { if let picture = sample.imageBuffer { pictures.append(picture) } }
+        #expect(reader.status == .completed)
         return pictures
     }
 
@@ -60,6 +61,19 @@ import Testing
     private func stripes(of picture: CVPixelBuffer) -> [Color] {
         let width = Double(CVPixelBufferGetWidth(picture)), height = Double(CVPixelBufferGetHeight(picture))
         return (0..<8).map { color(of: picture, x: (Double($0) + 0.5) * width / 8, y: height / 2) }
+    }
+
+    /// The pictures macOS hands over belong to macOS, which may show them again.
+    @Test func convertingLeavesTheSourcePictureAsItWas() throws {
+        let source = Marker(clip: 1, frame: 1).draw(size: CGSize(width: 64, height: 64), deep: true)
+        StoredColors.ordinary.label(source)
+        let before = CVBufferCopyAttachments(source, .shouldPropagate) as NSDictionary?
+        let hlg = StoredColors(primaries: kCVImageBufferColorPrimaries_ITU_R_2020 as String,
+                               transfer: kCVImageBufferTransferFunction_ITU_R_2100_HLG as String,
+                               matrix: kCVImageBufferYCbCrMatrix_ITU_R_2020 as String)
+        let converted = try ColorConverter().ordinary(source, storedIn: hlg)
+        #expect(converted !== source)
+        #expect(CVBufferCopyAttachments(source, .shouldPropagate) as NSDictionary? == before)
     }
 
     @Test func iPhoneLikeFilesReallyCarryDolbyVision() async throws {

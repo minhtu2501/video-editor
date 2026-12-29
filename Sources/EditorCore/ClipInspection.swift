@@ -56,12 +56,23 @@ extension SourceTracks {
         guard let atoms = CMFormatDescriptionGetExtension(
             format, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any]
         else { return false }
-        // Dolby Vision without a fallback other players understand would come out in wildly wrong colours.
-        if let dolby = (atoms["dvvC"] ?? atoms["dvcC"]) as? Data, dolby.count > 4, dolby[4] >> 4 == 0 { return false }
+        if let dolby = (atoms["dvvC"] ?? atoms["dvcC"]) as? Data, !hasFallback(dolby, transfer: StoredColors(format).transfer) { return false }
         // The second byte of either header names the profile; the listed ones are the everyday ones.
         if let header = atoms["avcC"] as? Data, header.count > 1 { return [66, 77, 88, 100].contains(header[1]) }
         if let header = atoms["hvcC"] as? Data, header.count > 1 { return [1, 2, 3].contains(header[1] & 0x1F) }
         return false
+    }
+
+    /// This app, like most players, shows Dolby Vision without Dolby's additions. That only works when the file is made
+    /// for it, and says the same about its colours in both places.
+    private static func hasFallback(_ dolby: Data, transfer: String) -> Bool {
+        guard dolby.count > 4 else { return false }
+        switch dolby[4] >> 4 {
+        case 1: return transfer == kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String
+        case 2: return transfer == kCVImageBufferTransferFunction_ITU_R_709_2 as String
+        case 4: return transfer == kCVImageBufferTransferFunction_ITU_R_2100_HLG as String
+        default: return false
+        }
     }
 
     private static func isOrdinarySound(_ format: CMFormatDescription) -> Bool {

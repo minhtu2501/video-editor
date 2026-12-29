@@ -79,12 +79,14 @@ import UniformTypeIdentifiers
         #expect(await problem(with: try fixture.write(in: folder)) == expected, "\(name)")
     }
 
-    /// Some Dolby Vision files cannot be shown without Dolby's own colours. iPhones do not make them.
-    @Test func dolbyVisionWithoutAnOrdinaryFallbackIsTurnedDown() async throws {
+    /// Some Dolby Vision files cannot be shown without Dolby's own colours. iPhones do not make them. Others say one
+    /// thing about their colours in one place and something else in another.
+    @Test(arguments: [(5, 0), (8, 1), (8, 2), (8, 3)])
+    func dolbyVisionWithoutAFittingFallbackIsTurnedDown(profile: UInt8, fallback: UInt8) async throws {
         let url = try await Fixture(frames: 10, codec: .hevc, light: .hlg).write(in: folder)
         var file = try Data(contentsOf: url)
         let label = try #require(file.range(of: Data("dvvC".utf8))).upperBound
-        file.replaceSubrange(label..<label + 5, with: [1, 0, 5 << 1, 0b101, 0]) // profile 5, compatible with nothing
+        file.replaceSubrange(label..<label + 5, with: [1, 0, profile << 1, 0b101, fallback << 4])
         try file.write(to: url)
         #expect(await problem(with: url) == .unsupported)
     }

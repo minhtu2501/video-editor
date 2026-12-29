@@ -150,29 +150,39 @@ extension AVMutableCompositionTrack {
 }
 
 /// Apple's own colour conversion, the one its video export uses.
-private final class ColorConverter {
+final class ColorConverter {
     private var session: VTPixelTransferSession?
     private var pool: (buffers: CVPixelBufferPool, width: Int, height: Int)?
 
     func ordinary(_ picture: CVPixelBuffer, storedIn colors: StoredColors) throws -> CVPixelBuffer {
         if colors == .ordinary { return picture }
+        // The picture belongs to macOS, so it gets its own labels back afterwards.
+        let labels = CVBufferCopyAttachments(picture, .shouldPropagate)
+        defer {
+            if let labels { CVBufferSetAttachments(picture, labels, .shouldPropagate) }
+        }
         colors.label(picture)
         let result = try emptyPicture(like: picture)
-        let status = VTPixelTransferSessionTransferImage(try preparedSession(), from: picture, to: result)
-        guard status == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        try check(VTPixelTransferSessionTransferImage(try preparedSession(), from: picture, to: result))
         return result
+    }
+
+    private func check(_ status: OSStatus) throws {
+        guard status == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
     }
 
     private func preparedSession() throws -> VTPixelTransferSession {
         if let session { return session }
-        VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &session)
-        guard let session else { throw ClipProblem.unreadable }
+        var created: VTPixelTransferSession?
+        try check(VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &created))
+        guard let created else { throw ClipProblem.unreadable }
         for (key, value) in [(kVTPixelTransferPropertyKey_DestinationColorPrimaries, StoredColors.ordinary.primaries),
                              (kVTPixelTransferPropertyKey_DestinationTransferFunction, StoredColors.ordinary.transfer),
                              (kVTPixelTransferPropertyKey_DestinationYCbCrMatrix, StoredColors.ordinary.matrix)] {
-            VTSessionSetProperty(session, key: key, value: value as CFString)
+            try check(VTSessionSetProperty(created, key: key, value: value as CFString))
         }
-        return session
+        session = created
+        return created
     }
 
     private func emptyPicture(like picture: CVPixelBuffer) throws -> CVPixelBuffer {
