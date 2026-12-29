@@ -47,6 +47,7 @@ binary="$(swift build -c release --arch arm64 --product VideoEditor --show-bin-p
 mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
 cp "$binary" "$new/Contents/MacOS/"
 cp Sources/VideoEditor/Resources/Info.plist "$new/Contents/"
+cp Sources/VideoEditor/Resources/AppIcon.icns "$new/Contents/Resources/"
 for catalog in Localizable InfoPlist; do
     xcrun xcstringstool compile "Sources/VideoEditor/Resources/$catalog.xcstrings" --output-directory "$new/Contents/Resources"
 done

@@ -36,10 +36,12 @@ repair() { rm -rf "$box/broken"; }
 old_is_there='[ "$(cat "$app/Contents/marker")" = old ]'
 nothing_left='[ -z "$(find "$apps" build -maxdepth 1 -name ".*" -mindepth 1 2>/dev/null)" ]'
 
+# The file the app names as its icon is there, and is the one from the project. Follows the path of an app.
+has_icon() { cmp -s "$1/Contents/Resources/$(plutil -extract CFBundleIconFile raw "$1/Contents/Info.plist").icns" Sources/VideoEditor/Resources/AppIcon.icns; }
 nothing_elsewhere='[ -z "$(ls -A "$box/elsewhere")" ]'
 
 try scripts/install.sh
-check "installs into an empty home" '[ $? = 0 ] && codesign --verify "$app" && '"$nothing_left"
+check "installs into an empty home, with its icon" '[ $? = 0 ] && codesign --verify "$app" && has_icon "$app" && '"$nothing_left"
 
 put_app com.minhtu2501.video-editor
 try scripts/install.sh
@@ -148,7 +150,7 @@ repair
 
 rm -rf "$release"
 try scripts/release.sh
-check "packs a zip that unpacks to a sound app" '[ $? = 0 ] && (cd "$release" && shasum -c My-Video.zip.sha256) && ditto -x -k "$zip" "$box/unpacked" && codesign --verify --strict "$box/unpacked/My Video.app" && [ "$(ls "$release" | wc -l)" -eq 2 ] && '"$nothing_left"
+check "packs a zip that unpacks to a sound app with its icon" '[ $? = 0 ] && (cd "$release" && shasum -c My-Video.zip.sha256) && ditto -x -k "$zip" "$box/unpacked" && codesign --verify --strict "$box/unpacked/My Video.app" && has_icon "$box/unpacked/My Video.app" && [ "$(ls "$release" | wc -l)" -eq 2 ] && '"$nothing_left"
 mkdir -p "$box/github"; cp -R "$release" "$box/github/release"
 
 echo mine > "$release/notes"
@@ -219,7 +221,7 @@ rm "$box/home/.curlrc"
 
 put_app com.minhtu2501.video-editor
 from_internet
-check "curl install: replaces an earlier copy" '[ $? = 0 ] && [ ! -e "$app/Contents/marker" ] && codesign --verify "$app" && '"$nothing_else"
+check "curl install: replaces an earlier copy, which had no icon" '[ $? = 0 ] && [ ! -e "$app/Contents/marker" ] && has_icon "$app" && codesign --verify "$app" && '"$nothing_else"
 
 put_app com.minhtu2501.video-editor "$version"
 from_internet
