@@ -21,15 +21,15 @@ enum MovieWriter {
     /// slow disk.
     static let patience = 60.0
 
-    /// With much else going on, macOS sometimes stops in the middle of handing over the pictures of a video, for good and
-    /// without an error, even with nothing of this app involved.
-    /// Whoever waits for the next one cannot be woken, so after `patience`, or shortly after a stop, that thread is left
-    /// behind and this throws all the same. It must then be expected to still have the file open.
-    static func write(_ assembly: Assembly, to url: URL, patience: Double = patience,
+    /// macOS can stop in the middle of handing over the pictures of a video, for good and without an error. The way of
+    /// reading used here has not been seen to do it, but the one before did (see `videoOutput`), and whoever waits for the
+    /// next picture cannot be woken. So after `patience`, or shortly after a stop, that thread is left behind and this throws
+    /// all the same. It must then be expected to still have the file open.
+    static func write(_ assembly: Assembly, to url: URL, patience: Double = patience, composer: Composer = Composer(),
                       progress: @escaping @Sendable (Double) -> Void, finishing: () -> Void = {}) async throws {
         try Task.checkCancellation()
         let pictureCount = assembly.pictureCount
-        let job = try Job(assembly, url: url)
+        let job = try Job(assembly, composer: composer, url: url)
         do {
             try await withTaskCancellationHandler {
                 async let pictures: Void = job.feed(job.videoInput, from: job.videoReader) {
@@ -61,28 +61,43 @@ enum MovieWriter {
         let audioInput: AVAssetWriterInput
         let videoReader: AVAssetReader
         let audioReader: AVAssetReader
-        private let videoOutput: AVAssetReaderVideoCompositionOutput
+        /// The pictures of the clips as they are, each with its own time. `AVAssetReaderVideoCompositionOutput` would choose them
+        /// and have them drawn, but with much else going on it now and then loses one, shows the next one in its place, or
+        /// stops for good.
+        private let videoOutput: AVAssetReaderTrackOutput
+        private let composer: Composer
+        private let shots: [Shot]
+        private let canvases: CVPixelBufferPool
         private let audioOutput: AVAssetReaderAudioMixOutput?
         private let soundFormat: CMAudioFormatDescription
 
         private var picturesWritten = 0
         private var currentPicture: CVPixelBuffer?
-        private var waitingPicture: (index: Int, image: CVPixelBuffer)?
+        private var waitingPicture: (start: CMTime, image: CVPixelBuffer)?
+        private var drawn: (shot: Shot, from: CVPixelBuffer?, image: CVPixelBuffer)?
         private var picturesAreOver = false
         private var samplesWritten = 0
         private var waitingSound: (start: Int, data: Data)?
         private var soundIsOver = false
 
-        init(_ assembly: Assembly, url: URL) throws {
+        init(_ assembly: Assembly, composer: Composer, url: URL) throws {
             let composition = assembly.composition
             videoReader = try AVAssetReader(asset: composition)
             audioReader = try AVAssetReader(asset: composition)
-            videoOutput = AVAssetReaderVideoCompositionOutput(
-                videoTracks: composition.tracks(withMediaType: .video),
-                videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
-            videoOutput.videoComposition = assembly.videoComposition
+            guard let video = composition.tracks(withMediaType: .video).first else { throw ClipProblem.unreadable }
+            videoOutput = AVAssetReaderTrackOutput(track: video, outputSettings: composer.sourcePixelBufferAttributes)
             videoOutput.alwaysCopiesSampleData = false
             videoReader.add(videoOutput)
+            self.composer = composer
+            shots = assembly.shots
+            var canvases: CVPixelBufferPool?
+            CVPixelBufferPoolCreate(nil, nil, [
+                kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                kCVPixelBufferWidthKey: assembly.pictureSize.width, kCVPixelBufferHeightKey: assembly.pictureSize.height,
+                kCVPixelBufferIOSurfacePropertiesKey: [:],
+            ] as CFDictionary, &canvases)
+            guard let canvases else { throw SaveProblem.failed }
+            self.canvases = canvases
 
             let pcm: [String: Any] = [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2,
@@ -212,7 +227,8 @@ enum MovieWriter {
                         while self.failure == nil {
                             guard self.writer.status == .writing else { throw self.writer.error ?? SaveProblem.failed }
                             guard input.isReadyForMoreMediaData else { usleep(2000); continue }
-                            guard let sample = try next() else { input.markAsFinished(); break }
+                            // Whatever drawing leaves behind goes at once, not at the end of a long video.
+                            guard let sample = try autoreleasepool(invoking: next) else { input.markAsFinished(); break }
                             guard input.append(sample) else { throw self.writer.error ?? SaveProblem.failed }
                             self.lock.withLock { self.steps += 1 }
                         }
@@ -227,27 +243,39 @@ enum MovieWriter {
 
         func nextPicture(of count: Int, progress: (Double) -> Void) throws -> CMSampleBuffer? {
             guard picturesWritten < count else { return nil }
-            // The reader skips a picture when the clip still shows the previous one, so hold each until the next is due.
-            while !picturesAreOver, waitingPicture.map({ $0.index <= picturesWritten }) ?? true {
+            let now = CMTime(value: CMTimeValue(picturesWritten), timescale: 30)
+            // Each picture of a clip is on screen until the next one is due.
+            while !picturesAreOver, waitingPicture.map({ $0.start <= now }) ?? true {
                 if let waitingPicture { currentPicture = waitingPicture.image }
                 waitingPicture = nil
                 if let sample = videoOutput.copyNextSampleBuffer() {
                     guard let image = sample.imageBuffer else { throw SaveProblem.failed }
-                    waitingPicture = (Int(sample.presentationTimeStamp.convertScale(30, method: .default).value), image)
+                    waitingPicture = (sample.presentationTimeStamp, image)
                 } else {
                     guard videoReader.status != .failed else { throw videoReader.error ?? SaveProblem.failed }
                     picturesAreOver = true
                 }
             }
-            guard let image = currentPicture else { throw SaveProblem.failed }
-            let timing = CMSampleTimingInfo(duration: Assembly.frameDuration,
-                                            presentationTimeStamp: CMTime(value: CMTimeValue(picturesWritten), timescale: 30),
-                                            decodeTimeStamp: .invalid)
+            guard let shot = shots.last(where: { $0.timeRange.start <= now }) else { throw SaveProblem.failed }
+            let image = try draw(shot)
+            let timing = CMSampleTimingInfo(duration: Assembly.frameDuration, presentationTimeStamp: now, decodeTimeStamp: .invalid)
             picturesWritten += 1
             // One that was left behind has nothing to tell any more.
             if failure == nil { progress(Double(picturesWritten) / Double(count)) }
             return try CMSampleBuffer(imageBuffer: image, formatDescription: CMVideoFormatDescription(imageBuffer: image),
                                       sampleTiming: timing)
+        }
+
+        /// The same picture is only drawn once, however long it is on screen: a photo, or a clip with few pictures.
+        private func draw(_ shot: Shot) throws -> CVPixelBuffer {
+            if let drawn, drawn.shot === shot, drawn.from === currentPicture { return drawn.image }
+            var canvas: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, canvases, &canvas)
+            guard let canvas else { throw SaveProblem.failed }
+            try composer.draw(shot, from: currentPicture, into: canvas)
+            StoredColors.ordinary.label(canvas)
+            drawn = (shot, currentPicture, canvas)
+            return canvas
         }
 
         /// The next stretch of sound: real sound where there is some, otherwise silence up to the next real sound.

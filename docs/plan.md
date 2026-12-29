@@ -57,7 +57,7 @@ The user never sees edit files or technical settings. Underneath the UI, kept mo
 
 - **Chosen stack**: **Native Swift + SwiftUI + AVFoundation**, targeting **Apple Silicon Macs (macOS 14+)**.
   - Pure Apple system frameworks: **no bundled FFmpeg dependency** and **no bundled speech/AI models** (if a future release ever ships FFmpeg or third-party media runtimes, review the exact build components and distribution arrangement before making license claims).
-  - Enables a **shared composition and video layout** (`AVMutableComposition` + `AVVideoComposition` with one compositor of the app's own) for both in-app preview (*watch without exporting first*) and export, plus native macOS VoiceOver and keyboard navigation. (macOS has no Dynamic Type for apps like this one; the README says how the text follows the Mac's setting.)
+  - Enables a **shared composition and video layout** (`AVMutableComposition` + `AVVideoComposition` with one compositor of the app's own) for both in-app preview (*watch without exporting first*) and export (which since 1.2 hands the pictures to that compositor itself, see the README), plus native macOS VoiceOver and keyboard navigation. (macOS has no Dynamic Type for apps like this one; the README says how the text follows the Mac's setting.)
 
 ### Target Clip Profiles & Hidden Engine Rules
 

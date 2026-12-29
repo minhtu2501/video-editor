@@ -13,10 +13,12 @@ public struct Assembly: @unchecked Sendable {
     public static let frameDuration = CMTime(value: 1, timescale: 30)
 
     public let composition: AVComposition
-    public internal(set) var videoComposition: AVVideoComposition
+    public let videoComposition: AVVideoComposition
     /// The kept parts in the order they are shown.
     public let pieces: [Piece]
     let pictureSize: CGSize
+    /// What is on screen, one after the other without a gap.
+    let shots: [Shot]
     /// How many pictures the result has.
     let pictureCount: Int
 
@@ -97,6 +99,7 @@ public struct Assembly: @unchecked Sendable {
         videoComposition.colorYCbCrMatrix = StoredColors.ordinary.matrix
         videoComposition.instructions = shots
         self.pictureSize = pictureSize
+        self.shots = shots
         self.pictureCount = pictureCount
         self.pieces = pieces
         self.composition = composition

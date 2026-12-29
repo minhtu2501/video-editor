@@ -31,12 +31,13 @@ final class Shot: NSObject, AVVideoCompositionInstructionProtocol, Sendable {
     }
 }
 
-/// Draws every picture of the result, for preview and saving alike: in ordinary colours, upright and whole on black.
+/// Draws every picture of the result, for preview and saving alike: in ordinary colours, upright and whole on black. The
+/// player asks for them through AVFoundation, `MovieWriter` by itself.
 ///
 /// macOS could do this by itself, but each time it starts converting HDR colours to ordinary ones, it leaves the first
 /// picture unconverted: a flash at every cut to an iPhone clip. So `Assembly` labels everything in the composition as
 /// ordinary, which makes macOS pass the stored colours on untouched, and they are converted here by their true label.
-final class Composer: NSObject, AVVideoCompositing, @unchecked Sendable {
+class Composer: NSObject, AVVideoCompositing, @unchecked Sendable {
     let sourcePixelBufferAttributes: [String: any Sendable]? = [kCVPixelBufferPixelFormatTypeKey as String: [
         kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
     ]]
@@ -58,25 +59,30 @@ final class Composer: NSObject, AVVideoCompositing, @unchecked Sendable {
     func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
 
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
-        lock.lock()
-        defer { lock.unlock() }
         do {
             guard let shot = request.videoCompositionInstruction as? Shot,
                   let result = request.renderContext.newPixelBuffer() else { throw ClipProblem.unreadable }
-            let picture: CVPixelBuffer
-            switch shot.content {
-            case .video(let trackID, let colors):
-                guard let source = request.sourceFrame(byTrackID: trackID) else { throw ClipProblem.unreadable }
-                picture = try converter.ordinary(source, storedIn: colors)
-            case .photo(let next):
-                picture = try self.picture(of: next)
-            }
-            let frame = CGRect(origin: .zero, size: request.renderContext.size)
-            context.render(Self.place(picture, by: shot.placement, in: frame), to: result, bounds: frame, colorSpace: nil)
+            try draw(shot, from: request.sourceTrackIDs.first.flatMap { request.sourceFrame(byTrackID: $0.int32Value) }, into: result)
             request.finish(withComposedVideoFrame: result)
         } catch {
             request.finish(with: error)
         }
+    }
+
+    /// `source` is what the video shows at that moment. A photo does not need it.
+    func draw(_ shot: Shot, from source: CVPixelBuffer?, into result: CVPixelBuffer) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        let picture: CVPixelBuffer
+        switch shot.content {
+        case .video(_, let colors):
+            guard let source else { throw ClipProblem.unreadable }
+            picture = try converter.ordinary(source, storedIn: colors)
+        case .photo(let next):
+            picture = try self.picture(of: next)
+        }
+        let frame = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(result), height: CVPixelBufferGetHeight(result))
+        context.render(Self.place(picture, by: shot.placement, in: frame), to: result, bounds: frame, colorSpace: nil)
     }
 
     private func picture(of next: Photo) throws -> CVPixelBuffer {

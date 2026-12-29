@@ -106,3 +106,5 @@ In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: 
 ### Why the engine writes the file itself
 
 `AVAssetExportSession` with the 1920x1080 preset was tried first, on the decoded output. Its pictures were exact, but its sound followed the source: 44.1 kHz stayed 44.1 kHz, mono stayed mono, a video without sound got no audio track, and sound stopped early when the last clip was silent. The plan asks for 48 kHz stereo with silence in the gaps, so `MovieWriter` uses `AVAssetReader` and `AVAssetWriter` instead.
+
+It reads the pictures of the clips as they are and has `Composer` draw them, instead of asking `AVAssetReaderVideoCompositionOutput` for finished ones. With much else going on (macOS 27.3.1, a load of 25 and more), that one lost a picture about once in several thousand short saves: it showed the next picture in its place, or stopped for good without an error. It did so with the compositor of AVFoundation too, without any code of this app. Should reading ever stop like this again, a save starts over once after a minute without progress, and Stop Saving never waits for it.

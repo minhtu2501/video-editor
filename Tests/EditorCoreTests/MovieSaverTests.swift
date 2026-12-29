@@ -120,10 +120,8 @@ import Testing
         let taken = destination.folder.appending(path: "My Video.mp4")
         try Data("someone else's".utf8).write(to: taken)
         let save = Task {
-            try await MovieSaver.save([clip], to: destination, patience: end == .stopping ? 1000 : 1.5, assembling: { clips in
-                var assembly = try await Assembly(clips)
-                if tries.next() == 1 || end != .secondTry { assembly.videoComposition = FallsSilent.instead(of: assembly.videoComposition) }
-                return assembly
+            try await MovieSaver.save([clip], to: destination, patience: end == .stopping ? 1000 : 1.5, composer: {
+                tries.next() == 1 || end != .secondTry ? FallsSilent() : Composer()
             }, progress: { _ in }) { _ in }
         }
         switch end {
@@ -155,41 +153,38 @@ import Testing
         func next() -> Int { lock.withLock { count += 1; return count } }
     }
 
-    /// Draws three pictures and then never answers again, until it is told to go on.
-    private final class FallsSilent: NSObject, AVVideoCompositing, @unchecked Sendable {
-        private static let lock = NSLock()
-        nonisolated(unsafe) private static var held: [(owner: FallsSilent, request: AVAsynchronousVideoCompositionRequest)] = []
-        static var isSilent: Bool { lock.withLock { !held.isEmpty } }
+    /// Draws three pictures and then never comes back, until it is told to go on.
+    private final class FallsSilent: Composer, @unchecked Sendable {
+        private static let lock = NSCondition()
+        nonisolated(unsafe) private static var waiting = 0, mayGoOn = false
+        static var isSilent: Bool { lock.withLock { waiting > 0 } }
 
-        static func instead(of composition: AVVideoComposition) -> AVVideoComposition {
-            let changed = composition.mutableCopy() as! AVMutableVideoComposition
-            changed.customVideoCompositorClass = Self.self
-            return changed
+        private var left = 3
+
+        override init() {
+            super.init()
+            Self.lock.withLock { Self.mayGoOn = false }
         }
 
         /// How many had been waiting.
         static func goOn() -> Int {
-            let held = lock.withLock {
-                defer { self.held = [] }
-                self.held.forEach { $0.owner.answers = .max }
-                return self.held
+            lock.withLock {
+                mayGoOn = true
+                lock.broadcast()
+                return waiting
             }
-            held.forEach { $0.owner.composer.startRequest($0.request) }
-            return held.count
         }
 
-        private let composer = Composer()
-        private var answers = 3
-        var sourcePixelBufferAttributes: [String: any Sendable]? { composer.sourcePixelBufferAttributes }
-        var requiredPixelBufferAttributesForRenderContext: [String: any Sendable] { composer.requiredPixelBufferAttributesForRenderContext }
-        func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
-        func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
-            let isAnswered = Self.lock.withLock {
-                guard answers > 0 else { Self.held.append((self, request)); return false }
-                answers -= 1
-                return true
+        override func draw(_ shot: Shot, from source: CVPixelBuffer?, into result: CVPixelBuffer) throws {
+            left -= 1
+            if left < 0 {
+                Self.lock.withLock {
+                    Self.waiting += 1
+                    while !Self.mayGoOn { Self.lock.wait() }
+                    Self.waiting -= 1
+                }
             }
-            if isAnswered { composer.startRequest(request) }
+            try super.draw(shot, from: source, into: result)
         }
     }
 
