@@ -5,6 +5,7 @@ import SwiftUI
 struct SaveView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.isCompact) private var isCompact
+    @State private var isAskingToStartNew = false
 
     var body: some View {
         Fitting {
@@ -61,8 +62,23 @@ struct SaveView: View {
         Flow(spacing: 24) {
             Button { model.goBackAndChange() } label: { Label("Go Back and Change", systemImage: "arrow.left") }
                 .buttonStyle(.big())
-            Button { model.startNewVideo() } label: { Label("Make Another Video", systemImage: "plus") }
+            Button { isAskingToStartNew = true } label: { Label("Make Another Video", systemImage: "plus") }
                 .buttonStyle(.big())
+        }
+        .sheet(isPresented: $isAskingToStartNew) { startNew(url) }
+    }
+
+    private func startNew(_ url: URL) -> some View {
+        Question(title: "Do you want to make another video?",
+                 text: "The video “\(url.friendlyName)” is saved and stays where it is. The list of photos and videos will be empty again, and you can no longer go back and change this video.") {
+            Button("Stay Here") { isAskingToStartNew = false }
+                .buttonStyle(.big(.primary))
+                .keyboardShortcut(.defaultAction)
+            Button("Make Another Video") {
+                isAskingToStartNew = false
+                model.startNewVideo()
+            }
+            .buttonStyle(.big())
         }
     }
 

@@ -67,7 +67,10 @@ final class UpdateModel {
                 state = .installed
                 quit()
             } catch {
-                state = .failed(release, error as? UpdateProblem ?? .exchange)
+                let problem = error as? UpdateProblem ?? .exchange
+                // Stopped by the user, who can still change their mind. Unless something needs to be told.
+                if Task.isCancelled, !problem.isAboutLostVersion { return state = .offered(release) }
+                state = .failed(release, problem)
                 announce(String(localized: "The app could not be updated"))
             }
         }
@@ -75,7 +78,7 @@ final class UpdateModel {
         await task.value
     }
 
-    /// For quitting in the middle of an update: leaves nothing half done.
+    /// For stopping an update, or quitting in the middle of it: leaves nothing half done.
     func stop() async {
         work?.cancel()
         await work?.value
@@ -99,6 +102,10 @@ final class UpdateModel {
     }
 }
 
+private extension UpdateProblem {
+    var isAboutLostVersion: Bool { if case .notRestored = self { true } else { false } }
+}
+
 /// Waits below the start screen until the user cares about it. Once work on a video has begun it is out of the way.
 struct UpdateOffer: View {
     let updates: UpdateModel
@@ -118,7 +125,9 @@ struct UpdateOffer: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 VStack(spacing: 8) {
-                    if !isProblem || updates.problem == .download {
+                    if case .notRestored(let place) = updates.problem {
+                        Button("Show the Earlier Version in Finder") { NSWorkspace.shared.activateFileViewerSelecting([place]) }
+                    } else if !isProblem || updates.problem == .download {
                         Button(isProblem ? "Try Again" : "Update") { Task { await updates.update() } }
                             .buttonStyle(.big(.primary, fillsWidth: true))
                     }
@@ -140,17 +149,26 @@ struct UpdateOffer: View {
         case nil: "Updating takes a moment, then the app opens again. Your photos and videos are not changed."
         case .download: "Nothing has changed, and you can keep using the app. Check the internet connection, then try again."
         case .wrongFile, .exchange, .launch: "Nothing has changed, and you can keep using the app. Please try again another day."
-        case .notRestored(let place): "The update did not finish. Please ask someone to install the app again. The earlier version is kept in “\(place.path)”."
+        case .notRestored: "The update did not finish. Please ask someone to install the app again. Your earlier version is not lost."
         }
     }
 }
 
 struct UpdateProgress: View {
+    let updates: UpdateModel
+    @State private var isStopping = false
+
     var body: some View {
         VStack(spacing: 20) {
             ProgressView().controlSize(.large)
             Text("Updating the app…").textStyle(.title)
             Text("Please leave this window open. The app opens again when it is done.").textStyle(.body)
+            Button("Stop Updating") {
+                isStopping = true
+                Task { await updates.stop() }
+            }
+            .buttonStyle(.big())
+            .disabled(isStopping || !updates.isWorking)
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)

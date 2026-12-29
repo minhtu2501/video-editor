@@ -528,6 +528,10 @@ final class MemoryDefaults: UserDefaults {
         await updating
         #expect(version(of: app) == "1.0" && opened.isEmpty)
         #expect(try names() == ["My Video.app"])
+        // Someone who only wanted to wait can still say yes.
+        #expect(model.isOffering && model.problem == nil)
+        await model.update()
+        #expect(version(of: app) == "2.0" && opened.count == 1)
     }
 
     @MainActor @Test func aFailedUpdateSaysSoAndCanBeTriedAgain() async throws {

@@ -39,7 +39,7 @@ struct ContentView: View {
     }
 }
 
-/// Says where the user is in the four steps, with Undo always in the same place.
+/// Says where the user is in the four steps and leads back to those that are done, with Undo always in the same place.
 private struct StepBar: View {
     @Environment(AppModel.self) private var model
     @Environment(\.isCompact) private var isCompact
@@ -72,21 +72,27 @@ private struct StepLabel: View {
 
     var body: some View {
         let title = Text("\(step.rawValue + 1). \(Text(step.title))"), shape = RoundedRectangle(cornerRadius: 10)
-        let isCurrent = step == model.step
-        HStack(spacing: 6) {
-            if model.isDone(step) { Image(systemName: "checkmark") }
-            title
+        if model.canGoBack(to: step) {
+            Button { model.goBack(to: step) } label: { Label { title } icon: { Image(systemName: "checkmark") } }
+                .buttonStyle(.big(.step))
+                .accessibilityLabel("\(title), done. Go back to it")
+        } else {
+            let isCurrent = step == model.step
+            HStack(spacing: 6) {
+                if model.isDone(step) { Image(systemName: "checkmark") }
+                title
+            }
+            .textStyle(.small)
+            .fontWeight(isCurrent ? .bold : .regular)
+            .foregroundStyle((isCurrent ? Palette.ink : Palette.quietInk).color)
+            .padding(.horizontal, isCurrent ? 12 : 8)
+            .frame(minHeight: 40)
+            .background(isCurrent ? Palette.surface.color : .clear, in: shape)
+            .overlay { if isCurrent { shape.strokeBorder(Palette.ink.color, lineWidth: 2) } }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(isCurrent ? .isSelected : [])
         }
-        .textStyle(.small)
-        .fontWeight(isCurrent ? .bold : .regular)
-        .foregroundStyle((isCurrent ? Palette.ink : Palette.quietInk).color)
-        .padding(.horizontal, isCurrent ? 12 : 8)
-        .frame(minHeight: 40)
-        .background(isCurrent ? Palette.surface.color : .clear, in: shape)
-        .overlay { if isCurrent { shape.strokeBorder(Palette.ink.color, lineWidth: 2) } }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 }
 
@@ -177,6 +183,13 @@ private struct RejectionSheet: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .accessibilityElement(children: .combine)
+                            if rejection.problem != .missing {
+                                Button { NSWorkspace.shared.activateFileViewerSelecting([rejection.url]) } label: {
+                                    Label("Show It in Finder", systemImage: "folder")
+                                }
+                                .buttonStyle(.big())
+                                .accessibilityLabel("Show “\(rejection.name)” in Finder")
+                            }
                         }
                         .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)

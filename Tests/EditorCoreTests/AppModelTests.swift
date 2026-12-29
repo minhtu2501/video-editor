@@ -261,6 +261,49 @@ import Testing
         #expect(seen == [.loading, .ready])
     }
 
+    // MARK: Steps
+
+    @Test func theStepBarOnlyLeadsBackToWhatIsDone() async throws {
+        let model = try await modelWithOneVideo(frames: 30)
+        #expect(AppModel.Step.allCases.filter(model.canGoBack) == [])
+        model.goBack(to: .preview) // never forward
+        #expect(model.step == .choose)
+        model.show(.preview)
+        #expect(AppModel.Step.allCases.filter(model.canGoBack) == [.choose, .pick])
+        model.goBack(to: .pick)
+        #expect(model.step == .pick)
+        #expect(AppModel.Step.allCases.filter(model.isDone) == [.choose])
+        model.goBack(to: .choose)
+        #expect(model.step == .choose)
+        // Not while saving, which has a button of its own for that.
+        _ = try startSaving(model)
+        #expect(AppModel.Step.allCases.filter(model.canGoBack) == [])
+        model.goBack(to: .choose)
+        #expect(model.step == .save)
+        while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(AppModel.Step.allCases.filter(model.canGoBack) == [.choose, .pick, .preview])
+    }
+
+    @Test func withPhotosAloneThereIsNoStepForPartsToGoBackTo() async throws {
+        let model = AppModel()
+        await model.open([try Fixture().writePhoto(in: folder)])
+        model.show(.preview)
+        #expect(!model.isDone(.pick))
+        #expect(AppModel.Step.allCases.filter(model.canGoBack) == [.choose])
+    }
+
+    @Test func aCardLeadsStraightToItsVideo() async throws {
+        let model = AppModel()
+        await model.open([try await Fixture(frames: 10).write(in: folder), try await Fixture(id: 2, frames: 10).write(in: folder),
+                          try Fixture().writePhoto(in: folder)])
+        let photo = try #require(model.clips.first { $0.isPhoto }), last = model.videos[1]
+        model.pickParts(of: photo)
+        #expect(model.step == .choose)
+        model.pickParts(of: last)
+        #expect(model.step == .pick)
+        #expect(model.currentClip == last)
+    }
+
     @Test func progressIsSaidOncePerMilestone() {
         let seen = zip([0, 0.1, 0.24, 0.26, 0.3, 0.8, 0.96, 0.98], [0.1, 0.24, 0.26, 0.3, 0.8, 0.96, 0.98, 1])
             .map { AppModel.Milestone(reached: $1, after: $0) }

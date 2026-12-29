@@ -6,7 +6,7 @@ struct ChooseView: View {
 
     var body: some View {
         if model.updates.isBusy {
-            Fitting { UpdateProgress().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            Fitting { UpdateProgress(updates: model.updates).frame(maxWidth: .infinity, maxHeight: .infinity) }
         } else if model.isOpeningFiles {
             VStack(spacing: 16) {
                 ProgressView().controlSize(.large)
@@ -85,13 +85,19 @@ private struct StartScreen<Content: View>: View {
     }
 }
 
+/// Shows enough of the unfinished video to know it again.
 private struct LastTime: View {
     @Environment(AppModel.self) private var model
     let work: EditPlan
 
     var body: some View {
+        let shown = work.clips.prefix(4), more = work.clips.count - shown.count
         Text("Do you want to carry on with your last video?").textStyle(.title)
-        Text("It is not finished yet. Photos and videos you chose: \(work.clips.count).").textStyle(.body)
+        HStack(spacing: 12) {
+            ForEach(shown) { Thumbnail(clip: $0, time: $0.keptRanges[0].start).frame(width: 136) }
+            if more > 0 { Text("and \(more) more").textStyle(.heading).fixedSize() }
+        }
+        Text("It is not finished yet. \(Text(work.summary))").textStyle(.body)
         Flow(spacing: 16) {
             Button { Task { await model.carryOn() } } label: { Label("Carry On", systemImage: "arrow.right") }
                 .buttonStyle(.big(.primary))
@@ -99,6 +105,13 @@ private struct LastTime: View {
             Button { model.startFresh() } label: { Label("Start a New Video", systemImage: "plus") }
                 .buttonStyle(.big())
         }
+    }
+}
+
+extension EditPlan {
+    /// How much there is, and about how long the video will be.
+    var summary: LocalizedStringKey {
+        "Photos and videos: \(clips.count). The video will be about \(duration.inWords) long."
     }
 }
 
@@ -223,6 +236,7 @@ private struct ClipList: View {
 
     private var overview: some View {
         Flow(ends: .leading) {
+            Text(model.session.plan.summary).textStyle(.body)
             if model.clips.count > 1 {
                 Button("Sort by Name") { animated { model.sort(by: .name) } }
                     .disabled(model.isSorted(by: .name))
@@ -249,6 +263,7 @@ private struct ClipCard: View {
 
     var body: some View {
         HStack(spacing: 18) {
+            if model.clips.count > 1 { handle }
             Thumbnail(clip: clip, time: clip.keptRanges[0].start).frame(width: 220 / scale)
                 .id(problem == nil ? clip.file : nil) // looks again when the file is back, or another one
             VStack(alignment: .leading, spacing: 8) {
@@ -270,6 +285,10 @@ private struct ClipCard: View {
                     problemButtons(problem)
                 } else if clip.isPhoto {
                     timeButtons
+                } else {
+                    Button { model.pickParts(of: clip) } label: { Label("Pick the Parts", systemImage: "flag.fill") }
+                        .buttonStyle(.big())
+                        .accessibilityLabel("Pick the parts to keep, video \(number)")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -293,11 +312,29 @@ private struct ClipCard: View {
         .card()
     }
 
+    /// Shows that the card can be dragged. It works anywhere on the card; with the keyboard there are Move Up and Move Down.
+    private var handle: some View {
+        VStack(spacing: 2) {
+            Image(systemName: "line.3.horizontal").font(.system(size: 26 * scale, weight: .semibold))
+            Text("Drag").textStyle(.small)
+        }
+        .foregroundStyle(Palette.quietInk.color)
+        .fixedSize()
+        .accessibilityHidden(true)
+    }
+
     @ViewBuilder private func problemButtons(_ problem: ClipProblem) -> some View {
         if [.missing, .noAccess, .anotherPhoto].contains(problem) {
             Button { model.chooseAgain(clip) } label: { Label("Choose It Again", systemImage: "folder") }
                 .buttonStyle(.big())
                 .accessibilityLabel(clip.isPhoto ? "Choose again, photo \(number)" : "Choose again, video \(number)")
+        }
+        if [.notOnThisMac, .unreadable, .unsupported].contains(problem) {
+            Button { NSWorkspace.shared.activateFileViewerSelecting([clip.url]) } label: {
+                Label(clip.isPhoto ? "Show the Photo in Finder" : "Show the Video in Finder", systemImage: "folder")
+            }
+            .buttonStyle(.big())
+            .accessibilityLabel(clip.isPhoto ? "Show in Finder, photo \(number)" : "Show in Finder, video \(number)")
         }
     }
 

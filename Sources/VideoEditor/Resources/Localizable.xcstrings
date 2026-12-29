@@ -19,6 +19,23 @@
         }
       }
     },
+    "%@, done. Go back to it" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, done. Go back to it"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, đã xong. Quay lại bước này"
+          }
+        }
+      }
+    },
     "%lld. %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -410,6 +427,40 @@
         }
       }
     },
+    "Do you want to make another video?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do you want to make another video?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn có muốn làm video khác không?"
+          }
+        }
+      }
+    },
+    "Drag" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kéo"
+          }
+        }
+      }
+    },
     "Everything else is as you left it. If a photo or video is marked in your list, choose it again, or remove it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -614,19 +665,19 @@
         }
       }
     },
-    "It is not finished yet. Photos and videos you chose: %lld." : {
+    "It is not finished yet. %@" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It is not finished yet. Photos and videos you chose: %lld."
+            "value" : "It is not finished yet. %@"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Video đó chưa xong. Số ảnh và video đã chọn: %lld."
+            "value" : "Video đó chưa xong. %@"
           }
         }
       }
@@ -1226,6 +1277,40 @@
         }
       }
     },
+    "Photos and videos: %lld. The video will be about %@ long." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos and videos: %lld. The video will be about %@ long."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Số ảnh và video: %1$lld. Video sẽ dài khoảng %2$@."
+          }
+        }
+      }
+    },
+    "Pick the Parts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick the Parts"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn đoạn"
+          }
+        }
+      }
+    },
     "Pick the Parts to Keep" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1256,6 +1341,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chọn đoạn muốn giữ"
+          }
+        }
+      }
+    },
+    "Pick the parts to keep, video %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick the parts to keep, video %lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn đoạn muốn giữ, video %lld"
           }
         }
       }
@@ -1532,6 +1634,23 @@
         }
       }
     },
+    "Show It in Finder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show It in Finder"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở thư mục chứa mục này"
+          }
+        }
+      }
+    },
     "Show for less time, photo %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1579,6 +1698,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mở thư mục chứa video"
+          }
+        }
+      }
+    },
+    "Show in Finder, photo %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Finder, photo %lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở thư mục chứa ảnh, ảnh %lld"
+          }
+        }
+      }
+    },
+    "Show in Finder, video %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Finder, video %lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở thư mục chứa video, video %lld"
+          }
+        }
+      }
+    },
+    "Show the Earlier Version in Finder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the Earlier Version in Finder"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở thư mục chứa bản trước"
+          }
+        }
+      }
+    },
+    "Show the Photo in Finder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the Photo in Finder"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở thư mục chứa ảnh"
+          }
+        }
+      }
+    },
+    "Show the Video in Finder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the Video in Finder"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở thư mục chứa video"
+          }
+        }
+      }
+    },
+    "Show “%@” in Finder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show “%@” in Finder"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở thư mục chứa “%@”"
           }
         }
       }
@@ -1719,6 +1940,23 @@
         }
       }
     },
+    "Stay Here" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stay Here"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ở lại đây"
+          }
+        }
+      }
+    },
     "Stop Keeping Here" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1753,6 +1991,23 @@
         }
       }
     },
+    "Stop Updating" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Updating"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dừng cập nhật"
+          }
+        }
+      }
+    },
     "The app could not be updated" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1770,19 +2025,19 @@
         }
       }
     },
-    "The update did not finish. Please ask someone to install the app again. The earlier version is kept in “%@”." : {
+    "The update did not finish. Please ask someone to install the app again. Your earlier version is not lost." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The update did not finish. Please ask someone to install the app again. The earlier version is kept in “%@”."
+            "value" : "The update did not finish. Please ask someone to install the app again. Your earlier version is not lost."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Việc cập nhật chưa hoàn tất. Hãy nhờ người khác cài lại ứng dụng. Bản trước vẫn còn trong “%@”."
+            "value" : "Việc cập nhật chưa hoàn tất. Hãy nhờ người khác cài lại ứng dụng. Bản trước của bạn không bị mất."
           }
         }
       }
@@ -1800,6 +2055,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Không thể lưu thẳng video vào chỗ này, ví dụ như USB. Hãy lưu vào thư mục Phim (Movies) trước, rồi chép sang."
+          }
+        }
+      }
+    },
+    "The video “%@” is saved and stays where it is. The list of photos and videos will be empty again, and you can no longer go back and change this video." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The video “%@” is saved and stays where it is. The list of photos and videos will be empty again, and you can no longer go back and change this video."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video “%@” đã được lưu và vẫn nằm ở chỗ cũ. Danh sách ảnh và video sẽ trống trở lại, và bạn không quay lại sửa video này được nữa."
           }
         }
       }
@@ -2395,6 +2667,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Video sẽ được lưu vào thư mục “%1$@” với tên “%2$@”."
+          }
+        }
+      }
+    },
+    "and %lld more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "and %lld more"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "và %lld mục nữa"
           }
         }
       }

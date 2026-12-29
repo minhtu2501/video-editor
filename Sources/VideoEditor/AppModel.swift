@@ -184,8 +184,22 @@ final class AppModel {
         }
     }
 
+    /// Only back to what is done already. Going on is what the large button of each screen is for.
+    func canGoBack(to earlier: Step) -> Bool {
+        isDone(earlier) && !isSaving && !isOpeningFiles && !updates.isBusy
+    }
+
+    func goBack(to earlier: Step) { if canGoBack(to: earlier) { show(earlier) } }
+
     /// Without any videos there are no parts to pick, so that step has not been done either.
     func isDone(_ other: Step) -> Bool { other < step && (other != .pick || !videos.isEmpty) }
+
+    /// Straight to one video of the list.
+    func pickParts(of clip: Clip) {
+        guard canEdit, !clip.isPhoto else { return }
+        currentClipID = clip.id
+        show(.pick)
+    }
 
     func showClip(_ id: Clip.ID) {
         guard var whole = session.plan[id] else { return }
