@@ -21,10 +21,10 @@ enum MovieWriter {
     /// slow disk.
     static let patience = 60.0
 
-    /// macOS can stop in the middle of handing over the pictures of a video, for good and without an error. The way of
-    /// reading used here has not been seen to do it, but the one before did (see `videoOutput`), and whoever waits for the
-    /// next picture cannot be woken. So after `patience`, or shortly after a stop, that thread is left behind and this throws
-    /// all the same. It must then be expected to still have the file open.
+    /// macOS can stop in the middle of handing over the pictures of a video, for good and without an error. The two ways of
+    /// reading that were seen to do it are not used any more (see `openNextStretch`), but whoever waits for the next picture
+    /// cannot be woken. So after `patience`, or shortly after a stop, that thread is left behind and this throws all the
+    /// same. It must then be expected to still have the file open.
     static func write(_ assembly: Assembly, to url: URL, patience: Double = patience, composer: Composer = Composer(),
                       progress: @escaping @Sendable (Double) -> Void, finishing: () -> Void = {}) async throws {
         try Task.checkCancellation()
@@ -32,10 +32,10 @@ enum MovieWriter {
         let job = try Job(assembly, composer: composer, url: url)
         do {
             try await withTaskCancellationHandler {
-                async let pictures: Void = job.feed(job.videoInput, from: job.videoReader) {
+                async let pictures: Void = job.feed(job.videoInput) {
                     try job.nextPicture(of: pictureCount, progress: progress)
                 }
-                async let sound: Void = job.feed(job.audioInput, from: job.audioReader) {
+                async let sound: Void = job.feed(job.audioInput) {
                     try job.nextSound(of: pictureCount * samplesPerPicture)
                 }
                 let watch = job.watch(patience: patience)
@@ -59,16 +59,15 @@ enum MovieWriter {
         let writer: AVAssetWriter
         let videoInput: AVAssetWriterInput
         let audioInput: AVAssetWriterInput
-        let videoReader: AVAssetReader
-        let audioReader: AVAssetReader
-        /// The pictures of the clips as they are, each with its own time. `AVAssetReaderVideoCompositionOutput` would choose them
-        /// and have them drawn, but with much else going on it now and then loses one, shows the next one in its place, or
-        /// stops for good.
-        private let videoOutput: AVAssetReaderTrackOutput
+        private let composition: AVComposition
+        private let pictureTrack: AVCompositionTrack
+        /// The stretches of the result that are still to be read, each from a single place in a single file.
+        private var stretches: ArraySlice<CMTimeRange>
+        private var pictureSource: (reader: AVAssetReader, output: AVAssetReaderTrackOutput)?
         private let composer: Composer
         private let shots: [Shot]
         private let canvases: CVPixelBufferPool
-        private let audioOutput: AVAssetReaderAudioMixOutput?
+        private let soundSource: (reader: AVAssetReader, output: AVAssetReaderAudioMixOutput)?
         private let soundFormat: CMAudioFormatDescription
 
         private var picturesWritten = 0
@@ -81,13 +80,10 @@ enum MovieWriter {
         private var soundIsOver = false
 
         init(_ assembly: Assembly, composer: Composer, url: URL) throws {
-            let composition = assembly.composition
-            videoReader = try AVAssetReader(asset: composition)
-            audioReader = try AVAssetReader(asset: composition)
-            guard let video = composition.tracks(withMediaType: .video).first else { throw ClipProblem.unreadable }
-            videoOutput = AVAssetReaderTrackOutput(track: video, outputSettings: composer.sourcePixelBufferAttributes)
-            videoOutput.alwaysCopiesSampleData = false
-            videoReader.add(videoOutput)
+            composition = assembly.composition
+            guard let track = composition.tracks(withMediaType: .video).first else { throw ClipProblem.unreadable }
+            pictureTrack = track
+            stretches = track.segments.filter { !$0.isEmpty }.map(\.timeMapping.target)[...]
             self.composer = composer
             shots = assembly.shots
             var canvases: CVPixelBufferPool?
@@ -106,8 +102,15 @@ enum MovieWriter {
             ]
             soundFormat = AVAudioFormat(settings: pcm)!.formatDescription
             let soundTracks = composition.tracks(withMediaType: .audio)
-            audioOutput = soundTracks.isEmpty ? nil : AVAssetReaderAudioMixOutput(audioTracks: soundTracks, audioSettings: pcm)
-            if let audioOutput { audioReader.add(audioOutput) }
+            if soundTracks.isEmpty {
+                soundSource = nil
+            } else {
+                let reader = try AVAssetReader(asset: composition)
+                let output = AVAssetReaderAudioMixOutput(audioTracks: soundTracks, audioSettings: pcm)
+                reader.add(output)
+                guard reader.startReading() else { throw reader.error ?? SaveProblem.failed }
+                soundSource = (reader, output)
+            }
 
             writer = try AVAssetWriter(url: url, fileType: .mp4)
             writer.shouldOptimizeForNetworkUse = true
@@ -149,6 +152,8 @@ enum MovieWriter {
         /// Counts the pictures and stretches of sound.
         private var steps = 0
         private var wasLeftBehind = false
+        /// The threads of the pictures and of the sound that have not come to their end.
+        private var working = 2
         var isLeftBehind: Bool { lock.withLock { wasLeftBehind } }
 
         /// Looks twice a second. While the Mac sleeps nobody looks, so that time does not count.
@@ -215,15 +220,12 @@ enum MovieWriter {
         /// Feeds an input whenever it has room, until `next` runs out. Reading blocks its thread, so this
         /// stays off Swift's shared threads. It polls because the callback of `requestMediaDataWhenReady`
         /// never comes back once writing stops.
-        func feed(_ input: AVAssetWriterInput, from reader: AVAssetReader,
-                  next: @escaping @Sendable () throws -> CMSampleBuffer?) async {
-            nonisolated(unsafe) let input = input, reader = reader
+        func feed(_ input: AVAssetWriterInput, next: @escaping @Sendable () throws -> CMSampleBuffer?) async {
+            nonisolated(unsafe) let input = input
             await withCheckedContinuation { continuation in
                 lock.withLock { feeding[ObjectIdentifier(input)] = continuation }
                 DispatchQueue(label: "EditorCore.MovieWriter", qos: .userInitiated).async {
                     do {
-                        // Nothing to read when there is no sound at all.
-                        if !reader.outputs.isEmpty, !reader.startReading() { throw reader.error ?? SaveProblem.failed }
                         while self.failure == nil {
                             guard self.writer.status == .writing else { throw self.writer.error ?? SaveProblem.failed }
                             guard input.isReadyForMoreMediaData else { usleep(2000); continue }
@@ -235,10 +237,23 @@ enum MovieWriter {
                     } catch {
                         self.stop(because: error)
                     }
-                    if reader.status == .reading { reader.cancelReading() }
-                    self.lock.withLock { self.feeding.removeValue(forKey: ObjectIdentifier(input)) }?.resume()
+                    self.leave(input)
                 }
             }
+        }
+
+        /// The last one closes whatever is still open.
+        private func leave(_ input: AVAssetWriterInput) {
+            let (waiting, isLast, isLate) = lock.withLock {
+                working -= 1
+                return (feeding.removeValue(forKey: ObjectIdentifier(input)), working == 0, wasLeftBehind)
+            }
+            if isLast {
+                for reader in [pictureSource?.reader, soundSource?.reader] where reader?.status == .reading { reader?.cancelReading() }
+                // Nobody else is there to do it any more.
+                if isLate { writer.cancelWriting() }
+            }
+            waiting?.resume()
         }
 
         func nextPicture(of count: Int, progress: (Double) -> Void) throws -> CMSampleBuffer? {
@@ -248,12 +263,12 @@ enum MovieWriter {
             while !picturesAreOver, waitingPicture.map({ $0.start <= now }) ?? true {
                 if let waitingPicture { currentPicture = waitingPicture.image }
                 waitingPicture = nil
-                if let sample = videoOutput.copyNextSampleBuffer() {
+                if let sample = pictureSource?.output.copyNextSampleBuffer() {
                     guard let image = sample.imageBuffer else { throw SaveProblem.failed }
                     waitingPicture = (sample.presentationTimeStamp, image)
                 } else {
-                    guard videoReader.status != .failed else { throw videoReader.error ?? SaveProblem.failed }
-                    picturesAreOver = true
+                    if let reader = pictureSource?.reader, reader.status == .failed { throw reader.error ?? SaveProblem.failed }
+                    picturesAreOver = try !openNextStretch()
                 }
             }
             guard let shot = shots.last(where: { $0.timeRange.start <= now }) else { throw SaveProblem.failed }
@@ -264,6 +279,21 @@ enum MovieWriter {
             if failure == nil { progress(Double(picturesWritten) / Double(count)) }
             return try CMSampleBuffer(imageBuffer: image, formatDescription: CMVideoFormatDescription(imageBuffer: image),
                                       sampleTiming: timing)
+        }
+
+        /// Each stretch gets a reader of its own, which hands over the pictures of the clip as they are. One reader for the
+        /// whole result stops for good now and then where two stretches meet, if much else is going on. So does
+        /// `AVAssetReaderVideoCompositionOutput`, which also loses a picture at times and shows the next one in its place.
+        private func openNextStretch() throws -> Bool {
+            guard let stretch = stretches.popFirst() else { return false }
+            let reader = try AVAssetReader(asset: composition)
+            let output = AVAssetReaderTrackOutput(track: pictureTrack, outputSettings: composer.sourcePixelBufferAttributes)
+            output.alwaysCopiesSampleData = false
+            reader.timeRange = stretch
+            reader.add(output)
+            guard reader.startReading() else { throw reader.error ?? SaveProblem.failed }
+            pictureSource = (reader, output)
+            return true
         }
 
         /// The same picture is only drawn once, however long it is on screen: a photo, or a clip with few pictures.
@@ -282,11 +312,11 @@ enum MovieWriter {
         func nextSound(of count: Int) throws -> CMSampleBuffer? {
             guard samplesWritten < count else { return nil }
             if waitingSound == nil, !soundIsOver {
-                if let sample = audioOutput?.copyNextSampleBuffer() {
+                if let sample = soundSource?.output.copyNextSampleBuffer() {
                     let start = sample.presentationTimeStamp.convertScale(CMTimeScale(sampleRate), method: .default).value
                     waitingSound = (Int(start), try sample.dataBuffer?.dataBytes() ?? Data())
                 } else {
-                    if audioReader.status == .failed { throw audioReader.error ?? SaveProblem.failed }
+                    if let reader = soundSource?.reader, reader.status == .failed { throw reader.error ?? SaveProblem.failed }
                     soundIsOver = true
                 }
             }
