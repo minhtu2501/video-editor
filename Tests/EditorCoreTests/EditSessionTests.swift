@@ -134,6 +134,42 @@ struct EditSessionTests {
         #expect(clip.keptDuration == seconds(8))
     }
 
+    /// Marking allows a new part to begin inside another one. Until it has an end, both are there.
+    @Test func anEdgeInsideAnotherPartOnlyMovesOutOfIt() {
+        var clip = clip(keeping: (1, 5))
+        clip.keepFromHere(at: seconds(2))
+        let old = clip.moments[0].id, open = clip.moments[1].id
+        #expect(!clip.canShift(.start, of: open, by: -1)) // 1 to 2 is kept already
+        #expect(!clip.canShift(.end, of: old, by: 1))     // and so is 5 to 6
+        #expect(clip.canShift(.start, of: old, by: -1))
+        clip.shift(.start, of: open, by: 1)
+        clip.shift(.end, of: old, by: -1)
+        #expect(clip.moments.map(\.start) == [seconds(1), seconds(3)] && clip.moments[0].end == seconds(4))
+        clip.shift(.end, of: old, by: -1)
+        #expect(clip.keptRanges == [range(1, 3), range(3, 10)]) // side by side, and there they stay
+        #expect(!clip.canShift(.end, of: old, by: 1) && !clip.canShift(.start, of: open, by: -1))
+    }
+
+    /// As version 1.1 could leave them: one part inside another, and two that share an end.
+    @Test func partsThatOverlapAlreadyNeverOverlapMore() {
+        var clip = makeClip()
+        clip.moments = [(1, 8), (3, 5), (6, 8)].map { Moment(start: seconds($0), end: seconds($1)) }
+        let ids = clip.moments.map(\.id)
+        for (edge, id) in [(Clip.Edge.start, ids[1]), (.start, ids[2])] { #expect(!clip.canShift(edge, of: id, by: -1)) }
+        #expect(!clip.canShift(.end, of: ids[1], by: 1))
+        func overlap(_ clip: Clip) -> Double { clip.moments.reduce(0) { $0 + clip.range(of: $1).duration.seconds } - clip.keptDuration.seconds }
+        for id in ids { for edge in [Clip.Edge.start, .end] { for step in [-1, 1] {
+            var changed = clip
+            changed.shift(edge, of: id, by: step)
+            #expect(overlap(changed) <= overlap(clip))
+        } } }
+        var session = EditSession(EditPlan(clips: [clip]))
+        session.change { $0[clip.id]?.shift(.start, of: ids[1], by: -1) }
+        #expect(!session.canUndo) // nothing happened
+        session.change { $0[clip.id]?.shift(.start, of: ids[1], by: 1) }
+        #expect(session.undo() == clip.id && session.plan.clips[0] == clip)
+    }
+
     @Test func halfASecondOfAPartAlwaysStays() {
         var clip = clip(keeping: (1, 2.5), (5, 5.2))
         let ids = clip.moments.map(\.id)

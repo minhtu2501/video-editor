@@ -123,7 +123,7 @@ public struct Assembly: @unchecked Sendable {
     }
 
     /// Files round their times, so up to 2 ms past a whole picture is not worth another one.
-    private static func pictures(for duration: CMTime) -> Int {
+    static func pictures(for duration: CMTime) -> Int {
         let rounding = CMTime(value: 2, timescale: 1000)
         return max(1, Int(CMTimeConvertScale(duration - rounding, timescale: frameDuration.timescale,
                                              method: .roundTowardPositiveInfinity).value))

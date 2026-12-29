@@ -202,7 +202,8 @@ extension Clip {
     public enum Edge: Sendable { case start, end }
 
     /// Moves one edge of a part, by whole seconds as far as there is room: up to the ends of the clip and to the parts
-    /// next to it, so that parts never run into each other. Half a second always stays.
+    /// next to it, so that parts never run into each other. An edge that lies in another part already, which marking
+    /// allows, can only move out of it. Half a second always stays.
     public mutating func shift(_ edge: Edge, of id: Moment.ID, by seconds: Int) {
         guard let time = shifted(edge, of: id, by: seconds), let index = moments.firstIndex(where: { $0.id == id }) else { return }
         switch edge {
@@ -221,12 +222,12 @@ extension Clip {
         let old: CMTime, new: CMTime, length: CMTime
         switch edge {
         case .start:
-            let limit = others.map(\.end).filter { $0 <= range.start }.max() ?? .zero
+            let limit = others.filter { $0.start < range.start }.map { min($0.end, range.start) }.max() ?? .zero
             old = range.start
             new = startOfPicture(at: max(range.start + step, limit))
             length = range.end - new
         case .end:
-            let limit = others.map(\.start).filter { $0 >= range.end }.min() ?? duration
+            let limit = others.filter { $0.end > range.end }.map { max($0.start, range.end) }.min() ?? duration
             old = range.end
             new = startOfPicture(at: min(range.end + step, limit))
             length = new - range.start
@@ -236,12 +237,13 @@ extension Clip {
         return new
     }
 
-    /// The first picture of a part, or the last one that is still in it.
+    /// The first picture of a part, or the last one of it that gets into the finished video. That has 30 pictures a second,
+    /// beginning with the start of what is kept, so of a video with 60 the very last one is often left out.
     public func picture(at edge: Edge, of moment: Moment) -> CMTime {
-        switch edge {
-        case .start: moment.start
-        case .end: max(moment.start, startOfPicture(at: range(of: moment).end - CMTime(value: 1, timescale: 1000)))
-        }
+        let end = range(of: moment).end
+        guard edge == .end, let kept = keptRanges.first(where: { $0.start <= moment.start && end <= $0.end }) else { return moment.start }
+        let last = Assembly.pictures(for: end - kept.start) - 1
+        return max(moment.start, startOfPicture(at: kept.start + CMTimeMultiply(Assembly.frameDuration, multiplier: Int32(last))))
     }
 
     /// Cuts land on the start of the picture the user was looking at, or on the very end of the clip.

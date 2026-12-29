@@ -52,6 +52,34 @@ import Testing
                                      2.0 + 2.5 - 2.0...2.0 + 2.6 - 2.0])
     }
 
+    /// The picture at the edge of a part is the one the finished video begins or ends with, whatever the rhythm of the clip.
+    @Test(arguments: [(60, false), (50, false), (30, false), (25, false), (600, true)], [0, 7, 13])
+    func theEdgesShowTheFirstAndTheLastPictureOfTheSavedVideo(rate: (perSecond: Int32, isUneven: Bool), offset: Int) async throws {
+        let fixture = rate.isUneven ? Fixture(frameDuration: CMTime(value: 10, timescale: 600), frames: 80, stretch: Fixture.phoneRhythm)
+            : Fixture(frameDuration: CMTime(value: 1, timescale: rate.perSecond), frames: Int(rate.perSecond) * 5 / 2)
+        let edges = fixture.pictureEdges
+        var clip = try await fixture.clip(in: folder)
+        // Begins between two pictures of the result, seen from the start of the clip, unless the offset is 0.
+        // An even and an odd number of pictures: of 60 a second only every other one is saved.
+        clip.keepFromHere(at: edges[offset]); clip.stopKeepingHere(at: edges[offset + 20])
+        clip.keepFromHere(at: edges[offset + 25]); clip.stopKeepingHere(at: edges[offset + 48])
+        let whole = try await Assembly([Clip(media: clip.media, duration: clip.duration, pictureStarts: clip.pictureStarts)])
+        let pictures = AVAssetImageGenerator(asset: whole.composition)
+        pictures.videoComposition = whole.videoComposition
+        pictures.requestedTimeToleranceBefore = .zero
+        pictures.requestedTimeToleranceAfter = .zero
+        for moment in clip.moments {
+            var alone = clip
+            alone.moments = [moment]
+            let saved = try await save([alone]).markers
+            #expect(Marker(reading: try await pictures.image(at: clip.picture(at: .start, of: moment)).image) == saved.first)
+            #expect(Marker(reading: try await pictures.image(at: clip.picture(at: .end, of: moment)).image) == saved.last)
+        }
+        // Joined, every part still begins with a picture of its own.
+        let last = try #require(clip.moments.last)
+        #expect(try await save([clip]).markers.last == Marker(reading: try await pictures.image(at: clip.picture(at: .end, of: last)).image))
+    }
+
     @Test func missedEndMarkSavesToTheEndOfTheClip() async throws {
         var clip = try await Fixture().clip(in: folder)
         clip.keepFromHere(at: CMTime(value: 50, timescale: 30))
