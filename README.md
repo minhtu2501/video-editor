@@ -9,7 +9,7 @@ Works on Macs with Apple silicon and macOS 14 or newer. See [docs/plan.md](docs/
 Open **Terminal**, paste this line and press Return. It needs no password and no developer tools. It works once the first release is published.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/minhtu2501/video-editor/main/install.sh | sh
+s=$(curl -qfsS --max-time 60 --max-filesize 100000 https://raw.githubusercontent.com/minhtu2501/video-editor/main/install.sh) && sh -c "$s"
 ```
 
 [install.sh](install.sh) downloads the latest [release](https://github.com/minhtu2501/video-editor/releases), compares it with its checksum and puts the app in `~/Applications`. An earlier copy is replaced only once the new one is complete. Then open **My Video** (shown as **Video của tôi** on a Mac in Vietnamese) from Launchpad (called Apps since macOS 26), Spotlight or that folder; they may need a moment to notice it.

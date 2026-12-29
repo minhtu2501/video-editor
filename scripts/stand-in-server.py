@@ -1,7 +1,8 @@
 """Plays GitHub for test-scripts.sh, so that installing can be checked without the real network.
 
-Arguments: a folder with cert.pem and key.pem. Files are served from its "release" folder. What is written in its
-"mode" file makes the server misbehave. Every request is noted in its "requests" file, its port in "port".
+Arguments: a folder with cert.pem and key.pem. Files are served from its "release" folder, the installer from its
+"install.sh" file. What is written in its "mode" file makes the server misbehave. Every request is noted in its
+"requests" file, its port in "port".
 """
 import http.server
 import pathlib
@@ -10,27 +11,53 @@ import sys
 
 folder = pathlib.Path(sys.argv[1])
 repo = "/minhtu2501/video-editor/releases/"
+storage = "https://release-assets.githubusercontent.com/"
+# Where the latest release is said to be, and where a file of it is said to be stored.
+wrong_release = {
+    "of another project": "https://github.com/other/video-editor/releases/tag/v1.0",
+    "without a version": f"https://github.com{repo}tag/v1.0/../../../../other/video-editor",
+    "not there yet": f"https://github.com{repo[:-1]}",
+}
+wrong_storage = {
+    "foreign": "https://example.com/",
+    "unencrypted": "http://release-assets.githubusercontent.com/",
+    "from another project": "https://github.com/other/video-editor/releases/download/v1.0/",
+    "from another port": "https://release-assets.githubusercontent.com:444/",
+    "with a login": "https://release-assets.githubusercontent.com@example.com/",
+}
 
 
 class GitHub(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         host, name = self.headers["Host"].split(":")[0], self.path.split("/")[-1]
         with open(folder / "requests", "a") as log:
-            log.write(f"{host}{self.path}\n")
+            log.write(f"{host}{self.path} {self.headers['User-Agent']}\n")
         mode = (folder / "mode").read_text().strip()
-        if host == "github.com" and self.path == repo + "latest/download/" + name:
-            self.redirect(f"https://github.com{repo}download/v1.0/{name}")
+        if host == "raw.githubusercontent.com" and self.path == "/minhtu2501/video-editor/main/install.sh":
+            if mode == "installer moved":
+                self.redirect("https://example.com/install.sh")
+            else:
+                data = (folder / "install.sh").read_bytes()
+                self.send(data, len(data) + (1 if mode == "installer cut off" else 0))
+        elif host == "github.com" and self.path == repo + "latest":
+            self.redirect(wrong_release.get(mode, f"https://github.com{repo}tag/v1.0"))
         elif host == "github.com" and self.path == repo + "download/v1.0/" + name:
-            start = {"foreign": "https://example.com/", "unencrypted": "http://release-assets.githubusercontent.com/"}
-            self.redirect(start.get(mode, "https://release-assets.githubusercontent.com/") + name)
-        elif (folder / "release" / name).is_file():
+            self.redirect(wrong_storage.get(mode, storage) + name)
+        elif host != "github.com" and (folder / "release" / name).is_file():
             data = (folder / "release" / name).read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data[:len(data) // 2] if mode == "cut off" and name.endswith(".zip") else data)
+            if mode == "endless" and name.endswith(".sha256"):
+                self.send(data + bytes(10_000_000), None)
+            else:
+                self.send(data[:len(data) // 2] if mode == "cut off" and name.endswith(".zip") else data, len(data))
         else:
             self.send_error(404)
+
+    def send(self, data, promised):
+        self.send_response(200)
+        if promised is not None:
+            self.send_header("Content-Length", str(promised))
+        self.end_headers()
+        self.wfile.write(data)
 
     def redirect(self, url):
         self.send_response(302)

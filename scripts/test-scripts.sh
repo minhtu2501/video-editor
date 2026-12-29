@@ -6,13 +6,14 @@ cd "$(dirname "$0")/.."
 
 box=$(mktemp -d)
 server=""
-trap '[ -z "$server" ] || kill "$server"; rm -rf "$box"' EXIT
+trap '[ -z "$server" ] || { kill "$server"; wait "$server"; } 2>/dev/null; rm -rf "$box"' EXIT
 mkdir -p "$box/home" "$box/project" "$box/elsewhere"
-cp -R Package.swift install.sh Sources Tests scripts "$box/project/"
+cp -R Package.swift README.md install.sh Sources Tests scripts "$box/project/"
 cd "$box/project"
 apps="$box/home/Applications"
 app="$apps/My Video.app"
-zip="build/My-Video.zip"
+release="build/release-1.0"
+zip="$release/My-Video.zip"
 failures=0
 
 # Runs a script with the temporary home, and with the commands in $box/broken failing.
@@ -20,13 +21,15 @@ try() { HOME="$box/home" PATH="$box/broken:$PATH" "$@" >"$box/log" 2>&1; }
 check() {
     if eval "$2" && ! grep -q "unbound variable\|syntax error" "$box/log"; then echo "ok    $1"; else echo "FAIL  $1"; sed 's/^/      /' "$box/log"; failures=$((failures + 1)); fi
 }
-# A stand-in for an app that is already installed.
-put_app() {
-    rm -rf "$apps"; mkdir -p "$app/Contents"
-    plutil -create xml1 "$app/Contents/Info.plist"
-    plutil -insert CFBundleIdentifier -string "$1" "$app/Contents/Info.plist"
-    echo old > "$app/Contents/marker"
+# A stand-in for an app: make_app <where> <identifier> <version> <what its marker says>.
+make_app() {
+    mkdir -p "$1/Contents"
+    plutil -create xml1 "$1/Contents/Info.plist"
+    plutil -insert CFBundleIdentifier -string "$2" "$1/Contents/Info.plist"
+    plutil -insert CFBundleShortVersionString -string "$3" "$1/Contents/Info.plist"
+    echo "$4" > "$1/Contents/marker"
 }
+put_app() { rm -rf "$apps"; make_app "$app" "$1" "${2:-0.1}" old; }
 break_command() { mkdir -p "$box/broken"; printf '#!/bin/bash\n%s\n' "$2" > "$box/broken/$1"; chmod +x "$box/broken/$1"; }
 repair() { rm -rf "$box/broken"; }
 old_is_there='[ "$(cat "$app/Contents/marker")" = old ]'
@@ -53,10 +56,7 @@ repair
 
 # In the checks below another program changes the name, or a step fails, just before the given step of the script.
 before() { break_command swift 'case "$*" in '"$1"') '"$2"';; esac; exec /usr/bin/swift "$@"'; }
-mkdir -p "$box/theirs/Contents"
-plutil -create xml1 "$box/theirs/Contents/Info.plist"
-plutil -insert CFBundleIdentifier -string com.example.other "$box/theirs/Contents/Info.plist"
-echo theirs > "$box/theirs/Contents/marker"
+make_app "$box/theirs" com.example.other 1.0 theirs
 they_take_the_name="mv '$app' '$box/moved'; cp -R '$box/theirs' '$app'"
 theirs_is_there='[ "$(cat "$app/Contents/marker")" = theirs ] && [ "$(cat "$box/moved/Contents/marker")" = old ]'
 
@@ -128,10 +128,16 @@ try scripts/install.sh
 check "refuses while another run is busy" '[ $? != 0 ] && '"$old_is_there && $nothing_left"
 wait
 
-echo old > "$zip"
+old_release='[ "$(cat "$zip")" = old ] && [ "$(cat "$zip.sha256")" = sum ]'
+mkdir -p "$release"; echo old > "$zip"; echo sum > "$zip.sha256"
 break_command ditto 'exit 1'
 try scripts/release.sh
-check "keeps the earlier zip when packing fails" '[ $? != 0 ] && [ "$(cat "$zip")" = old ] && '"$nothing_left"
+check "keeps the earlier release when packing fails" '[ $? != 0 ] && '"$old_release && $nothing_left"
+repair
+
+before '*move.swift\ swap*release*' 'exit 1'
+try scripts/release.sh
+check "keeps the earlier zip and checksum together when exchanging them fails" '[ $? != 0 ] && '"$old_release && $nothing_left"
 repair
 
 break_command ditto "mkdir -p '$box/tmp'; env -u MY_VIDEO_LOCKED TMPDIR='$box/tmp' scripts/build-app.sh && touch '$box/got-in'; exec /usr/bin/ditto \"\$@\""
@@ -139,81 +145,140 @@ try scripts/release.sh
 check "lets no other build in while packing" '[ $? = 0 ] && [ ! -e "$box/got-in" ] && '"$nothing_left"
 repair
 
+rm -rf "$release"
 try scripts/release.sh
-check "packs a zip that unpacks to a sound app" '[ $? = 0 ] && (cd build && shasum -c My-Video.zip.sha256) && ditto -x -k "$zip" "$box/unpacked" && codesign --verify "$box/unpacked/My Video.app" && '"$nothing_left"
+check "packs a zip that unpacks to a sound app" '[ $? = 0 ] && (cd "$release" && shasum -c My-Video.zip.sha256) && ditto -x -k "$zip" "$box/unpacked" && codesign --verify --strict "$box/unpacked/My Video.app" && [ "$(ls "$release" | wc -l)" -eq 2 ] && '"$nothing_left"
+mkdir -p "$box/github"; cp -R "$release" "$box/github/release"
 
-mkdir -p "$box/github/release"; cp "$zip" "$zip.sha256" "$box/github/release/"
-rm "$zip"; mkdir "$zip"
+echo mine > "$release/notes"
 try scripts/release.sh
-check "refuses a folder with the name of the zip" '[ $? != 0 ] && [ -z "$(ls -A "$zip")" ] && '"$nothing_left"
+check "refuses a release folder that holds something else" '[ $? != 0 ] && [ "$(cat "$release/notes")" = mine ] && '"$nothing_left"
 
-rmdir "$zip"; echo old > "$box/elsewhere/file"; ln -s "$box/elsewhere/file" "$zip"
+rm -rf "$release"; echo mine > "$box/elsewhere/file"; ln -s "$box/elsewhere" "$release"
 try scripts/release.sh
-check "refuses a link with the name of the zip" '[ $? != 0 ] && [ -L "$zip" ] && [ "$(cat "$box/elsewhere/file")" = old ] && '"$nothing_left"
+check "refuses a link with the name of the release folder" '[ $? != 0 ] && [ -L "$release" ] && [ "$(ls "$box/elsewhere")" = file ] && '"$nothing_left"
 
-# The folder only appears once the zip is ready.
-rm "$zip"
-break_command codesign '/usr/bin/codesign "$@" || exit 1; case "$*" in *unpacked*) mkdir "build/My-Video.zip";; esac'
+# A folder that only appears once the release is ready.
+rm "$release"
+break_command codesign '/usr/bin/codesign "$@" || exit 1; case "$*" in *unpacked*) mkdir build/release-1.0; echo mine > build/release-1.0/notes;; esac'
 try scripts/release.sh
-check "does not put the zip inside a folder that appears late" '[ $? != 0 ] && [ -d "$zip" ] && [ -z "$(ls -A "$zip")" ] && '"$nothing_left"
+check "puts back a release folder that appears late and holds something else" '[ $? != 0 ] && [ "$(ls -A "$release")" = notes ] && [ "$(cat "$release/notes")" = mine ] && '"$nothing_left"
 repair
 
-# Installing from the internet, with a server on this Mac that plays GitHub. The script itself runs unchanged: only
-# `curl` is told to look for every address there and to trust the server's own certificate.
+# Installing from the internet, with a server on this Mac that plays GitHub. The line from the README and the script run
+# unchanged: only `curl` is told to look for every address there and to trust the server's own certificate.
 github="$box/github"
 /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=stand-in -keyout "$github/key.pem" -out "$github/cert.pem" \
-    -config <(printf '[req]\ndistinguished_name=n\nx509_extensions=e\n[n]\n[e]\nsubjectAltName=DNS:github.com,DNS:release-assets.githubusercontent.com,DNS:example.com\n') 2>/dev/null
+    -config <(printf '[req]\ndistinguished_name=n\nx509_extensions=e\n[n]\n[e]\nsubjectAltName=DNS:raw.githubusercontent.com,DNS:github.com,DNS:release-assets.githubusercontent.com,DNS:example.com\n') 2>/dev/null
 : > "$github/mode"
+cp install.sh "$github/"
 python3 scripts/stand-in-server.py "$github" 2>/dev/null &
 server=$!
 for _ in $(seq 50); do [ -s "$github/port" ] && break; sleep 0.1; done
-use_stand_in() { repair; break_command curl "exec /usr/bin/curl --connect-to ::127.0.0.1:$(cat "$github/port") --cacert '$github/cert.pem' \"\$@\""; }
-from_internet() { : > "$github/requests"; try sh -c 'cat install.sh | sh'; }
-nothing_asked='[ ! -s "$github/requests" ]'
-nothing_else='[ "$(ls -A "$box/home")" = Applications ] && '"$nothing_left"
+# The first argument stays the first, because only there `-q` keeps the user's own settings for curl out.
+stand_in="--connect-to ::127.0.0.1:$(cat "$github/port") --cacert '$github/cert.pem'"
+use_stand_in() { repair; break_command curl "first=\$1; shift; exec /usr/bin/curl \"\$first\" $stand_in \"\$@\""; }
+line="$(grep -m 1 '^s=\$(curl ' README.md)"
+from_internet() { : > "$github/requests"; mkdir -p "$box/tmp"; TMPDIR="$box/tmp" try zsh -c "$line"; }
+no_files_asked='! grep -q "My-Video" "$github/requests"'
+no_temporary_files='[ -z "$(ls -A "$box/tmp")" ]'
+nothing_else='[ "$(ls -A "$box/home")" = Applications ] && '"$nothing_left && $no_temporary_files"
+home_is_empty='[ -z "$(ls -A "$box/home")" ] && '"$no_temporary_files"
+# Puts another release on the server, for as long as the check needs it.
+publish() { cp "$1" "$github/release/My-Video.zip"; (cd "$github/release" && shasum -a 256 My-Video.zip > My-Video.zip.sha256); }
+cp "$github/release/My-Video.zip" "$box/good.zip"
 use_stand_in
 
-rm -rf "$apps"
-for length in $(seq 1 150 "$(($(wc -c < install.sh) - 12))"); do head -c "$length" install.sh | HOME="$box/home" PATH="$box/broken:$PATH" sh >/dev/null 2>&1; done
-check "curl install: a script that was cut off does nothing" '[ -z "$(ls -A "$box/home")" ] && '"$nothing_asked"
+check "curl install: the README and the script name the same line" '[ -n "$line" ] && grep -qF "#   $line" install.sh'
 
+rm -rf "$apps"; mkdir -p "$box/tmp"; : > "$github/requests"
+for length in $(seq 1 150 "$(($(wc -c < install.sh) - 12))"); do HOME="$box/home" TMPDIR="$box/tmp" PATH="$box/broken:$PATH" sh -c "$(head -c "$length" install.sh)" >/dev/null 2>&1; done
+check "curl install: a script that was cut off does nothing" "$home_is_empty"' && [ ! -s "$github/requests" ]'
+
+for mode in "installer cut off" "installer moved"; do
+    echo "$mode" > "$github/mode"
+    from_internet
+    check "curl install: does nothing with an ${mode/installer/installer that was}" "$home_is_empty"' && [ "$(wc -l < "$github/requests")" -eq 1 ]'
+done
+: > "$github/mode"
+
+printf 'user-agent = "from-curlrc"\nremote-name-all\n' > "$box/home/.curlrc"
 from_internet
-check "curl install: into an empty home" '[ $? = 0 ] && codesign --verify --strict "$app" && [ -z "$(xattr -r "$app" | grep quarantine)" ] && '"$nothing_else"
+check "curl install: into an empty home, without the settings the user has for curl" '[ $? = 0 ] && codesign --verify --strict "$app" && [ -z "$(xattr -r "$app" | grep quarantine)" ] && [ "$(wc -l < "$github/requests")" -eq 6 ] && ! grep -q from-curlrc "$github/requests" && [ "$(ls "$box/home")" = Applications ] && '"$nothing_left && $no_temporary_files"
+rm "$box/home/.curlrc"
 
 put_app com.minhtu2501.video-editor
 from_internet
 check "curl install: replaces an earlier copy" '[ $? = 0 ] && [ ! -e "$app/Contents/marker" ] && codesign --verify "$app" && '"$nothing_else"
 
+put_app com.minhtu2501.video-editor 1.0
+from_internet
+check "curl install: repairs a copy of the same version" '[ $? = 0 ] && [ ! -e "$app/Contents/marker" ] && codesign --verify "$app" && '"$nothing_else"
+
+put_app com.minhtu2501.video-editor 1.0.1
+from_internet
+check "curl install: does not go back to an older version" '[ $? != 0 ] && '"$old_is_there && $nothing_else"
+
 put_app com.minhtu2501.video-editor
-for mode in "cut off" foreign unencrypted; do
+for mode in "of another project" "without a version" "not there yet"; do
     echo "$mode" > "$github/mode"
     from_internet
-    check "curl install: refuses a download that is $mode" '[ $? != 0 ] && '"$old_is_there && $nothing_else"' && ! grep -q "^example.com" "$github/requests"'
+    check "curl install: refuses a release that is $mode" '[ $? != 0 ] && '"$old_is_there && $nothing_else && $no_files_asked"
 done
-: > "$github/mode"
+for mode in "cut off" foreign unencrypted "from another project" "from another port" "with a login"; do
+    echo "$mode" > "$github/mode"
+    from_internet
+    check "curl install: refuses a download that is $mode" '[ $? != 0 ] && '"$old_is_there && $nothing_else"' && ! grep -qE "^example.com|/other/" "$github/requests"'
+done
 
-cp "$github/release/My-Video.zip" "$box/good.zip"; printf x >> "$github/release/My-Video.zip"
+# Like the curl of macOS 14.0, which only looks at the size a server admits to.
+echo endless > "$github/mode"
+break_command curl "a=(); while [ \$# != 0 ]; do if [ \"\$1\" = --max-filesize ]; then shift; else a+=(\"\$1\"); fi; shift; done
+    exec /usr/bin/curl \"\${a[0]}\" $stand_in \"\${a[@]:1}\""
+break_command shasum "find '$box/tmp' '$apps' -size +1000k > '$box/large'; exec /usr/bin/shasum \"\$@\""; : > "$box/large"
 from_internet
-check "curl install: refuses a download that does not match its checksum" '[ $? != 0 ] && '"$old_is_there && $nothing_else"
+check "curl install: stops a download that never ends" '[ $? != 0 ] && [ ! -s "$box/large" ] && ! grep -q "My-Video.zip " "$github/requests" && '"$old_is_there && $nothing_else"
+: > "$github/mode"; use_stand_in
 
-mkdir "$box/wrong"; cp -R "$box/theirs" "$box/wrong/My Video.app"
-ditto -c -k --keepParent "$box/wrong/My Video.app" "$github/release/My-Video.zip"
-cp "$github/release/My-Video.zip.sha256" "$box/good.sha256"
-(cd "$github/release" && shasum -a 256 My-Video.zip > My-Video.zip.sha256)
+rm -rf "$apps"; printf x >> "$github/release/My-Video.zip"
 from_internet
-check "curl install: refuses a release that contains another app" '[ $? != 0 ] && '"$old_is_there && $nothing_else"
-mv "$box/good.zip" "$github/release/My-Video.zip"; mv "$box/good.sha256" "$github/release/My-Video.zip.sha256"
+check "curl install: refuses a download that does not match its checksum, and leaves no folder" '[ $? != 0 ] && '"$home_is_empty"
+put_app com.minhtu2501.video-editor
+
+mkdir "$box/bad"; python3 scripts/bad-zips.py "$box/good.zip" "$box/bad"
+for file in "$box/bad/"*.zip; do
+    name="$(basename "$file" .zip)"
+    publish "$file"
+    from_internet
+    check "curl install: refuses a zip with: $name" '[ $? != 0 ] && '"$old_is_there && $nothing_else"' && [ ! -e /tmp/my-video-escaped ] && [ -z "$(find "$box" -name "escaped*")" ]'
+done
+
+# The good app with one thing changed, properly signed again.
+changed() {
+    rm -rf "$box/changed"; mkdir "$box/changed"; ditto -x -k "$box/good.zip" "$box/changed"
+    (cd "$box/changed/My Video.app/Contents" && eval "$2") && codesign --force --sign - "$box/changed/My Video.app" 2>/dev/null
+    ditto -c -k --norsrc --keepParent "$box/changed/My Video.app" "$box/changed.zip"; publish "$box/changed.zip"
+    from_internet
+    check "curl install: refuses a release that $1" '[ $? != 0 ] && '"$old_is_there && $nothing_else"
+}
+changed "contains another app" 'plutil -replace CFBundleIdentifier -string com.example.other Info.plist'
+changed "contains another version than it says" 'plutil -replace CFBundleShortVersionString -string 1.1 Info.plist'
+changed "needs a newer macOS" 'plutil -replace LSMinimumSystemVersion -string 99.0 Info.plist'
+changed "does not say which macOS it needs" 'plutil -remove LSMinimumSystemVersion Info.plist'
+changed "says something odd about the macOS it needs" 'plutil -replace LSMinimumSystemVersion -string any Info.plist'
+changed "is only for Intel" 'lipo /usr/bin/true -thin x86_64 -output MacOS/VideoEditor'
+publish "$box/good.zip"
 
 for kind in "sysctl echo 0" "sw_vers echo 13.7.2" "id echo 0" "pgrep exit 0"; do
     break_command "${kind%% *}" "${kind#* }"
     from_internet
-    check "curl install: asks for nothing when “${kind}” rules it out" '[ $? != 0 ] && '"$old_is_there && $nothing_else && $nothing_asked"
+    check "curl install: asks for nothing when “${kind}” rules it out" '[ $? != 0 ] && '"$old_is_there && $nothing_else && $no_files_asked"
     rm "$box/broken/${kind%% *}"
 done
 
 put_app com.example.other
 from_internet
-check "curl install: refuses to replace another app with the same name" '[ $? != 0 ] && '"$old_is_there && $nothing_else && $nothing_asked"
+check "curl install: refuses to replace another app with the same name" '[ $? != 0 ] && '"$old_is_there && $nothing_else && $no_files_asked"
 
 rm -rf "$apps"; mkdir "$apps"; echo mine > "$app"
 from_internet
@@ -228,7 +293,21 @@ break_command osascript 'exit 1'
 from_internet
 check "curl install: keeps the earlier copy when exchanging it fails" '[ $? != 0 ] && '"$old_is_there && $nothing_else"
 
+# An update inside the app may finish while the installer is still busy.
+make_app "$box/newer" com.minhtu2501.video-editor 1.1 newer
+newer_arrives="[ -e '$box/moved' ] || { mv '$app' '$box/moved'; cp -R '$box/newer' '$app'; }"
+newer_is_there='[ "$(cat "$app/Contents/marker")" = newer ]'
 rm -rf "$box/moved"
+break_command tar "$newer_arrives; exec /usr/bin/tar \"\$@\""
+from_internet
+check "curl install: keeps a newer version that arrives during the download" '[ $? != 0 ] && '"$newer_is_there && $nothing_else"
+rm "$box/broken/tar"; rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
+
+break_command osascript "$newer_arrives; exec /usr/bin/osascript \"\$@\""
+from_internet
+check "curl install: puts back a newer version that arrives at the last moment" '[ $? != 0 ] && '"$newer_is_there && $nothing_else"
+rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
+
 break_command osascript "[ -e '$box/moved' ] || { $they_take_the_name; }; exec /usr/bin/osascript \"\$@\""
 from_internet
 check "curl install: puts back another app that takes the name at the last moment" '[ $? != 0 ] && '"$theirs_is_there && $nothing_else"

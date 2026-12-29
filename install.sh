@@ -1,14 +1,15 @@
 #!/bin/sh
-# Installs My Video for the current user, or replaces an earlier copy:
+# Installs My Video for the current user, or replaces an earlier copy. To be pasted into Terminal:
 #
-#   curl -fsSL https://raw.githubusercontent.com/minhtu2501/video-editor/main/install.sh | sh
+#   s=$(curl -qfsS --max-time 60 --max-filesize 100000 https://raw.githubusercontent.com/minhtu2501/video-editor/main/install.sh) && sh -c "$s"
 #
 # Downloads the latest release from GitHub, compares it with its checksum, and only then puts it in ~/Applications.
 # Needs no password and no developer tools. An earlier copy stays until the new one is complete.
-# Nothing runs before the last line, so a download of this script that was cut off does nothing.
+# That line runs nothing unless this script arrived whole. Should it be cut off all the same, it does nothing either,
+# because everything starts on the last line.
 
 id=com.minhtu2501.video-editor
-release=https://github.com/minhtu2501/video-editor/releases/latest/download
+releases=https://github.com/minhtu2501/video-editor/releases
 
 fail() { echo "$1 Chưa có gì thay đổi." >&2; exit 1; }
 
@@ -16,6 +17,16 @@ is_ours() { [ ! -L "$1" ] && [ "$(plutil -extract CFBundleIdentifier raw "$1/Con
 is_there() { [ -e "$1" ] || [ -L "$1" ]; }
 # Tells this very item from any other, whatever its name. Does not follow links.
 identity() { stat -f %d:%i "$1" 2>/dev/null; }
+is_version() { case "$1" in ''|.*|*.|*..*|*[!0-9.]*) return 1 ;; esac; }
+# says <app> <key>: a version number from its Info.plist. An app that does not say a proper one counts as 0.
+says() { said="$(plutil -extract "$2" raw "$1/Contents/Info.plist" 2>/dev/null)" && is_version "$said" && echo "$said" || echo 0; }
+# newer <one> <other>: whether version one is higher.
+newer() {
+    awk -v one="$1" -v other="$2" 'BEGIN {
+        n = split(one, a, "."); m = split(other, b, ".")
+        for (i = 1; i <= n || i <= m; i++) if (a[i] + 0 != b[i] + 0) exit !(a[i] + 0 > b[i] + 0)
+        exit 1 }'
+}
 
 # Gives something exactly the given name in one step: `new` only if the name is free, `swap` by exchanging the two.
 move() {
@@ -23,23 +34,36 @@ move() {
         function run(a) { if ($.renamex_np(a[1], a[2], a[0] === "swap" ? 2 : 4) !== 0) throw new Error("rename failed") }' "$@" >/dev/null 2>&1
 }
 
-# fetch <name> <largest size>. Follows GitHub's redirects itself, so that nothing is ever asked of another place.
+# ask <address> <name of the file> <largest size>: fetches exactly this address, and says how GitHub answered and where it
+# points to. `-q` keeps the user's own settings for curl out. Older versions of curl only refuse a file that admits to
+# being too large, so the system stops all others: `ulimit` counts in blocks.
+ask() {
+    (ulimit -f "$(($3 / 512 + 1))"; exec curl -q --silent --proto '=https' --connect-timeout 20 --max-time 900 --max-filesize "$3" \
+        --output "$work/$2" --write-out '%{http_code} %{redirect_url}' "$1") 2>/dev/null
+}
+
+# fetch <name> <largest size>: a file of the release `version`. GitHub keeps them in its storage and points there.
 fetch() {
-    url="$release/$1"
-    for _ in 1 2 3 4 5; do
-        case "$url" in
-            https://github.com/*|https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*) ;;
-            *) return 1 ;;
-        esac
-        answer="$(curl --silent --proto '=https' --connect-timeout 20 --max-time 900 --max-filesize "$2" \
-            --output "$work/$1" --write-out '%{http_code} %{redirect_url}' "$url")" || return 1
-        case "$answer" in
-            200*) return 0 ;;
-            30[1278]*) url="${answer#* }" ;;
-            *) return 1 ;;
-        esac
-    done
-    return 1
+    answer="$(ask "$releases/download/v$version/$1" "$1" "$2")" || return 1
+    case "$answer" in
+        "302 https://release-assets.githubusercontent.com/"*|"302 https://objects.githubusercontent.com/"*) ;;
+        *) return 1 ;;
+    esac
+    answer="$(ask "${answer#302 }" "$1" "$2")" || return 1
+    [ "${answer%% *}" = 200 ] && [ "$(stat -f %z "$work/$1")" -le "$2" ]
+}
+
+# Whether a zip holds the app and nothing else: ordinary files and folders with plain names, each only once, and neither
+# too many nor too large. `tar` unpacks what it lists here, never beyond the size it lists, and never through links.
+# The app itself has the same rules, in AppUpdate.swift.
+is_bounded() {
+    (ulimit -f 2048; LC_ALL=C exec tar -tvf "$1") > "$1.list" 2>/dev/null || return 1
+    LC_ALL=C awk '{
+        name = $0; for (i = 1; i <= 8; i++) sub(/^ *[^ ]+/, "", name); sub(/^ /, "", name)
+        path = name; isFolder = sub(/\/$/, "", path); size += $5
+        if (substr($0, 1, 1) != (isFolder ? "d" : "-") || $5 !~ /^[0-9]+$/ || path !~ /^My Video\.app(\/[A-Za-z0-9 _.+@~-]+)*$/ ||
+            path ~ /\/\.\.?(\/|$)/ || path ~ /\/\._/ || seen[tolower(path)]++ || NR > 1000 || size > 500000000) { bad = 1; exit }
+    } END { exit bad || !NR }' "$1.list"
 }
 
 finish() {
@@ -48,11 +72,12 @@ finish() {
     if [ -n "$new_identity" ] && is_there "$new"; then
         found="$(identity "$new")" || found=unknown
         if [ "$found" != "$new_identity" ] && ! { [ "$found" = "$old_identity" ] && is_ours "$new"; }; then
-            echo "Có thứ khác mang tên “${app}”. Nó vẫn còn nguyên trong “${work}/new”." >&2
-            exit 1
+            echo "Có thứ khác mang tên “${app}”. Nó vẫn còn nguyên trong “${stage}/new”." >&2
+            stage=""
         fi
     fi
-    rm -rf "$work"
+    rm -rf "$work" ${stage:+"$stage"}
+    [ "$made_folder" != yes ] || rmdir "$folder" 2>/dev/null || true # only works while it is empty
 }
 
 main() {
@@ -66,33 +91,50 @@ main() {
 
     folder="$(cd ~ && pwd -P)/Applications"
     app="$folder/My Video.app"
-    [ -L "$folder" ] || mkdir -p "$folder"
-    [ "$(cd "$folder" 2>/dev/null && pwd -P)" = "$folder" ] || fail "“${folder}” đang trỏ tới một chỗ khác."
+    ! is_there "$folder" || [ "$(cd "$folder" 2>/dev/null && pwd -P)" = "$folder" ] || fail "“${folder}” đang trỏ tới một chỗ khác."
     ! is_there "$app" || is_ours "$app" || fail "“${app}” là một ứng dụng khác."
 
-    work="$(mktemp -d "$folder/.my-video.XXXXXX")"
-    new="${work}/new/My Video.app"
+    stage=""
+    new=""
     new_identity=""
     old_identity=""
+    made_folder=""
+    work="$(mktemp -d "${TMPDIR:-/tmp}/my-video.XXXXXX")"
     trap finish EXIT
     trap 'exit 1' HUP INT TERM
 
     echo "Đang tải ứng dụng…"
-    { fetch My-Video.zip.sha256 1000 && fetch My-Video.zip 200000000; } ||
+    # The latest release is the one GitHub points to. Both files come from that one.
+    version="$(ask "$releases/latest" page 1000000)" || version=""
+    case "$version" in "302 $releases/tag/v"*) version="${version#"302 $releases/tag/v"}" ;; *) version="" ;; esac
+    { is_version "$version" && fetch My-Video.zip.sha256 1000 && fetch My-Video.zip 200000000; } ||
         fail "Chưa tải được ứng dụng. Hãy kiểm tra mạng rồi thử lại."
     [ "$(shasum -a 256 "$work/My-Video.zip" | cut -c1-64)" = "$(cut -c1-64 "$work/My-Video.zip.sha256")" ] ||
         fail "Tệp tải về bị lỗi. Hãy thử lại."
+    is_bounded "$work/My-Video.zip" || fail "Tệp tải về không đúng ứng dụng này."
 
-    ditto -x -k "$work/My-Video.zip" "$work/new" && codesign --verify --strict "$new" && is_ours "$new" ||
-        fail "Tệp tải về không đúng ứng dụng này."
-
+    # Only now is anything put next to other apps, so that taking the place of an earlier copy is a single step.
+    is_there "$folder" || { mkdir "$folder"; made_folder=yes; }
+    stage="$(mktemp -d "$folder/.my-video.XXXXXX")"
+    new="${stage}/new/My Video.app"
+    mkdir "$stage/new"
+    tar -xf "$work/My-Video.zip" -C "$stage/new" 2>/dev/null || fail "Tệp tải về không đúng ứng dụng này."
     new_identity="$(identity "$new")"
+    needed="$(says "$new" LSMinimumSystemVersion)"
+    codesign --verify --strict "$new" 2>/dev/null && is_ours "$new" && [ "$(says "$new" CFBundleShortVersionString)" = "$version" ] ||
+        fail "Tệp tải về không đúng ứng dụng này."
+    [ "$needed" != 0 ] && ! newer "$needed" "$system" && file -b "$new/Contents/MacOS/VideoEditor" | grep -q arm64 ||
+        fail "Bản mới nhất không chạy được trên máy này."
+
+    ! pgrep -xq VideoEditor || fail "Ứng dụng đang mở. Hãy đóng ứng dụng rồi chạy lại lệnh này."
     if is_there "$app"; then
+        # This very copy is the one that may be replaced. Whatever else turns up in its place is put back.
         old_identity="$(identity "$app")"
         is_ours "$app" || fail "“${app}” là một ứng dụng khác."
-        move swap "$new" "$app" || fail "Không thay được bản cũ."
-        if [ "$(identity "$new")" != "$old_identity" ] || ! is_ours "$new"; then
-            # Something else took the name just before. Put it back, unless the name has changed hands yet again.
+        ! newer "$(says "$app" CFBundleShortVersionString)" "$version" || fail "Máy này đã có bản mới hơn."
+        [ "$(identity "$new")" = "$new_identity" ] && move swap "$new" "$app" || fail "Không thay được bản cũ."
+        if [ "$(identity "$app")" != "$new_identity" ] || [ "$(identity "$new")" != "$old_identity" ] || ! is_ours "$new"; then
+            # Unless the name has changed hands yet again.
             [ "$(identity "$app")" = "$new_identity" ] && move swap "$new" "$app" || exit 1
             [ "$(identity "$new")" = "$new_identity" ] || exit 1
             fail "Có thứ khác vừa lấy tên “${app}”."
