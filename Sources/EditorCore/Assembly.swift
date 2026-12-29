@@ -13,7 +13,7 @@ public struct Assembly: @unchecked Sendable {
     public static let frameDuration = CMTime(value: 1, timescale: 30)
 
     public let composition: AVComposition
-    public let videoComposition: AVVideoComposition
+    public internal(set) var videoComposition: AVVideoComposition
     /// The kept parts in the order they are shown.
     public let pieces: [Piece]
     let pictureSize: CGSize

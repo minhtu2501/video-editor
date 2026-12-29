@@ -65,6 +65,7 @@ public enum MovieSaver {
     enum Stage { case finishing, publishing, published }
 
     static func save(_ clips: [Clip], to destination: Destination,
+                     patience: Double = MovieWriter.patience, assembling: ([Clip]) async throws -> Assembly = { try await Assembly($0) },
                      progress: @escaping @Sendable (Double) -> Void,
                      reaching: (Stage) -> Void) async throws -> SavedVideo {
         // On the same disk as the result, so that publishing is a single rename. A folder of its own,
@@ -76,8 +77,19 @@ public enum MovieSaver {
             let folder = try destination.folder.resourceValues(forKeys: [.volumeSupportsExclusiveRenamingKey])
             guard folder.volumeSupportsExclusiveRenaming == true else { throw SaveProblem.unsafeFolder }
             try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: false)
-            let unfinished = workFolder.appending(path: "video.mp4")
-            try await MovieWriter.write(try await Assembly(clips), to: unfinished, progress: progress) { reaching(.finishing) }
+            var unfinished = workFolder.appending(path: "video.mp4")
+            func write() async throws {
+                try await MovieWriter.write(try await assembling(clips), to: unfinished, patience: patience, progress: progress) {
+                    reaching(.finishing)
+                }
+            }
+            do {
+                try await write()
+            } catch is MovieWriter.Stuck {
+                // It rarely happens, and hardly twice. The first file may still be open.
+                unfinished = workFolder.appending(path: "video again.mp4")
+                try await write()
+            }
             let video = try publish(unfinished, to: destination) { reaching(.publishing) }
             reaching(.published)
             return video

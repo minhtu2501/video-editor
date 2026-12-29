@@ -1,4 +1,4 @@
-import CoreMedia
+@preconcurrency import AVFoundation
 import Foundation
 import Testing
 @testable import EditorCore
@@ -110,6 +110,87 @@ import Testing
         #expect(!video.isThere)
         await #expect(throws: ClipProblem.missing) { _ = try await video.poster() }
         #expect(try await DecodedVideo(url).markers.count == 30)
+    }
+
+    enum End: CaseIterable { case secondTry, givingUp, stopping }
+
+    /// With much else going on, macOS sometimes stops handing over pictures, without an error, and never goes on.
+    @Test(arguments: End.allCases) func aSaveThatGetsStuckComesToAnEnd(end: End) async throws {
+        let clip = try await clip(), destination = try destination(), tries = Counter()
+        let taken = destination.folder.appending(path: "My Video.mp4")
+        try Data("someone else's".utf8).write(to: taken)
+        let save = Task {
+            try await MovieSaver.save([clip], to: destination, patience: end == .stopping ? 1000 : 1.5, assembling: { clips in
+                var assembly = try await Assembly(clips)
+                if tries.next() == 1 || end != .secondTry { assembly.videoComposition = FallsSilent.instead(of: assembly.videoComposition) }
+                return assembly
+            }, progress: { _ in }) { _ in }
+        }
+        switch end {
+        case .secondTry:
+            #expect(try await DecodedVideo(save.value.url).markers == (0..<10).map { Marker(clip: 1, frame: $0) })
+        case .givingUp:
+            await #expect(throws: SaveProblem.failed) { try await save.value }
+        case .stopping:
+            while !FallsSilent.isSilent { try await Task.sleep(for: .milliseconds(10)) }
+            save.cancel()
+            let stopped = ContinuousClock.now
+            await #expect(throws: CancellationError.self) { try await save.value }
+            #expect(.now - stopped < .seconds(10))
+        }
+        #expect(tries.next() == (end == .stopping ? 2 : 3))
+        let there = end == .secondTry ? ["My Video 2.mp4", "My Video.mp4"] : ["My Video.mp4"]
+        #expect(try saved == there)
+        // What comes too late changes nothing.
+        let late = FallsSilent.goOn()
+        #expect(late > 0)
+        try await Task.sleep(for: .seconds(1))
+        #expect(try saved == there)
+        #expect(try String(contentsOf: taken, encoding: .utf8) == "someone else's")
+    }
+
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func next() -> Int { lock.withLock { count += 1; return count } }
+    }
+
+    /// Draws three pictures and then never answers again, until it is told to go on.
+    private final class FallsSilent: NSObject, AVVideoCompositing, @unchecked Sendable {
+        private static let lock = NSLock()
+        nonisolated(unsafe) private static var held: [(owner: FallsSilent, request: AVAsynchronousVideoCompositionRequest)] = []
+        static var isSilent: Bool { lock.withLock { !held.isEmpty } }
+
+        static func instead(of composition: AVVideoComposition) -> AVVideoComposition {
+            let changed = composition.mutableCopy() as! AVMutableVideoComposition
+            changed.customVideoCompositorClass = Self.self
+            return changed
+        }
+
+        /// How many had been waiting.
+        static func goOn() -> Int {
+            let held = lock.withLock {
+                defer { self.held = [] }
+                self.held.forEach { $0.owner.answers = .max }
+                return self.held
+            }
+            held.forEach { $0.owner.composer.startRequest($0.request) }
+            return held.count
+        }
+
+        private let composer = Composer()
+        private var answers = 3
+        var sourcePixelBufferAttributes: [String: any Sendable]? { composer.sourcePixelBufferAttributes }
+        var requiredPixelBufferAttributesForRenderContext: [String: any Sendable] { composer.requiredPixelBufferAttributesForRenderContext }
+        func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
+        func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
+            let isAnswered = Self.lock.withLock {
+                guard answers > 0 else { Self.held.append((self, request)); return false }
+                answers -= 1
+                return true
+            }
+            if isAnswered { composer.startRequest(request) }
+        }
     }
 
     /// Most USB sticks: they have no way to name a file without risking the one already there.

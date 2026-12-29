@@ -14,8 +14,19 @@ enum MovieWriter {
     static let pictureBitRate = 3_500_000
     static let soundBitRate = 128_000
 
-    static func write(_ assembly: Assembly, to url: URL, progress: @escaping @Sendable (Double) -> Void,
-                      finishing: () -> Void = {}) async throws {
+    /// Nothing has moved on for a long time, and never will.
+    struct Stuck: Error {}
+
+    /// In seconds. Reading up to the first picture of a part can take a while: a long way from the last whole picture, a
+    /// slow disk.
+    static let patience = 60.0
+
+    /// With much else going on, macOS sometimes stops in the middle of handing over the pictures of a video, for good and
+    /// without an error, even with nothing of this app involved.
+    /// Whoever waits for the next one cannot be woken, so after `patience`, or shortly after a stop, that thread is left
+    /// behind and this throws all the same. It must then be expected to still have the file open.
+    static func write(_ assembly: Assembly, to url: URL, patience: Double = patience,
+                      progress: @escaping @Sendable (Double) -> Void, finishing: () -> Void = {}) async throws {
         try Task.checkCancellation()
         let pictureCount = assembly.pictureCount
         let job = try Job(assembly, url: url)
@@ -27,13 +38,16 @@ enum MovieWriter {
                 async let sound: Void = job.feed(job.audioInput, from: job.audioReader) {
                     try job.nextSound(of: pictureCount * samplesPerPicture)
                 }
+                let watch = job.watch(patience: patience)
                 _ = await (pictures, sound)
+                watch.cancel()
                 try await job.finish(at: CMTime(value: CMTimeValue(pictureCount), timescale: 30), started: finishing)
             } onCancel: {
                 job.stop(because: CancellationError())
             }
         } catch {
-            job.writer.cancelWriting()
+            // It must not be cancelled in the middle of an `append`, and one that was left behind may still get to that.
+            if !job.isLeftBehind { job.writer.cancelWriting() }
             throw error
         }
     }
@@ -115,6 +129,37 @@ enum MovieWriter {
         /// Whoever waits for the file to be finished.
         private var finishing: CheckedContinuation<Void, Never>?
         private var failure: (any Error)? { lock.withLock { firstFailure } }
+        /// Whoever waits for the pictures and for the sound to be over.
+        private var feeding: [ObjectIdentifier: CheckedContinuation<Void, Never>] = [:]
+        /// Counts the pictures and stretches of sound.
+        private var steps = 0
+        private var wasLeftBehind = false
+        var isLeftBehind: Bool { lock.withLock { wasLeftBehind } }
+
+        /// Looks twice a second. While the Mac sleeps nobody looks, so that time does not count.
+        func watch(patience: Double) -> any DispatchSourceTimer {
+            let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "EditorCore.MovieWriter.watch"))
+            var seen = 0, quiet = 0.0
+            timer.schedule(deadline: .now() + 0.5, repeating: 0.5)
+            timer.setEventHandler {
+                let (steps, isStopping) = self.lock.withLock { (self.steps, self.firstFailure != nil) }
+                quiet = steps == seen ? quiet + 0.5 : 0
+                seen = steps
+                if quiet >= (isStopping ? min(patience, 2) : patience) { self.leaveBehind() }
+            }
+            timer.resume()
+            return timer
+        }
+
+        private func leaveBehind() {
+            lock.withLock {
+                guard !feeding.isEmpty else { return }
+                wasLeftBehind = true
+                if firstFailure == nil { firstFailure = Stuck() }
+                feeding.values.forEach { $0.resume() }
+                feeding = [:]
+            }
+        }
 
         /// Both sides notice this before their next picture or stretch of sound.
         func stop(because error: any Error) {
@@ -159,6 +204,7 @@ enum MovieWriter {
                   next: @escaping @Sendable () throws -> CMSampleBuffer?) async {
             nonisolated(unsafe) let input = input, reader = reader
             await withCheckedContinuation { continuation in
+                lock.withLock { feeding[ObjectIdentifier(input)] = continuation }
                 DispatchQueue(label: "EditorCore.MovieWriter", qos: .userInitiated).async {
                     do {
                         // Nothing to read when there is no sound at all.
@@ -168,12 +214,13 @@ enum MovieWriter {
                             guard input.isReadyForMoreMediaData else { usleep(2000); continue }
                             guard let sample = try next() else { input.markAsFinished(); break }
                             guard input.append(sample) else { throw self.writer.error ?? SaveProblem.failed }
+                            self.lock.withLock { self.steps += 1 }
                         }
                     } catch {
                         self.stop(because: error)
                     }
                     if reader.status == .reading { reader.cancelReading() }
-                    continuation.resume()
+                    self.lock.withLock { self.feeding.removeValue(forKey: ObjectIdentifier(input)) }?.resume()
                 }
             }
         }
@@ -197,7 +244,8 @@ enum MovieWriter {
                                             presentationTimeStamp: CMTime(value: CMTimeValue(picturesWritten), timescale: 30),
                                             decodeTimeStamp: .invalid)
             picturesWritten += 1
-            progress(Double(picturesWritten) / Double(count))
+            // One that was left behind has nothing to tell any more.
+            if failure == nil { progress(Double(picturesWritten) / Double(count)) }
             return try CMSampleBuffer(imageBuffer: image, formatDescription: CMVideoFormatDescription(imageBuffer: image),
                                       sampleTiming: timing)
         }
