@@ -4,12 +4,16 @@
 
 A self-contained Mac app built for **older, non-technical people** on **Apple Silicon Macs (M1 and newer, macOS 14+)**. **After the one download, users can edit and save videos already on their Mac without internet**—no Terminal, no separate downloads, no developer tools, no accounts, and no settings screens.
 
-### Installation Path (Conditional on §6 Question 2)
+### Chosen Installation Path: Password-Free Home-Domain `.pkg` Installer (Decided)
 
-Ship **one signed, notarized, and stapled `.pkg` installer** (fixed destination, no optional checkboxes) so users click through Apple's standard Installer rather than dragging icons inside a disk image. Both branches sign the `.app` and any nested executables with **Developer ID Application** (hardened runtime), sign the `.pkg` with **Developer ID Installer**, and notarize and staple the release using the owner's Apple Developer team:
+Users must be able to install unaided on a standard Mac account **without entering any Mac password**. Ship **one signed, notarized, and stapled `.pkg` installer configured for the current user's home domain** (`~/Applications`, fixed destination, no optional checkboxes, no administrator approval):
 
-- **Branch A *(Recommended default — installer can approve an installation for this Mac)*:** System-domain `.pkg` installing to `/Applications`. Clicks: double-click `.pkg` -> **Continue** -> **Install** (approve with Mac credentials if macOS asks) -> **Close** -> open the app from `/Applications` (or Launchpad), clicking **Open** if macOS shows its ordinary first-launch confirmation.
-- **Branch B *(If users must install unaided on a standard non-admin account without someone else's password)*:** Prototype a current-user home-domain `.pkg` installing to `~/Applications`, verifying its actual click-through screens and where users open the app (or use a direct-launch signed/notarized `.app` only if accepted by the owner and passing the same one-artifact test).
+1. Download the `.pkg` file and double-click it to open Apple's standard Installer.
+2. Click **Continue** -> **Install** *(no password prompt)* -> **Close**.
+3. Open the app from **Launchpad** or the user's home **Applications** folder (`~/Applications`), clicking **Open** if macOS shows its ordinary first-launch confirmation for a downloaded app.
+
+- **Why home-domain `.pkg` over a directly launched `.app`:** Installing into `~/Applications` gives older users a permanent home for the app (visible in Launchpad and Spotlight) rather than leaving it stranded in `Downloads` under macOS App Translocation. Prototype this package first on an untouched macOS 14 standard account to verify exact click-through screens, zero password prompt, and Launchpad visibility; fall back to a signed, notarized, stapled directly launched `.app` only if macOS 14 Installer introduces unexpected friction.
+- **Signing & notarization (release prerequisite, using the owner's Apple Developer team):** Sign the `.app` and any nested executables with **Developer ID Application** (hardened runtime); sign the `.pkg` with **Developer ID Installer**; notarize and staple the release artifact.
 
 ### Accessibility & Simplicity Rules
 
@@ -69,22 +73,20 @@ The **app's own copy** (every app button, label, and error message) uses warm, e
 
 ## 5. Milestones
 
-**Audience-release gate (conditional on §6 Question 4):** The owner's real sample clips determine which milestone is the first audience release:
-- **If the owner's sample clips fit M1's narrow SDR CFR profile:** M1 is the first audience release and includes the uncoached older-adult trial on those original clips.
-- **Otherwise *(Recommended default expectation for typical phone/Mac footage)*:** M1 is the working engineering slice on supported sample clips, and **M2 is the first audience release** hosting the uncoached older-adult trial on the owner's original clips.
+**Release progression (decided):** **M1** is the internal engineering slice on the narrow SDR CFR profile, and **M2** is the **first audience release** hosting the first uncoached older-adult trial on team-recorded representative phone/Mac footage (iPhone portrait and landscape, VFR, rotation, HDR). *(Real sample clips from the owner are welcome any time before M2.)*
 
-1. **M1 — Core End-to-End Mac App & Cold-Install Verification**
-   - **Delivers**: Signed, notarized, stapled `.pkg` installer matching the chosen §1 branch (Apple Silicon, macOS 14+) containing the SwiftUI app: one default video picker (Finder, or local Photos per §6—including the offline iCloud-only message with *"Choose another video"* and no-edit-loss recovery if Photos ships in M1), thumbnail cards with labeled **Move Up / Move Down / Remove**, visual **Keep From Here / Stop Keeping Here** marking (with visible replayable kept selections, unmarked-clip/unfinished-mark defaults, and **Undo**), shared-composition preview (*watch without exporting first* with plain loading state), and one-click automatic-name save to `Movies` (+ *"Watch Video"*, *"Show in Finder"*, optional *"Save Somewhere Else"*, and failed-save recovery). Supports the M1 SDR CFR clip profile on the hidden `Codable` + `AVFoundation` engine.
+1. **M1 — Core End-to-End Engineering Slice & Cold-Install Verification**
+   - **Delivers**: Signed, notarized, stapled home-domain `.pkg` installer (`~/Applications`, Apple Silicon, macOS 14+, zero password required) containing the SwiftUI app: one default video picker (Finder, or local Photos per §6—including the offline iCloud-only message with *"Choose another video"* and no-edit-loss recovery if Photos ships in M1), thumbnail cards with labeled **Move Up / Move Down / Remove**, visual **Keep From Here / Stop Keeping Here** marking (with visible replayable kept selections, unmarked-clip/unfinished-mark defaults, and **Undo**), shared-composition preview (*watch without exporting first* with plain loading state), and one-click automatic-name save to `Movies` (+ *"Watch Video"*, *"Show in Finder"*, optional *"Save Somewhere Else"*, and failed-save recovery). Supports the M1 SDR CFR clip profile on the hidden `Codable` + `AVFoundation` engine.
    - **Verification**:
      - *Engine & edit-state tests*: Headless Swift tests on synthetic fixtures (distinct frame markers, non-keyframe cut, reordered clips, two separated moments from one clip, a missed end mark, Undo, short segment, timed audio tone + one silent clip, source-alias guard, atomic no-replace and failed-save recovery) asserting decoded frame count, frame markers, and A/V alignment.
-     - *Cold-install & offline check*: Download the quarantined `.pkg` via browser onto an untouched target account matching the chosen §1 branch on macOS 14, **disconnect networking before installation**, then run first install and first launch from the documented app location—confirming zero extra downloads, zero accounts, zero Terminal, zero security bypasses, and recording any ordinary macOS prompts.
-     - *Accessibility & conditional early trial*: Verify keyboard focus/navigation, VoiceOver labels, readable text sizing, and Installer/picker wording in the participants' Mac language on macOS 14. If the owner's sample clips fit M1, run the uncoached older-adult trial here (install, pick local videos, mark two moments + undo, preview, save, reopen); otherwise run the trial in M2.
+     - *Cold-install & offline check*: Download the quarantined `.pkg` via browser onto an **untouched standard account** on macOS 14, **disconnect networking before installation**, then run first install (**confirming zero password prompt**) and first launch from **Launchpad / `~/Applications`**—confirming zero extra downloads, zero accounts, zero Terminal, zero security bypasses, and recording any ordinary macOS prompts.
+     - *Accessibility & system-screen check*: Verify keyboard focus/navigation, VoiceOver labels, readable text sizing, and Installer/picker wording in the participants' Mac language on macOS 14.
 
-2. **M2 — Real iPhone & Mac Footage Hardening (First Audience Release if Samples Need Mixed/VFR/HDR)**
-   - **Delivers**: Expands the hidden engine to mixed portrait + landscape clips, iPhone VFR, rotation metadata, real iPhone HDR converted to SDR `.mp4`, and Photos offline-item recovery if Photos is introduced here rather than M1.
+2. **M2 — Real iPhone & Mac Footage Hardening (First Audience Release & Older-Adult Trial)**
+   - **Delivers**: Expands the hidden engine to typical phone/Mac footage (iPhone portrait and landscape clips, VFR, rotation metadata, real iPhone HDR converted to SDR `.mp4`), plus Photos offline-item recovery if Photos is introduced here rather than M1.
    - **Verification**:
-     - *Real-footage & HDR tests*: Mixed real iPhone/Mac fixture including a **real iPhone HDR clip**, verifying SDR output, visual color result, portrait orientation, preview-vs-export consistency, and A/V sync on local footage; verify playback on the owner's named external sharing destinations separately.
-     - *Uncoached older-adult acceptance trial (when gated here)*: Observe 1–2 representative older adults install, select, mark (including two moments and Undo), preview, save, and reopen their finished edit using the original local clips as users already have them, plus confirming calm recovery on an unreadable (or iCloud-only Photos) file without losing the edit.
+     - *Real-footage & HDR tests*: Team-recorded representative iPhone/Mac fixtures (portrait + landscape, VFR, rotation, and a **real iPhone HDR clip**), verifying SDR output, visual color result, portrait orientation, preview-vs-export consistency, and A/V sync on local footage; verify playback on the owner's named external sharing destinations separately.
+     - *First uncoached older-adult acceptance trial*: Observe 1–2 representative older adults install, select, mark (including two separated moments and Undo), preview, save, and reopen their finished edit using original local phone/Mac clips without coaching, and confirm calm recovery on an unreadable (or iCloud-only Photos) file without losing the edit.
 
 3. **M3 — One-Tap Polish & Observed Needs *(Post-v1, if prioritized)***
    - **Delivers**: Only features confirmed useful after M1–M2: optional one-tap smooth fade between clips, soft background music picker, and UI conveniences (drag-and-drop, autosave, Redo) only if observed needed.
@@ -97,21 +99,19 @@ The **app's own copy** (every app button, label, and error message) uses warm, e
 
 ## 6. Open Questions for the Owner
 
-*(Already decided: Apple Silicon Macs only on macOS 14+, visual keep/skip selection by watching with no speech recognition/transcripts in v1, 100% offline on the Mac, and a fully automated signed & notarized single installer with no separate downloads, no Terminal, and no technical steps.)*
+*(Already decided: Apple Silicon Macs only on macOS 14+, visual keep/skip selection by watching with no speech recognition/transcripts in v1, offline editing after the one download, a password-free signed & notarized home-domain `.pkg` install for standard accounts, and M2 as the first audience release & older-adult trial using representative iPhone/Mac footage. Owner sample clips are welcome any time before M2.)*
 
 1. **Where do your users keep their videos, and where do they share the finished video?**
    - *Choices*: Folders/Desktop in Finder, Apple Photos (which may store older clips only in iCloud), or both — and where they play/send the finished video (e.g., QuickTime, Zalo, Facebook, YouTube).
    - **Recommendation**: Start M1 with **Finder folders** (simplest offline path) unless your users keep all videos in Apple Photos, and test playback on QuickTime + your #1 sharing app.
 
-2. **Who approves installation, and do you have an Apple Developer account?**
-   - **Can the person installing the app approve an installation for this Mac, or do they need to install it on their own without someone else's password?**
-   - Do you have (or plan to use) an **Apple Developer account** for release signing and notarization?
-   - **Recommendation**: **Branch A** (system `.pkg` to `/Applications` with ordinary macOS approval + Apple Developer signing/notarization); switch to **Branch B** (per-user `~/Applications` `.pkg`) if users must install unaided on a standard non-admin account.
+2. **Apple Developer account for release signing**
+   - Do you have (or plan to use) an **Apple Developer account** so macOS opens the downloaded installer and app without security warnings?
+   - **Recommendation**: Yes — required to sign, notarize, and staple the password-free installer so older users never hit Gatekeeper blocks.
 
 3. **Which language do your users read most comfortably?**
    - **Recommendation**: **Vietnamese** for all app screens (verifying macOS Installer and picker screens in whatever system language the trial Macs use).
 
-4. **Real sample footage, trial setup & one must-have extra (if any)**
-   - Please share **one real set of videos as users already have them** (without converting or preparing them) plus what the finished cut should look like, and tell us which Mac and 1–2 older adults can run the uncoached trial. The team will inspect the sample clips to determine whether the first audience release lands at M1 or M2.
-   - Is there **one** extra capability (such as gentle fades between clips or soft background music) that would make the first release unusable if missing?
-   - **Recommendation**: Expect **M2** as the first audience release for typical mixed iPhone/Mac family clips, run the trial on a base M1 Mac (macOS 14), and keep fades/music for M3 unless one is essential on day one.
+4. **One must-have extra (if any) & M2 trial participants**
+   - Is there **one** extra capability (such as gentle fades between clips or soft background music) that would make the first release unusable if missing, and do you have 1–2 older adults available for the M2 uncoached trial?
+   - **Recommendation**: Keep fades and background music for M3 unless one is essential on day one, and run the M2 trial on a base M1 Mac (macOS 14).
