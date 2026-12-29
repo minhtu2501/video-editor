@@ -6,7 +6,7 @@ import Testing
 
 /// Plays GitHub inside the test, so that the real addresses and rules are used without any network.
 final class StandInGitHub: URLProtocol, @unchecked Sendable {
-    enum Answer { case data(Data, promising: Int? = nil), redirect(String), status(Int), offline }
+    indirect enum Answer { case data(Data, promising: Int? = nil), redirect(String), status(Int), offline, after(@Sendable () -> Void, Answer) }
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var answers: [String: Answer] = [:]
@@ -27,8 +27,9 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
                 zip + ".sha256": .redirect(storage + "sum"), storage + "sum": .data(Data("\(sum)  My-Video.zip\n".utf8))]
     }
 
-    static func description(_ version: String, assets: [String] = [zip, zip + ".sha256"]) -> Data {
-        let list = assets.map { #"{"name": "\#($0.split(separator: "/").last!)", "size": 5, "browser_download_url": "\#($0)"}"# }
+    static func description(_ version: String, assets: [String]? = nil) -> Data {
+        let own = zip.replacing("v2.0", with: "v\(version)")
+        let list = (assets ?? [own, own + ".sha256"]).map { #"{"name": "\#($0.split(separator: "/").last!)", "size": 5, "browser_download_url": "\#($0)"}"# }
         return Data(#"{"tag_name": "v\#(version)", "name": "x", "draft": false, "body": null, "assets": [\#(list.joined(separator: ","))]}"#.utf8)
     }
 
@@ -37,7 +38,8 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
     override func startLoading() {
         let url = request.url!
-        let answer = Self.lock.withLock { Self.asked.append(url.absoluteString); return Self.answers[url.absoluteString] ?? .status(404) }
+        var answer = Self.lock.withLock { Self.asked.append(url.absoluteString); return Self.answers[url.absoluteString] ?? .status(404) }
+        if case .after(let action, let rest) = answer { action(); answer = rest }
         func respond(_ status: Int, _ headers: [String: String] = [:]) -> HTTPURLResponse {
             HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
         }
@@ -51,7 +53,7 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         case .status(let status):
             client?.urlProtocol(self, didReceive: respond(status), cacheStoragePolicy: .notAllowed)
-        case .offline:
+        case .offline, .after:
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
         }
@@ -82,22 +84,23 @@ final class MemoryDefaults: UserDefaults {
     }
 
     /// A tiny app that is signed like the real one.
-    private func makeApp(at url: URL, version: String, id: String = "com.minhtu2501.video-editor", system: String = "14.0") throws {
+    private func makeApp(at url: URL, version: String, id: String = "com.minhtu2501.video-editor", system: String? = "14.0", isForIntel: Bool = false) throws {
         let contents = url.appending(path: "Contents")
         try FileManager.default.createDirectory(at: contents.appending(path: "MacOS"), withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: URL(filePath: "/usr/bin/true"), to: contents.appending(path: "MacOS/VideoEditor"))
-        let info = ["CFBundleIdentifier": id, "CFBundleShortVersionString": version, "CFBundleExecutable": "VideoEditor",
-                    "CFBundlePackageType": "APPL", "LSMinimumSystemVersion": system]
+        try Self.run("/usr/bin/lipo", "/usr/bin/true", "-thin", isForIntel ? "x86_64" : "arm64e", "-output", contents.appending(path: "MacOS/VideoEditor").path)
+        var info = ["CFBundleIdentifier": id, "CFBundleShortVersionString": version, "CFBundleExecutable": "VideoEditor",
+                    "CFBundlePackageType": "APPL"]
+        info["LSMinimumSystemVersion"] = system
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: contents.appending(path: "Info.plist"))
         try Self.run("/usr/bin/codesign", "--force", "--sign", "-", url.path)
     }
 
-    private func zipped(version: String = "2.0", id: String = "com.minhtu2501.video-editor", system: String = "14.0",
-                        damaging: Bool = false) throws -> Data {
+    private func zipped(version: String = "2.0", id: String = "com.minhtu2501.video-editor", system: String? = "14.0",
+                        isForIntel: Bool = false, damaging: Bool = false) throws -> Data {
         let place = folder.url.appending(path: UUID().uuidString), new = place.appending(path: "My Video.app")
-        try makeApp(at: new, version: version, id: id, system: system)
+        try makeApp(at: new, version: version, id: id, system: system, isForIntel: isForIntel)
         if damaging { try Data("x".utf8).write(to: new.appending(path: "Contents/extra")) }
-        try Self.run("/usr/bin/ditto", "-c", "-k", "--keepParent", new.path, place.path + ".zip")
+        try Self.run("/usr/bin/ditto", "-c", "-k", "--norsrc", "--keepParent", new.path, place.path + ".zip")
         return try Data(contentsOf: URL(filePath: place.path + ".zip"))
     }
 
@@ -139,7 +142,14 @@ final class MemoryDefaults: UserDefaults {
         let zip = StandInGitHub.zip
         let bad: [StandInGitHub.Answer] = [.status(404), .status(500), .data(Data("<html>".utf8)), .data(Data("{}".utf8)),
                                            .data(StandInGitHub.description("next")), .data(StandInGitHub.description("2.0", assets: [zip])),
-                                           .data(Data(count: 3_000_000)), .redirect("https://example.com/"), .offline]
+                                           .data(Data(count: 3_000_000)), .redirect("https://example.com/"), .offline,
+                                           // Everything has to be of this project, and of the version the release says it is.
+                                           .redirect("https://github.com/minhtu2501/video-editor/releases/download/v2.0/latest"),
+                                           .data(StandInGitHub.description("3.0", assets: [zip, zip + ".sha256"])),
+                                           .data(StandInGitHub.description("2.0", assets: [zip, zip.replacing("v2.0", with: "v1.9") + ".sha256"])),
+                                           .data(StandInGitHub.description("2.0", assets: [zip.replacing("minhtu2501", with: "other"), zip + ".sha256"])),
+                                           .data(StandInGitHub.description("2.0", assets: [zip, zip.replacing("https", with: "http") + ".sha256"])),
+                                           .data(StandInGitHub.description("2.0", assets: ["https://example.com/My-Video.zip", zip + ".sha256"]))]
         for answer in bad {
             StandInGitHub.play([StandInGitHub.latest: answer])
             await #expect(throws: (any Error).self, "\(answer)") { try await updater.newerRelease() }
@@ -153,7 +163,12 @@ final class MemoryDefaults: UserDefaults {
         let updater = try installed()
         try Data("mine".utf8).write(to: applications.appending(path: "Other.txt"))
         StandInGitHub.play(StandInGitHub.release(try zipped()))
-        try await updater.install(try #require(try await updater.newerRelease()))
+        try await updater.install(try #require(try await updater.newerRelease())) { opened in
+            // Until the new version is open, the earlier one is still there.
+            #expect(opened == app && version(of: app) == "2.0")
+            let work = try #require(try names().first { $0.hasPrefix(".my-video.") })
+            #expect(version(of: applications.appending(path: "\(work)/new/My Video.app")) == "1.0")
+        }
         #expect(version(of: app) == "2.0")
         #expect(try names().sorted() == ["My Video.app", "Other.txt"])
         try Self.run("/usr/bin/codesign", "--verify", "--strict", app.path)
@@ -161,9 +176,9 @@ final class MemoryDefaults: UserDefaults {
 
     static let failures: [(String, UpdateProblem)] = [
         ("wrong checksum", .wrongFile), ("empty checksum", .wrongFile), ("cut off", .download), ("cut off unnoticed", .wrongFile),
-        ("foreign zip", .download), ("foreign redirect", .download), ("unencrypted redirect", .download), ("too large", .download),
+        ("redirect to another project", .download), ("redirect to another port", .download), ("redirect with a login", .download), ("foreign redirect", .download), ("unencrypted redirect", .download), ("too large", .download),
         ("offline", .download), ("not a zip", .wrongFile), ("other app", .wrongFile), ("same version", .wrongFile),
-        ("other version", .wrongFile), ("needs newer macOS", .wrongFile), ("damaged signature", .wrongFile), ("exchange fails", .exchange),
+        ("other version", .wrongFile), ("needs newer macOS", .wrongFile), ("needs an unknown macOS", .wrongFile), ("needs an odd macOS", .wrongFile), ("only for Intel", .wrongFile), ("damaged signature", .wrongFile), ("exchange fails", .exchange),
     ]
 
     @Test(arguments: failures.indices)
@@ -177,8 +192,15 @@ final class MemoryDefaults: UserDefaults {
         case "empty checksum": answers[storage + "sum"] = .data(Data())
         case "cut off": answers[storage + "zip?key=1"] = .data(good.prefix(good.count / 2), promising: good.count)
         case "cut off unnoticed": answers[storage + "zip?key=1"] = .data(good.prefix(good.count / 2))
-        case "foreign zip":
-            answers[StandInGitHub.latest] = .data(StandInGitHub.description("2.0", assets: ["https://example.com/My-Video.zip", StandInGitHub.zip + ".sha256"]))
+        case "redirect to another project":
+            let other = StandInGitHub.zip.replacing("minhtu2501", with: "other")
+            answers[StandInGitHub.zip] = .redirect(other)
+            answers[other] = .data(good)
+        case "redirect to another port", "redirect with a login":
+            let place = storage.replacing(".com", with: ".com:8443"), login = storage.replacing("https://", with: "https://me:secret@")
+            answers[StandInGitHub.zip] = .redirect(name.contains("port") ? place : login)
+            answers[place] = .data(good)
+            answers[login] = .data(good)
         case "foreign redirect": answers[StandInGitHub.zip] = .redirect("https://example.com/My-Video.zip")
         case "unencrypted redirect": answers[StandInGitHub.zip] = .redirect("http://release-assets.githubusercontent.com/zip?key=1")
         case "too large": answers[storage + "zip?key=1"] = .data(good, promising: 2_000_000_000)
@@ -188,15 +210,62 @@ final class MemoryDefaults: UserDefaults {
         case "same version": answers = StandInGitHub.release(try zipped(version: "1.0"))
         case "other version": answers = StandInGitHub.release(try zipped(version: "3.0"))
         case "needs newer macOS": answers = StandInGitHub.release(try zipped(system: "99.0"))
+        case "needs an unknown macOS": answers = StandInGitHub.release(try zipped(system: nil))
+        case "needs an odd macOS": answers = StandInGitHub.release(try zipped(system: "any"))
+        case "only for Intel": answers = StandInGitHub.release(try zipped(isForIntel: true))
         case "damaged signature": answers = StandInGitHub.release(try zipped(damaging: true))
         default: updater.swap = { _, _ in false }
         }
         StandInGitHub.play(answers)
         let release = try #require(try await updater.newerRelease())
-        await #expect(throws: expected, "\(name)") { try await updater.install(release) }
+        await #expect(throws: expected, "\(name)") { try await updater.install(release, opening: { _ in }) }
         #expect(version(of: app) == "1.0")
         #expect(try names() == ["My Video.app"])
-        #expect(!StandInGitHub.requests.contains { $0.contains("example.com") || $0.hasPrefix("http:") })
+        #expect(!StandInGitHub.requests.contains { $0.contains("example.com") || $0.hasPrefix("http:") || $0.contains("/other/") || $0.contains("8443") || $0.contains("secret") })
+    }
+
+    /// The same zips as in the checks of the installer.
+    @Test func aZipThatHoldsAnythingElseIsNeverUnpacked() async throws {
+        let updater = try installed(), good = folder.url.appending(path: "good.zip"), bad = folder.url.appending(path: "bad")
+        try zipped().write(to: good)
+        try FileManager.default.createDirectory(at: bad, withIntermediateDirectories: true)
+        let script = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../scripts/bad-zips.py").standardizedFileURL
+        try Self.run("/usr/bin/env", "python3", script.path, good.path, bad.path)
+        let before = try FileManager.default.subpathsOfDirectory(atPath: folder.url.path).sorted()
+        let zips = try FileManager.default.contentsOfDirectory(at: bad, includingPropertiesForKeys: nil)
+        #expect(zips.count == 10)
+        for zip in zips {
+            StandInGitHub.play(StandInGitHub.release(try Data(contentsOf: zip)))
+            let release = try #require(try await updater.newerRelease())
+            await #expect(throws: UpdateProblem.wrongFile, "\(zip.lastPathComponent)") { try await updater.install(release, opening: { _ in }) }
+            #expect(version(of: app) == "1.0")
+            #expect(try FileManager.default.subpathsOfDirectory(atPath: folder.url.path).sorted() == before, "\(zip.lastPathComponent)")
+            #expect(!FileManager.default.fileExists(atPath: "/tmp/my-video-escaped"))
+        }
+    }
+
+    /// Somebody may run the installer while the update is still being downloaded, or put a copy there by hand.
+    @Test(arguments: [true, false]) func aNewerCopyThatArrivesMeanwhileStays(isDuringDownload: Bool) async throws {
+        var updater = try installed()
+        let app = app, moved = folder.url.appending(path: "moved.app"), newer = folder.url.appending(path: "newer.app")
+        try makeApp(at: newer, version: "3.0")
+        let arrive: @Sendable () -> Void = {
+            guard !FileManager.default.fileExists(atPath: moved.path) else { return }
+            try? FileManager.default.moveItem(at: app, to: moved)
+            try? FileManager.default.moveItem(at: newer, to: app)
+        }
+        var answers = StandInGitHub.release(try zipped())
+        if isDuringDownload {
+            answers[StandInGitHub.zip] = .after(arrive, answers[StandInGitHub.zip]!)
+        } else {
+            updater.swap = { arrive(); return AppUpdater.swap($0, $1) }
+        }
+        StandInGitHub.play(answers)
+        let release = try #require(try await updater.newerRelease())
+        await #expect(throws: UpdateProblem.exchange) { try await updater.install(release, opening: { _ in }) }
+        #expect(version(of: app) == "3.0")
+        #expect(version(of: moved) == "1.0")
+        #expect(try names() == ["My Video.app"])
     }
 
     @Test func anotherAppThatTakesTheNameAtTheLastMomentIsPutBack() async throws {
@@ -212,7 +281,7 @@ final class MemoryDefaults: UserDefaults {
         }
         StandInGitHub.play(StandInGitHub.release(try zipped()))
         let release = try #require(try await updater.newerRelease())
-        await #expect(throws: UpdateProblem.exchange) { try await updater.install(release) }
+        await #expect(throws: UpdateProblem.exchange) { try await updater.install(release, opening: { _ in }) }
         #expect(version(of: app) == "7.0")
         #expect(version(of: moved) == "1.0")
         #expect(try names() == ["My Video.app"])
@@ -230,9 +299,43 @@ final class MemoryDefaults: UserDefaults {
         }
         StandInGitHub.play(StandInGitHub.release(try zipped()))
         let release = try #require(try await updater.newerRelease())
-        await #expect(throws: UpdateProblem.exchange) { try await updater.install(release) }
+        await #expect(throws: UpdateProblem.exchange) { try await updater.install(release, opening: { _ in }) }
         let work = try #require(try names().first { $0.hasPrefix(".my-video.") })
         #expect(version(of: applications.appending(path: "\(work)/new/My Video.app")) == "7.0")
+    }
+
+    @Test func anEarlierVersionReturnsWhenTheNewOneDoesNotOpen() async throws {
+        let updater = try installed()
+        StandInGitHub.play(StandInGitHub.release(try zipped()))
+        let release = try #require(try await updater.newerRelease())
+        await #expect(throws: UpdateProblem.launch) { try await updater.install(release) { _ in throw CocoaError(.fileNoSuchFile) } }
+        #expect(version(of: app) == "1.0")
+        #expect(try names() == ["My Video.app"])
+        try Self.run("/usr/bin/codesign", "--verify", "--strict", app.path)
+    }
+
+    /// Either the exchange fails, or something else has the name by then.
+    @Test(arguments: [true, false]) func anEarlierVersionThatCannotReturnIsKept(isNameTaken: Bool) async throws {
+        var updater = try installed()
+        let app = app, moved = folder.url.appending(path: "moved.app"), other = folder.url.appending(path: "other.app")
+        try makeApp(at: other, version: "7.0", id: "com.example.other")
+        updater.swap = { one, two in
+            if FileManager.default.fileExists(atPath: moved.path) { return false }
+            return AppUpdater.swap(one, two)
+        }
+        StandInGitHub.play(StandInGitHub.release(try zipped()))
+        let release = try #require(try await updater.newerRelease())
+        var kept: URL?
+        do {
+            try await updater.install(release) { _ in
+                try FileManager.default.moveItem(at: app, to: moved)
+                try FileManager.default.moveItem(at: isNameTaken ? other : moved, to: app)
+                if !isNameTaken { try FileManager.default.copyItem(at: app, to: moved) }
+                throw CocoaError(.fileNoSuchFile)
+            }
+        } catch UpdateProblem.notRestored(let place) { kept = place }
+        #expect(version(of: try #require(kept)) == "1.0")
+        #expect(version(of: app) == (isNameTaken ? "7.0" : "2.0"))
     }
 
     @Test func copiesThatCannotReplaceThemselvesNeverAsk() throws {
@@ -250,8 +353,9 @@ final class MemoryDefaults: UserDefaults {
 
     // MARK: What the user notices
 
-    @MainActor private func model(_ updater: AppUpdater?, relaunch: @escaping @MainActor (URL) -> Void = { _ in }) -> UpdateModel {
-        UpdateModel(updater: updater, defaults: MemoryDefaults(), relaunch: relaunch)
+    @MainActor private func model(_ updater: AppUpdater?, quit: @escaping @MainActor () -> Void = {},
+                                  relaunch: @escaping @MainActor (URL) async throws -> Void = { _ in }) -> UpdateModel {
+        UpdateModel(updater: updater, defaults: MemoryDefaults(), relaunch: relaunch, quit: quit)
     }
 
     @MainActor @Test func gitHubIsAskedAtMostOnceADay() async throws {
@@ -277,22 +381,22 @@ final class MemoryDefaults: UserDefaults {
         let model = model(try installed()), now = Date.now
         StandInGitHub.play([StandInGitHub.latest: .offline])
         await model.check(at: now)
-        #expect(!model.isOffering && !model.hasFailed)
+        #expect(!model.isOffering && model.problem == nil)
         StandInGitHub.play([StandInGitHub.latest: .data(StandInGitHub.description("2.0"))])
         await model.check(at: now + 60)
         #expect(model.isOffering)
     }
 
     @MainActor @Test func updatingHappensOnlyWhenAskedAndThenOpensTheNewVersion() async throws {
-        var opened: [URL] = []
-        let model = model(try installed()) { opened.append($0) }
+        var opened: [URL] = [], quits = 0
+        let model = model(try installed(), quit: { quits += 1 }) { opened.append($0); #expect(quits == 0) }
         StandInGitHub.play(StandInGitHub.release(try zipped()))
         await model.check(at: .now)
         #expect(version(of: app) == "1.0" && opened.isEmpty)
         #expect(StandInGitHub.requests == [StandInGitHub.latest])
         await model.update()
         #expect(version(of: app) == "2.0")
-        #expect(opened == [app])
+        #expect(opened == [app] && quits == 1 && !model.isWorking)
         // Nothing new can be started in the old version.
         let app = AppModel(updates: model)
         await app.open([try Fixture().writePhoto(in: folder)])
@@ -301,7 +405,7 @@ final class MemoryDefaults: UserDefaults {
 
     @MainActor @Test func quittingInTheMiddleOfAnUpdateLeavesTheOldVersion() async throws {
         var opened: [URL] = []
-        let model = model(try installed()) { opened.append($0) }
+        let model = model(try installed(), relaunch: { opened.append($0) })
         StandInGitHub.play(StandInGitHub.release(try zipped()))
         await model.check(at: .now)
         async let updating: Void = model.update()
@@ -320,11 +424,37 @@ final class MemoryDefaults: UserDefaults {
         StandInGitHub.play(answers)
         await model.check(at: .now)
         await model.update()
-        #expect(model.hasFailed && !model.isBusy)
+        #expect(model.problem == .download && !model.isBusy)
         #expect(version(of: app) == "1.0")
         answers[StandInGitHub.zip] = good
         StandInGitHub.play(answers)
         await model.update()
         #expect(version(of: app) == "2.0")
+    }
+
+    @MainActor @Test func aNewVersionThatDoesNotOpenLeavesTheOldOneReadyForWork() async throws {
+        var quits = 0
+        let model = model(try installed(), quit: { quits += 1 }) { _ in throw UpdateProblem.launch }
+        StandInGitHub.play(StandInGitHub.release(try zipped()))
+        await model.check(at: .now)
+        await model.update()
+        #expect(model.problem == .launch && quits == 0)
+        #expect(version(of: app) == "1.0")
+        let app = AppModel(updates: model)
+        await app.open([try Fixture().writePhoto(in: folder)])
+        #expect(app.clips.count == 1)
+    }
+
+    @MainActor @Test func quittingWhileTheNewVersionOpensLeavesTheOldVersion() async throws {
+        var isOpening = false, quits = 0
+        let model = model(try installed(), quit: { quits += 1 }) { _ in isOpening = true; try await Task.sleep(for: .seconds(60)) }
+        StandInGitHub.play(StandInGitHub.release(try zipped()))
+        await model.check(at: .now)
+        async let updating: Void = model.update()
+        while !isOpening { await Task.yield() }
+        await model.stop()
+        await updating
+        #expect(version(of: app) == "1.0" && quits == 0)
+        #expect(try names() == ["My Video.app"])
     }
 }

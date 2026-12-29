@@ -308,23 +308,6 @@
         }
       }
     },
-    "If it does not open again by itself, close it and open it once more." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If it does not open again by itself, close it and open it once more."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nếu ứng dụng không tự mở lại, hãy đóng rồi mở lại lần nữa."
-          }
-        }
-      }
-    },
     "If you close now, everything you chose will be lost. Your original photos and videos stay safe." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -661,6 +644,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Không có gì thay đổi, bạn vẫn dùng ứng dụng như thường. Hãy kiểm tra kết nối mạng rồi thử lại."
+          }
+        }
+      }
+    },
+    "Nothing has changed, and you can keep using the app. Please try again another day." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing has changed, and you can keep using the app. Please try again another day."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không có gì thay đổi, bạn vẫn dùng ứng dụng như thường. Hãy thử lại vào hôm khác."
           }
         }
       }
@@ -1277,19 +1277,19 @@
         }
       }
     },
-    "The app is updated" : {
+    "The new version does not open. The earlier one is kept in “%@”. Please ask someone to install the app again." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The app is updated"
+            "value" : "The new version does not open. The earlier one is kept in “%@”. Please ask someone to install the app again."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Đã cập nhật xong ứng dụng"
+            "value" : "Bản mới không mở được. Bản trước vẫn còn trong “%@”. Hãy nhờ người khác cài lại ứng dụng."
           }
         }
       }

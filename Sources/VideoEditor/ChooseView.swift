@@ -6,7 +6,7 @@ struct ChooseView: View {
 
     var body: some View {
         if model.updates.isBusy {
-            UpdateProgress(updates: model.updates)
+            UpdateProgress()
         } else if model.isOpeningFiles {
             VStack(spacing: 16) {
                 ProgressView().controlSize(.large)

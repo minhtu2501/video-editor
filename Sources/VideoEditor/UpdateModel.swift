@@ -6,25 +6,27 @@ import SwiftUI
 /// Looks for a newer version once a day and installs it when the user says so.
 @MainActor @Observable
 final class UpdateModel {
-    private enum State { case nothing, offered(AppRelease), working, failed(AppRelease), installed }
+    private enum State { case nothing, offered(AppRelease), working, failed(AppRelease, UpdateProblem), installed }
 
     private var state = State.nothing
     private let updater: AppUpdater?
     private let defaults: UserDefaults
-    private let relaunch: @MainActor (URL) -> Void
+    private let relaunch: @MainActor (URL) async throws -> Void
+    private let quit: @MainActor () -> Void
     @ObservationIgnored private var work: Task<Void, Never>?
 
     var isOffering: Bool { if case .offered = state { true } else { false } }
     var isWorking: Bool { if case .working = state { true } else { false } }
-    var hasFailed: Bool { if case .failed = state { true } else { false } }
-    var isInstalled: Bool { if case .installed = state { true } else { false } }
+    var problem: UpdateProblem? { if case .failed(_, let problem) = state { problem } else { nil } }
     /// Nothing new can be started, because this version is about to go away.
-    var isBusy: Bool { isWorking || isInstalled }
+    var isBusy: Bool { if case .installed = state { true } else { isWorking } }
 
-    init(updater: AppUpdater? = AppUpdater(), defaults: UserDefaults = .standard, relaunch: @escaping @MainActor (URL) -> Void = UpdateModel.open) {
+    init(updater: AppUpdater? = AppUpdater(), defaults: UserDefaults = .standard,
+         relaunch: @escaping @MainActor (URL) async throws -> Void = UpdateModel.open, quit: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {
         self.updater = updater
         self.defaults = defaults
         self.relaunch = relaunch
+        self.quit = quit
     }
 
     /// Never complains: without a network, or when something is wrong at GitHub, there is just nothing new.
@@ -48,7 +50,7 @@ final class UpdateModel {
     func update() async {
         let release: AppRelease
         switch state {
-        case .offered(let offered), .failed(let offered): release = offered
+        case .offered(let offered), .failed(let offered, _): release = offered
         default: return
         }
         guard let updater else { return }
@@ -56,11 +58,11 @@ final class UpdateModel {
         announce(String(localized: "Updating the app…"))
         let task = Task {
             do {
-                try await updater.install(release)
+                try await updater.install(release, opening: relaunch)
                 state = .installed
-                relaunch(updater.app)
+                quit()
             } catch {
-                state = .failed(release)
+                state = .failed(release, error as? UpdateProblem ?? .exchange)
                 announce(String(localized: "The app could not be updated"))
             }
         }
@@ -74,12 +76,19 @@ final class UpdateModel {
         await work?.value
     }
 
-    private static func open(_ app: URL) {
+    /// Returns once the app is open, and has stayed open for a moment. Leaves nothing running otherwise.
+    private static func open(_ app: URL) async throws {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, error in
-            // If it does not open, the message on screen says what to do.
-            if error == nil { Task { @MainActor in NSApp.terminate(nil) } }
+        let opened = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
+        do {
+            let limit = ContinuousClock.now + .seconds(60)
+            while !opened.isFinishedLaunching, !opened.isTerminated, .now < limit { try await Task.sleep(for: .milliseconds(100)) }
+            if opened.isFinishedLaunching { try await Task.sleep(for: .seconds(2)) }
+            guard opened.isFinishedLaunching, !opened.isTerminated else { throw UpdateProblem.launch }
+        } catch {
+            opened.forceTerminate()
+            throw error
         }
     }
 }
@@ -89,18 +98,17 @@ struct UpdateOffer: View {
     let updates: UpdateModel
 
     var body: some View {
-        if updates.isOffering || updates.hasFailed {
+        if updates.isOffering || updates.problem != nil {
             HStack(spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(updates.hasFailed ? "The app could not be updated" : "There is a new version of the app").font(.bigHeading)
-                    Text(updates.hasFailed ? "Nothing has changed, and you can keep using the app. Check the internet connection, then try again."
-                         : "Updating takes a moment, then the app opens again. Your photos and videos are not changed.")
-                        .font(.bigBody)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(updates.isOffering ? "There is a new version of the app" : "The app could not be updated").font(.bigHeading)
+                    Text(explanation).font(.bigBody).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
-                Button(updates.hasFailed ? "Try Again" : "Update") { Task { await updates.update() } }
+                if updates.isOffering || updates.problem == .download {
+                    Button(updates.isOffering ? "Update" : "Try Again") { Task { await updates.update() } }
+                }
                 Button("Later") { updates.later() }
             }
             .buttonStyle(.big())
@@ -110,17 +118,23 @@ struct UpdateOffer: View {
             .padding(.horizontal, 28).padding(.bottom, 20)
         }
     }
+
+    private var explanation: LocalizedStringKey {
+        switch updates.problem {
+        case nil: "Updating takes a moment, then the app opens again. Your photos and videos are not changed."
+        case .download: "Nothing has changed, and you can keep using the app. Check the internet connection, then try again."
+        case .wrongFile, .exchange, .launch: "Nothing has changed, and you can keep using the app. Please try again another day."
+        case .notRestored(let place): "The new version does not open. The earlier one is kept in “\(place.path)”. Please ask someone to install the app again."
+        }
+    }
 }
 
 struct UpdateProgress: View {
-    let updates: UpdateModel
-
     var body: some View {
         VStack(spacing: 20) {
-            if updates.isWorking { ProgressView().controlSize(.large) }
-            Text(updates.isWorking ? "Updating the app…" : "The app is updated").font(.bigTitle)
-            Text(updates.isWorking ? "Please leave this window open. The app opens again when it is done."
-                 : "If it does not open again by itself, close it and open it once more.").font(.bigBody)
+            ProgressView().controlSize(.large)
+            Text("Updating the app…").font(.bigTitle)
+            Text("Please leave this window open. The app opens again when it is done.").font(.bigBody)
         }
         .multilineTextAlignment(.center)
         .padding(40)

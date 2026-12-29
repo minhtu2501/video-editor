@@ -26,7 +26,7 @@ public struct AppRelease: Equatable, Sendable {
     let zip: URL
     let checksum: URL
 
-    /// Reads GitHub's description of a release.
+    /// Reads GitHub's description of a release. The files have to be the ones of this project and this very version.
     init(description: Data) throws {
         struct Description: Decodable {
             struct Asset: Decodable {
@@ -37,7 +37,10 @@ public struct AppRelease: Equatable, Sendable {
             let assets: [Asset]
         }
         let release = try JSONDecoder().decode(Description.self, from: description)
-        func address(of name: String) -> URL? { release.assets.first { $0.name == name }?.browser_download_url }
+        func address(of name: String) -> URL? {
+            let expected = "https://github.com/minhtu2501/video-editor/releases/download/\(release.tag_name)/\(name)"
+            return release.assets.first { $0.name == name && $0.browser_download_url.absoluteString == expected }?.browser_download_url
+        }
         guard let version = AppVersion(release.tag_name), let zip = address(of: "My-Video.zip"),
               let checksum = address(of: "My-Video.zip.sha256") else { throw UpdateProblem.wrongFile }
         self.version = version
@@ -53,15 +56,19 @@ public enum UpdateProblem: Error, Equatable, Sendable {
     case wrongFile
     /// The new version could not take the place of the old one.
     case exchange
+    /// The new version did not open, so the old one is back in its place.
+    case launch
+    /// The new version did not open, and the old one could not be put back. It is kept here.
+    case notRestored(URL)
 }
 
-/// The releases of this one project on GitHub. Only encrypted connections, and only to GitHub.
+/// The releases of this one project on GitHub. Only encrypted connections, and only to the places named here.
 public struct ReleaseServer: Sendable {
     public static let github = ReleaseServer()
 
     private static let latest = URL(string: "https://api.github.com/repos/minhtu2501/video-editor/releases/latest")!
-    /// GitHub passes downloads on to one of the last two.
-    private static let hosts: Set = ["api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"]
+    /// GitHub passes downloads on to one of these. Nothing else may be passed on.
+    private static let storage: Set = ["release-assets.githubusercontent.com", "objects.githubusercontent.com"]
 
     /// Answers instead of the network in tests.
     private let protocols: [AnyClass]
@@ -69,18 +76,20 @@ public struct ReleaseServer: Sendable {
     init(protocols: [AnyClass] = []) { self.protocols = protocols }
 
     func latestRelease() async throws -> AppRelease {
-        try AppRelease(description: try await data(from: Self.latest, limit: 1_000_000))
+        try AppRelease(description: try await data(from: Self.latest, limit: 1_000_000, mayMoveTo: []))
     }
 
-    func data(from url: URL, limit: Int) async throws -> Data {
-        guard Self.allows(url) else { throw UpdateProblem.download }
+    /// A file of a release.
+    func file(_ url: URL, limit: Int) async throws -> Data { try await data(from: url, limit: limit, mayMoveTo: Self.storage) }
+
+    private func data(from url: URL, limit: Int, mayMoveTo hosts: Set<String>) async throws -> Data {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 900
         if !protocols.isEmpty { configuration.protocolClasses = protocols }
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(from: url, delegate: RedirectGuard())
+        let (bytes, response) = try await session.bytes(from: url, delegate: RedirectGuard(hosts: hosts))
         guard (response as? HTTPURLResponse)?.statusCode == 200, response.expectedContentLength <= Int64(limit)
         else { throw UpdateProblem.download }
         var data = Data()
@@ -93,13 +102,17 @@ public struct ReleaseServer: Sendable {
         return data
     }
 
-    private static func allows(_ url: URL) -> Bool { url.scheme == "https" && hosts.contains(url.host() ?? "") }
-
     private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
+        private let hosts: Set<String>
+
+        init(hosts: Set<String>) { self.hosts = hosts }
+
         /// Without a new request the redirect itself becomes the answer, which is not a download.
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest) async -> URLRequest? {
-            request.url.map(allows) == true ? request : nil
+            guard let url = request.url, url.scheme == "https", hosts.contains(url.host() ?? ""),
+                  url.port == nil, url.user() == nil, url.password() == nil else { return nil }
+            return request
         }
     }
 }
@@ -126,29 +139,51 @@ public struct AppUpdater: Sendable {
         return latest.version > installed.version ? latest : nil
     }
 
-    public func install(_ release: AppRelease) async throws {
-        guard let installed = Info(app) else { throw UpdateProblem.exchange }
+    /// `open` starts the installed app and returns once it is certain that it works. Until then the old version is kept,
+    /// and it gets its place back when `open` fails.
+    public func install(_ release: AppRelease, opening open: @MainActor (URL) async throws -> Void) async throws {
+        // This very copy is the one that may be replaced, whatever else gets its name in the meantime.
+        guard let old = Identity(app), let installed = Info(app), release.version > installed.version else { throw UpdateProblem.exchange }
         // Next to the app, so that putting it in place is a single step.
         var template = Array(app.deletingLastPathComponent().appending(path: ".my-video.XXXXXX").path.utf8CString)
         guard mkdtemp(&template) != nil else { throw UpdateProblem.exchange }
         let work = URL(filePath: template.withUnsafeBufferPointer { String(cString: $0.baseAddress!) })
-        // Unless it ends up holding something that belongs to someone else.
-        var mayBeRemoved = true
-        defer { if mayBeRemoved { try? FileManager.default.removeItem(at: work) } }
+        let place = work.appending(path: "new/My Video.app")
+        var unpacked: Identity?, isDone = false
+        defer {
+            // Never deletes the old version too early, nor something that belongs to someone else.
+            let left = Identity(place)
+            if unpacked == nil || left == nil || left == unpacked || (isDone && left == old) { try? FileManager.default.removeItem(at: work) }
+        }
 
-        let new = try await download(release, to: work)
-        guard let info = Info(new), info.id == installed.id, info.version == release.version, info.version > installed.version,
-              info.runsHere, Self.isSound(new) else { throw UpdateProblem.wrongFile }
+        try await download(release, to: work)
+        unpacked = Identity(place)
+        guard let new = unpacked, let info = Info(place), info.id == installed.id, info.version == release.version,
+              info.runsHere, Self.isForThisProcessor(place), Self.isSound(place) else { throw UpdateProblem.wrongFile }
         try Task.checkCancellation()
-        try exchange(new, mayBeRemoved: &mayBeRemoved)
+        guard Info(app) == installed, exchange(place, holding: new, for: old) else { throw UpdateProblem.exchange }
+        do { try await open(app) } catch {
+            throw exchange(place, holding: old, for: new) ? UpdateProblem.launch : .notRestored(place)
+        }
+        isDone = true
     }
 
+    /// Gives the app's name to what is in `place`, and the other way round, as long as both are what they should be.
+    private func exchange(_ place: URL, holding next: Identity, for current: Identity) -> Bool {
+        guard Identity(place) == next, Identity(app) == current, swap(place, app) else { return false }
+        if Identity(app) == next, Identity(place) == current { return true }
+        // Something else took the name just before. Put it back, unless the name has changed hands yet again.
+        if Identity(app) == next { _ = swap(place, app) }
+        return false
+    }
+
+    /// Downloads and unpacks the app into the folder `new`.
     /// Returns the unpacked app.
-    private func download(_ release: AppRelease, to work: URL) async throws -> URL {
+    private func download(_ release: AppRelease, to work: URL) async throws {
         let checksum: Data, zip: Data
         do {
-            checksum = try await server.data(from: release.checksum, limit: 1000)
-            zip = try await server.data(from: release.zip, limit: 200_000_000)
+            checksum = try await server.file(release.checksum, limit: 1000)
+            zip = try await server.file(release.zip, limit: 200_000_000)
         } catch {
             try Task.checkCancellation()
             throw UpdateProblem.download
@@ -156,31 +191,49 @@ public struct AppUpdater: Sendable {
         let expected = String(decoding: checksum.prefix(64), as: UTF8.self)
         guard SHA256.hash(data: zip).map({ String(format: "%02x", $0) }).joined() == expected else { throw UpdateProblem.wrongFile }
 
-        let file = work.appending(path: "My-Video.zip"), unpacked = work.appending(path: "new")
+        let file = work.appending(path: "My-Video.zip"), list = work.appending(path: "list"), unpacked = work.appending(path: "new")
         try zip.write(to: file)
-        let ditto = Process()
-        ditto.executableURL = URL(filePath: "/usr/bin/ditto")
-        ditto.arguments = ["-x", "-k", file.path, unpacked.path]
-        ditto.standardError = nil
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            ditto.terminationHandler = { _ in continuation.resume() }
-            do { try ditto.run() } catch { ditto.terminationHandler = nil; continuation.resume(throwing: error) }
-        }
-        guard ditto.terminationStatus == 0 else { throw UpdateProblem.wrongFile }
-        return unpacked.appending(path: "My Video.app")
+        try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: false)
+        // `ulimit` keeps even the list from growing without end.
+        guard try await run("/bin/sh", "-c", #"ulimit -f 2048; LC_ALL=C exec /usr/bin/tar -tvf "$0" > "$1""#, file.path, list.path),
+              Self.isBounded(String(decoding: try Data(contentsOf: list), as: UTF8.self)),
+              try await run("/usr/bin/tar", "-xf", file.path, "-C", unpacked.path) else { throw UpdateProblem.wrongFile }
     }
 
-    /// The same steps as in `install.sh`.
-    private func exchange(_ new: URL, mayBeRemoved: inout Bool) throws {
-        let newIdentity = Identity(new), oldIdentity = Identity(app), id = Info(new)?.id
-        guard newIdentity != nil, oldIdentity != nil, Info(app)?.id == id, swap(new, app) else { throw UpdateProblem.exchange }
-        if Identity(new) == oldIdentity, Info(new)?.id == id { return }
-        // Something else took the name just before. Put it back, unless the name has changed hands yet again.
-        mayBeRemoved = Identity(app) == newIdentity && swap(new, app) && Identity(new) == newIdentity
-        throw UpdateProblem.exchange
+    /// Whether a zip holds the app and nothing else: ordinary files and folders with plain names, each only once, and neither
+    /// too many nor too large. `tar` unpacks what it lists here, never beyond the size it lists, and never through links.
+    /// The same rules as in `install.sh`.
+    private static func isBounded(_ list: String) -> Bool {
+        let lines = list.split(separator: "\n")
+        var seen: Set<String> = [], size = 0
+        for line in lines {
+            guard let entry = line.wholeMatch(of: /([d-])\S+ +\d+ +\S+ +\S+ +(\d+) +\S+ +\S+ +\S+ (.+)/), let bytes = Int(entry.2) else { return false }
+            let isFolder = entry.1 == "d", parts = entry.3.split(separator: "/", omittingEmptySubsequences: false).dropLast(isFolder ? 1 : 0)
+            size += min(bytes, 1_000_000_000)
+            guard entry.3.hasSuffix("/") == isFolder, parts.first == "My Video.app", seen.insert(parts.joined(separator: "/").lowercased()).inserted,
+                  parts.allSatisfy({ $0.wholeMatch(of: /[A-Za-z0-9 _.+@~-]+/) != nil && $0 != "." && $0 != ".." && !$0.hasPrefix("._") })
+            else { return false }
+        }
+        return (1...1000).contains(lines.count) && size <= 500_000_000
+    }
+
+    private func run(_ tool: String, _ arguments: String...) async throws -> Bool {
+        let process = Process()
+        process.executableURL = URL(filePath: tool)
+        process.arguments = arguments
+        process.standardError = nil
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            process.terminationHandler = { _ in continuation.resume() }
+            do { try process.run() } catch { process.terminationHandler = nil; continuation.resume(throwing: error) }
+        }
+        return process.terminationReason == .exit && process.terminationStatus == 0
     }
 
     static func swap(_ one: URL, _ other: URL) -> Bool { renamex_np(one.path, other.path, UInt32(RENAME_SWAP)) == 0 }
+
+    private static func isForThisProcessor(_ app: URL) -> Bool {
+        Bundle(url: app)?.executableArchitectures?.contains { $0.intValue == NSBundleExecutableArchitectureARM64 } == true
+    }
 
     /// The signature shows that the app is complete and unchanged since it was built, not who built it.
     private static func isSound(_ app: URL) -> Bool {
@@ -202,7 +255,7 @@ public struct AppUpdater: Sendable {
     }
 
     /// What an app on disk says about itself. `Bundle` would remember the version that was there before.
-    private struct Info {
+    private struct Info: Equatable {
         let id: String
         let version: AppVersion
         let runsHere: Bool
@@ -219,7 +272,7 @@ public struct AppUpdater: Sendable {
             let system = ProcessInfo.processInfo.operatingSystemVersion
             let here = AppVersion("\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)")
             let needed = (info["LSMinimumSystemVersion"] as? String).flatMap(AppVersion.init)
-            runsHere = needed.flatMap { needed in here.map { needed <= $0 } } ?? true
+            runsHere = needed.flatMap { needed in here.map { needed <= $0 } } ?? false
         }
     }
 }
