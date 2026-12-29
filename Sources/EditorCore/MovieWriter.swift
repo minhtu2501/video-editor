@@ -138,7 +138,8 @@ enum MovieWriter {
                     guard firstFailure == nil else { return continuation.resume() }
                     finishing = continuation
                     writer.endSession(atSourceTime: end)
-                    writer.finishWriting { self.stopWaiting() }
+                    // After a stop, whoever stopped answers for the end, once the writer has really let go.
+                    writer.finishWriting { if self.failure == nil { self.stopWaiting() } }
                 }
                 started()
             }
