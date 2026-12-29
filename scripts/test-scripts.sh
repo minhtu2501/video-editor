@@ -5,13 +5,14 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 box=$(mktemp -d)
-trap 'rm -rf "$box"' EXIT
+server=""
+trap '[ -z "$server" ] || kill "$server"; rm -rf "$box"' EXIT
 mkdir -p "$box/home" "$box/project" "$box/elsewhere"
-cp -R Package.swift Sources Tests scripts "$box/project/"
+cp -R Package.swift install.sh Sources Tests scripts "$box/project/"
 cd "$box/project"
 apps="$box/home/Applications"
 app="$apps/My Video.app"
-zip="build/My Video.zip"
+zip="build/My-Video.zip"
 failures=0
 
 # Runs a script with the temporary home, and with the commands in $box/broken failing.
@@ -106,14 +107,14 @@ check "refuses an Applications folder that points elsewhere" '[ $? != 0 ] && '"$
 rm "$apps"; mv "$box/kept" "$apps"
 
 mkdir -p build; mv build "$box/kept"; ln -s "$box/elsewhere" build
-for script in build-app share; do
+for script in build-app release; do
     try scripts/$script.sh
     check "$script refuses a build folder that points elsewhere" '[ $? != 0 ] && '"$nothing_elsewhere"
 done
 rm build; mv "$box/kept" build
 
 ln -s "$box/elsewhere" "$box/link"
-for script in build-app share install; do
+for script in build-app release install; do
     for place in "$box/elsewhere" "$box/link/deeper" "$box/elsewhere/../elsewhere"; do
         try scripts/$script.sh "$place"
         check "$script refuses to be sent to ${place#"$box/"}" '[ $? != 0 ] && '"$nothing_elsewhere && $old_is_there"
@@ -129,31 +130,118 @@ wait
 
 echo old > "$zip"
 break_command ditto 'exit 1'
-try scripts/share.sh
+try scripts/release.sh
 check "keeps the earlier zip when packing fails" '[ $? != 0 ] && [ "$(cat "$zip")" = old ] && '"$nothing_left"
 repair
 
 break_command ditto "mkdir -p '$box/tmp'; env -u MY_VIDEO_LOCKED TMPDIR='$box/tmp' scripts/build-app.sh && touch '$box/got-in'; exec /usr/bin/ditto \"\$@\""
-try scripts/share.sh
+try scripts/release.sh
 check "lets no other build in while packing" '[ $? = 0 ] && [ ! -e "$box/got-in" ] && '"$nothing_left"
 repair
 
-try scripts/share.sh
-check "packs a zip that unpacks to a sound app" '[ $? = 0 ] && ditto -x -k "$zip" "$box/unpacked" && codesign --verify "$box/unpacked/My Video.app" && '"$nothing_left"
+try scripts/release.sh
+check "packs a zip that unpacks to a sound app" '[ $? = 0 ] && (cd build && shasum -c My-Video.zip.sha256) && ditto -x -k "$zip" "$box/unpacked" && codesign --verify "$box/unpacked/My Video.app" && '"$nothing_left"
 
+mkdir -p "$box/github/release"; cp "$zip" "$zip.sha256" "$box/github/release/"
 rm "$zip"; mkdir "$zip"
-try scripts/share.sh
+try scripts/release.sh
 check "refuses a folder with the name of the zip" '[ $? != 0 ] && [ -z "$(ls -A "$zip")" ] && '"$nothing_left"
 
 rmdir "$zip"; echo old > "$box/elsewhere/file"; ln -s "$box/elsewhere/file" "$zip"
-try scripts/share.sh
+try scripts/release.sh
 check "refuses a link with the name of the zip" '[ $? != 0 ] && [ -L "$zip" ] && [ "$(cat "$box/elsewhere/file")" = old ] && '"$nothing_left"
 
 # The folder only appears once the zip is ready.
 rm "$zip"
-break_command codesign '/usr/bin/codesign "$@" || exit 1; case "$*" in *unpacked*) mkdir "build/My Video.zip";; esac'
-try scripts/share.sh
+break_command codesign '/usr/bin/codesign "$@" || exit 1; case "$*" in *unpacked*) mkdir "build/My-Video.zip";; esac'
+try scripts/release.sh
 check "does not put the zip inside a folder that appears late" '[ $? != 0 ] && [ -d "$zip" ] && [ -z "$(ls -A "$zip")" ] && '"$nothing_left"
+repair
+
+# Installing from the internet, with a server on this Mac that plays GitHub. The script itself runs unchanged: only
+# `curl` is told to look for every address there and to trust the server's own certificate.
+github="$box/github"
+/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=stand-in -keyout "$github/key.pem" -out "$github/cert.pem" \
+    -config <(printf '[req]\ndistinguished_name=n\nx509_extensions=e\n[n]\n[e]\nsubjectAltName=DNS:github.com,DNS:release-assets.githubusercontent.com,DNS:example.com\n') 2>/dev/null
+: > "$github/mode"
+python3 scripts/stand-in-server.py "$github" 2>/dev/null &
+server=$!
+for _ in $(seq 50); do [ -s "$github/port" ] && break; sleep 0.1; done
+use_stand_in() { repair; break_command curl "exec /usr/bin/curl --connect-to ::127.0.0.1:$(cat "$github/port") --cacert '$github/cert.pem' \"\$@\""; }
+from_internet() { : > "$github/requests"; try sh -c 'cat install.sh | sh'; }
+nothing_asked='[ ! -s "$github/requests" ]'
+nothing_else='[ "$(ls -A "$box/home")" = Applications ] && '"$nothing_left"
+use_stand_in
+
+rm -rf "$apps"
+for length in $(seq 1 150 "$(($(wc -c < install.sh) - 12))"); do head -c "$length" install.sh | HOME="$box/home" PATH="$box/broken:$PATH" sh >/dev/null 2>&1; done
+check "curl install: a script that was cut off does nothing" '[ -z "$(ls -A "$box/home")" ] && '"$nothing_asked"
+
+from_internet
+check "curl install: into an empty home" '[ $? = 0 ] && codesign --verify --strict "$app" && [ -z "$(xattr -r "$app" | grep quarantine)" ] && '"$nothing_else"
+
+put_app com.minhtu2501.video-editor
+from_internet
+check "curl install: replaces an earlier copy" '[ $? = 0 ] && [ ! -e "$app/Contents/marker" ] && codesign --verify "$app" && '"$nothing_else"
+
+put_app com.minhtu2501.video-editor
+for mode in "cut off" foreign unencrypted; do
+    echo "$mode" > "$github/mode"
+    from_internet
+    check "curl install: refuses a download that is $mode" '[ $? != 0 ] && '"$old_is_there && $nothing_else"' && ! grep -q "^example.com" "$github/requests"'
+done
+: > "$github/mode"
+
+cp "$github/release/My-Video.zip" "$box/good.zip"; printf x >> "$github/release/My-Video.zip"
+from_internet
+check "curl install: refuses a download that does not match its checksum" '[ $? != 0 ] && '"$old_is_there && $nothing_else"
+
+mkdir "$box/wrong"; cp -R "$box/theirs" "$box/wrong/My Video.app"
+ditto -c -k --keepParent "$box/wrong/My Video.app" "$github/release/My-Video.zip"
+cp "$github/release/My-Video.zip.sha256" "$box/good.sha256"
+(cd "$github/release" && shasum -a 256 My-Video.zip > My-Video.zip.sha256)
+from_internet
+check "curl install: refuses a release that contains another app" '[ $? != 0 ] && '"$old_is_there && $nothing_else"
+mv "$box/good.zip" "$github/release/My-Video.zip"; mv "$box/good.sha256" "$github/release/My-Video.zip.sha256"
+
+for kind in "sysctl echo 0" "sw_vers echo 13.7.2" "id echo 0" "pgrep exit 0"; do
+    break_command "${kind%% *}" "${kind#* }"
+    from_internet
+    check "curl install: asks for nothing when “${kind}” rules it out" '[ $? != 0 ] && '"$old_is_there && $nothing_else && $nothing_asked"
+    rm "$box/broken/${kind%% *}"
+done
+
+put_app com.example.other
+from_internet
+check "curl install: refuses to replace another app with the same name" '[ $? != 0 ] && '"$old_is_there && $nothing_else && $nothing_asked"
+
+rm -rf "$apps"; mkdir "$apps"; echo mine > "$app"
+from_internet
+check "curl install: leaves alone a file with the same name" '[ $? != 0 ] && [ "$(cat "$app")" = mine ] && '"$nothing_else"
+
+rm -rf "$apps"; ln -s "$box/elsewhere" "$apps"; rm -rf "$box/elsewhere"; mkdir "$box/elsewhere"
+from_internet
+check "curl install: refuses an Applications folder that points elsewhere" '[ $? != 0 ] && '"$nothing_elsewhere"
+rm "$apps"; put_app com.minhtu2501.video-editor
+
+break_command osascript 'exit 1'
+from_internet
+check "curl install: keeps the earlier copy when exchanging it fails" '[ $? != 0 ] && '"$old_is_there && $nothing_else"
+
+rm -rf "$box/moved"
+break_command osascript "[ -e '$box/moved' ] || { $they_take_the_name; }; exec /usr/bin/osascript \"\$@\""
+from_internet
+check "curl install: puts back another app that takes the name at the last moment" '[ $? != 0 ] && '"$theirs_is_there && $nothing_else"
+rm -rf "$box/moved"; put_app com.minhtu2501.video-editor
+
+break_command osascript "$they_take_the_name; /usr/bin/osascript \"\$@\"; kill -TERM \$PPID; exit 0"
+from_internet
+check "curl install: keeps another app when stopped right after the exchange" '[ $? != 0 ] && '"$theirs_is_kept"
+rm -rf "$box/moved" "$apps"; mkdir "$apps"
+
+break_command osascript "mkdir '$app'; exec /usr/bin/osascript \"\$@\""
+from_internet
+check "curl install: leaves alone an empty folder that takes the name" '[ $? != 0 ] && [ -d "$app" ] && [ -z "$(ls -A "$app")" ] && '"$nothing_left"
 repair
 
 [ "$failures" = 0 ] && echo "All checks passed." || { echo "$failures failed."; exit 1; }
