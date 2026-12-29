@@ -35,7 +35,7 @@ struct VideoEditorApp: App {
                     textScale = TextScale.current // may have been changed meanwhile
                     Task { await model.lookForFiles() }
                 }
-                .task { await model.updates.check(at: .now) }
+                .task { await model.updates.check() }
         }
         .defaultSize(width: 1200, height: 820)
         .commands {

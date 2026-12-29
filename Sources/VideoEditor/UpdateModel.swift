@@ -3,14 +3,13 @@ import EditorCore
 import Observation
 import SwiftUI
 
-/// Looks for a newer version once a day and installs it when the user says so.
+/// Looks for a newer version at every start and installs it when the user says so.
 @MainActor @Observable
 final class UpdateModel {
     private enum State { case nothing, offered(AppRelease), working, failed(AppRelease, UpdateProblem), installed }
 
     private var state = State.nothing
     private let updater: AppUpdater?
-    private let defaults: UserDefaults
     private let relaunch: @MainActor (URL) async throws -> AppUpdater.Stop
     private let quit: @MainActor () -> Void
     @ObservationIgnored private var work: Task<Void, Never>?
@@ -26,28 +25,19 @@ final class UpdateModel {
     /// Nothing new can be started, because this version is about to go away.
     var isBusy: Bool { if case .installed = state { true } else { isWorking } }
 
-    init(updater: AppUpdater? = AppUpdater(), defaults: UserDefaults = .standard,
+    init(updater: AppUpdater? = AppUpdater(),
          relaunch: @escaping @MainActor (URL) async throws -> AppUpdater.Stop = UpdateModel.open, quit: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {
         self.updater = updater
-        self.defaults = defaults
         self.relaunch = relaunch
         self.quit = quit
     }
 
-    /// Never complains: without a network, or when something is wrong at GitHub, there is just nothing new.
-    func check(at now: Date) async {
-        guard let updater else { return }
-        let key = "lastUpdateCheck"
-        if let last = defaults.object(forKey: key) as? Date, (0..<24 * 3600).contains(now.timeIntervalSince(last)) { return }
-        do {
-            if let release = try await updater.newerRelease() {
-                state = .offered(release)
-                announce(String(localized: "There is a new version of the app"))
-            }
-        } catch is URLError {
-            return // GitHub was not reached, so the next start may try again
-        } catch {}
-        defaults.set(now, forKey: key)
+    /// Asked at every start, without remembering an earlier answer: a release may come out an hour after it. Never complains:
+    /// without a network, or when something is wrong at GitHub, there is just nothing new.
+    func check() async {
+        guard case .nothing = state, let release = try? await updater?.newerRelease() else { return }
+        state = .offered(release)
+        announce(String(localized: "There is a new version of the app"))
     }
 
     func later() { state = .nothing }

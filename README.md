@@ -18,7 +18,7 @@ macOS blocks apps that come from a web browser or a message unless Apple has che
 
 ## Updates
 
-When the app starts, at most once a day, it asks GitHub for the number of the latest release. That is one small request, and nothing else is downloaded before the user agrees. If GitHub cannot be reached, the app says nothing and asks again at the next start, even on the same day.
+Every time the app starts, it asks GitHub for the number of the latest release. That is one small request, and nothing else is downloaded before the user agrees. If GitHub cannot be reached, or gives no usable answer, the app says nothing and asks again at the next start. (Versions 1.0 and 1.1 ask at most once a day, so they may offer a new release only at the first start after a day has passed.)
 
 If there is a newer release, the start screen says **Ứng dụng có bản mới**, with the buttons **Cập nhật** (Update) and **Để sau** (Later). The message never appears once the user has chosen photos or videos. After **Cập nhật** the app downloads and checks the new version, puts it in its own place and opens it. The earlier version is kept until the new one has opened. If something goes wrong before that, the earlier version stays or gets its place back, and the screen says so. While it is under way, **Dừng cập nhật** (Stop Updating) leaves everything as it was. In the rare case that the earlier version cannot be put back, a button shows it in Finder, and the line above installs the app again.
 
@@ -45,7 +45,7 @@ gh release create "v$version" "build/release-$version/My-Video.zip" "build/relea
     --repo minhtu2501/video-editor --target "$(git rev-parse HEAD)" --title "My Video $version" --notes "What is new"
 ```
 
-From that moment new installations get this version, and installed apps offer it within a day of being opened. Drafts and pre-releases are not offered to anyone.
+From that moment new installations get this version, and installed apps offer it the next time they are started (versions 1.0 and 1.1 up to a day later). Drafts and pre-releases are not offered to anyone.
 
 ## Develop
 

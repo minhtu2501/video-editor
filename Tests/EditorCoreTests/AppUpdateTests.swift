@@ -6,7 +6,7 @@ import Testing
 
 /// Plays GitHub inside the test, so that the real addresses and rules are used without any network.
 final class StandInGitHub: URLProtocol, @unchecked Sendable {
-    indirect enum Answer { case data(Data, promising: Int? = nil), redirect(String), status(Int), offline, after(@Sendable () -> Void, Answer) }
+    indirect enum Answer: Sendable { case data(Data, promising: Int? = nil), redirect(String), status(Int), offline, after(@Sendable () -> Void, Answer) }
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var answers: [String: Answer] = [:]
@@ -59,13 +59,6 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
         }
         client?.urlProtocolDidFinishLoading(self)
     }
-}
-
-/// Settings that are gone after the test.
-final class MemoryDefaults: UserDefaults {
-    private var values: [String: Any] = [:]
-    override func object(forKey name: String) -> Any? { values[name] }
-    override func set(_ value: Any?, forKey name: String) { values[name] = value }
 }
 
 @Suite(.serialized) struct AppUpdateTests {
@@ -446,35 +439,51 @@ final class MemoryDefaults: UserDefaults {
 
     @MainActor private func model(_ updater: AppUpdater?, quit: @escaping @MainActor () -> Void = {},
                                   relaunch: @escaping @MainActor (URL) async throws -> AppUpdater.Stop = { _ in {} }) -> UpdateModel {
-        UpdateModel(updater: updater, defaults: MemoryDefaults(), relaunch: relaunch, quit: quit)
+        UpdateModel(updater: updater, relaunch: relaunch, quit: quit)
     }
 
-    @MainActor @Test func gitHubIsAskedAtMostOnceADay() async throws {
-        let model = model(try installed()), start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    /// As on the day of version 1.1: the app had been open in the afternoon, the release came in the evening, and whoever
+    /// opened the app after that was told nothing until the next day.
+    @MainActor @Test func aReleaseIsOfferedAtTheNextStartEvenOnTheSameDay() async throws {
+        let updater = try installed()
+        func start() async -> UpdateModel {
+            let model = UpdateModel(updater: updater, relaunch: { _ in {} }, quit: {})
+            await model.check()
+            return model
+        }
+        StandInGitHub.play([StandInGitHub.latest: .data(StandInGitHub.description("1.0"))])
+        #expect(await !start().isOffering)
+        StandInGitHub.play([StandInGitHub.latest: .data(StandInGitHub.description("2.0"))]) // published
+        #expect(await start().isOffering)
+        // Whoever closes the app without an answer, or with "Later", finds the offer again as well.
+        let model = await start()
+        #expect(model.isOffering)
+        model.later()
+        #expect(!model.isOffering)
+        #expect(await start().isOffering)
+    }
+
+    /// Too many questions from one place, a fault at GitHub, or something else in between must not count as an answer.
+    @MainActor @Test(arguments: [StandInGitHub.Answer.status(403), .status(429), .status(503), .data(Data("<html>".utf8))])
+    func anAnswerThatIsOfNoUseMeansSilenceAndAnotherTryNextTime(answer: StandInGitHub.Answer) async throws {
+        let updater = try installed()
+        StandInGitHub.play([StandInGitHub.latest: answer])
+        let first = UpdateModel(updater: updater, relaunch: { _ in {} }, quit: {})
+        await first.check()
+        #expect(!first.isOffering && first.problem == nil)
         StandInGitHub.play([StandInGitHub.latest: .data(StandInGitHub.description("2.0"))])
-        await model.check(at: start)
-        #expect(model.isOffering)
-        model.later()
-        #expect(!model.isOffering)
-        await model.check(at: start + 23 * 3600)
-        #expect(!model.isOffering)
-        #expect(StandInGitHub.requests.count == 1)
-        await model.check(at: start + 25 * 3600)
-        #expect(model.isOffering)
-        #expect(StandInGitHub.requests.count == 2)
-        // A clock that was set back must not switch updates off.
-        model.later()
-        await model.check(at: start - 1_000_000)
-        #expect(model.isOffering)
+        let second = UpdateModel(updater: updater, relaunch: { _ in {} }, quit: {})
+        await second.check()
+        #expect(second.isOffering)
     }
 
     @MainActor @Test func noNetworkMeansSilenceAndAnotherTryNextTime() async throws {
-        let model = model(try installed()), now = Date.now
+        let model = model(try installed())
         StandInGitHub.play([StandInGitHub.latest: .offline])
-        await model.check(at: now)
+        await model.check()
         #expect(!model.isOffering && model.problem == nil)
         StandInGitHub.play([StandInGitHub.latest: .data(StandInGitHub.description("2.0"))])
-        await model.check(at: now + 60)
+        await model.check()
         #expect(model.isOffering)
     }
 
@@ -482,7 +491,7 @@ final class MemoryDefaults: UserDefaults {
         var opened: [URL] = [], quits = 0
         let model = model(try installed(), quit: { quits += 1 }) { opened.append($0); #expect(quits == 0); return {} }
         StandInGitHub.play(StandInGitHub.release(try zipped()))
-        await model.check(at: .now)
+        await model.check()
         #expect(version(of: app) == "1.0" && opened.isEmpty)
         #expect(StandInGitHub.requests == [StandInGitHub.latest])
         await model.update()
@@ -508,7 +517,7 @@ final class MemoryDefaults: UserDefaults {
         })
         let app = AppModel(updates: model, unfinished: UnfinishedWork(file: file))
         StandInGitHub.play(StandInGitHub.release(try zipped()))
-        await model.check(at: .now)
+        await model.check()
         await model.update()
         #expect(found == 1)
         guard !isOpening else { return }
@@ -521,7 +530,7 @@ final class MemoryDefaults: UserDefaults {
         var opened: [URL] = []
         let model = model(try installed(), relaunch: { opened.append($0); return {} })
         StandInGitHub.play(StandInGitHub.release(try zipped()))
-        await model.check(at: .now)
+        await model.check()
         async let updating: Void = model.update()
         while !model.isWorking { await Task.yield() }
         await model.stop()
@@ -543,7 +552,7 @@ final class MemoryDefaults: UserDefaults {
         }
         let model = model(updater)
         StandInGitHub.play(StandInGitHub.release(try zipped()))
-        await model.check(at: .now)
+        await model.check()
         await model.update()
         #expect(model.problem == .exchange && !model.isOffering)
         #expect(version(of: app) == "1.0")
@@ -555,7 +564,7 @@ final class MemoryDefaults: UserDefaults {
         let good = answers[StandInGitHub.zip]
         answers[StandInGitHub.zip] = .offline
         StandInGitHub.play(answers)
-        await model.check(at: .now)
+        await model.check()
         await model.update()
         #expect(model.problem == .download && !model.isBusy)
         #expect(version(of: app) == "1.0")
@@ -569,7 +578,7 @@ final class MemoryDefaults: UserDefaults {
         var quits = 0
         let model = model(try installed(), quit: { quits += 1 }) { _ in throw UpdateProblem.launch }
         StandInGitHub.play(StandInGitHub.release(try zipped()))
-        await model.check(at: .now)
+        await model.check()
         await model.update()
         #expect(model.problem == .launch && quits == 0)
         #expect(version(of: app) == "1.0")
@@ -582,7 +591,7 @@ final class MemoryDefaults: UserDefaults {
         var isOpening = false, quits = 0
         let model = model(try installed(), quit: { quits += 1 }) { _ in isOpening = true; try await Task.sleep(for: .seconds(60)); return {} }
         StandInGitHub.play(StandInGitHub.release(try zipped()))
-        await model.check(at: .now)
+        await model.check()
         async let updating: Void = model.update()
         while !isOpening { await Task.yield() }
         await model.stop()
