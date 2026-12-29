@@ -8,7 +8,10 @@ struct SourceTracks: @unchecked Sendable {
     /// Where the first picture appears on the file's own clock. Clip time zero.
     let origin: CMTime
     let end: CMTime
+    /// How large the picture is once it is upright.
     let pictureSize: CGSize
+    /// Turns the stored picture upright, the way the phone recorded it should be seen.
+    let turn: CGAffineTransform
     let audio: (track: AVAssetTrack, range: CMTimeRange)?
 
     init(url: URL) async throws(ClipProblem) {
@@ -20,7 +23,11 @@ struct SourceTracks: @unchecked Sendable {
             self.video = video
             origin = range.start
             end = range.end
-            pictureSize = try await video.load(.naturalSize)
+            let (stored, transform) = try await video.load(.naturalSize, .preferredTransform)
+            let shown = CGRect(origin: .zero, size: stored).applying(transform)
+            guard shown.width > 0, shown.height > 0 else { throw ClipProblem.unreadable }
+            pictureSize = shown.size
+            turn = transform.concatenating(CGAffineTransform(translationX: -shown.minX, y: -shown.minY))
             if let track = try await Self.mainTrack(of: .audio, in: asset),
                let range = try await Self.presentedRange(of: track) {
                 audio = (track, range)

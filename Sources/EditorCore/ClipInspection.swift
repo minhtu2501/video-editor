@@ -28,9 +28,7 @@ extension SourceTracks {
         guard try await asset.load(.isPlayable), try await !asset.load(.hasProtectedContent),
               try await video.load(.isDecodable) else { throw ClipProblem.unreadable }
 
-        let (transform, segments, timescale) = try await video.load(.preferredTransform, .segments, .naturalTimeScale)
-        guard transform.isIdentity, pictureSize.width > pictureSize.height else { throw ClipProblem.upright }
-
+        let (segments, timescale) = try await video.load(.segments, .naturalTimeScale)
         let pictures = try await video.load(.formatDescriptions)
         guard !pictures.isEmpty, pictures.allSatisfy(Self.isOrdinaryPicture) else { throw ClipProblem.unsupported }
         if let audio {
@@ -94,6 +92,7 @@ extension Clip {
         let generator = AVAssetImageGenerator(asset: source.asset)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
+        generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 480, height: 480)
         return try await generator.image(at: source.origin + time).image
     }

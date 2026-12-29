@@ -84,7 +84,6 @@ extension ClipProblem {
         case .unreadable: "This video cannot be opened. It may be damaged."
         case .missing: "This video is no longer where it was. It may have been moved or deleted."
         case .notOnThisMac: "This video is not on this Mac yet. It is still stored online."
-        case .upright: "This video was filmed upright. For now, only videos filmed sideways can be used."
         case .unsupported: "This kind of video cannot be used yet."
         }
     }

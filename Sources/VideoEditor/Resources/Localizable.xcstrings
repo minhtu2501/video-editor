@@ -1175,23 +1175,6 @@
         }
       }
     },
-    "This video was filmed upright. For now, only videos filmed sideways can be used." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This video was filmed upright. For now, only videos filmed sideways can be used."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Video này được quay dọc. Hiện giờ chỉ dùng được video quay ngang."
-          }
-        }
-      }
-    },
     "To keep only the best parts, play the video and press “Keep From Here” when a good part starts." : {
       "extractionState" : "manual",
       "localizations" : {

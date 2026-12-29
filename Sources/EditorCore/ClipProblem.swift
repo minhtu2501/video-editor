@@ -6,8 +6,6 @@ public enum ClipProblem: Error, Equatable, Sendable {
     case missing
     /// Stored online only; its contents are not on this Mac.
     case notOnThisMac
-    /// Taller than wide, or recorded with the device turned.
-    case upright
     /// A kind of video this version does not handle yet.
     case unsupported
 }

@@ -13,13 +13,15 @@ struct DecodedVideo {
     var right: [Float] = []
     var duration = CMTime.zero
 
-    static let wholePicture = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+    var size = CGSize.zero
 
     /// `areas` tells where the picture of each clip number belongs in the result, if not everywhere.
     init(_ url: URL, areas: [Int: CGRect] = [:]) async throws {
         let asset = AVURLAsset(url: url)
         duration = try await asset.load(.duration)
         let video = try await asset.loadTracks(withMediaType: .video)[0]
+        size = try await video.load(.naturalSize)
+        let wholePicture = CGRect(origin: .zero, size: size)
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: video, outputSettings:
             [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
@@ -29,13 +31,13 @@ struct DecodedVideo {
             guard let picture = CMSampleBufferGetImageBuffer(sample) else { continue }
             // Try each known area and accept the marker that names the clip belonging there.
             let known = areas.lazy.map { (id: $0, area: $1, marker: Marker(reading: picture, in: $1)) }.first { $0.id == $0.marker.clip }
-            let area = known?.area ?? Self.wholePicture
+            let area = known?.area ?? wholePicture
             markers.append(known?.marker ?? Marker(reading: picture, in: area))
             cornersFit.append([area.minX, area.maxX - 1].allSatisfy { x in
                 [area.minY, area.maxY - 1].allSatisfy { y in
                     let inX = x == area.minX ? 6.0 : -6, inY = y == area.minY ? 6.0 : -6
                     func light(_ x: CGFloat, _ y: CGFloat) -> Int? {
-                        Self.wholePicture.contains(CGPoint(x: x, y: y)) ? brightness(of: picture, x: Int(x), y: Int(y)) : nil
+                        wholePicture.contains(CGPoint(x: x, y: y)) ? brightness(of: picture, x: Int(x), y: Int(y)) : nil
                     }
                     return light(x + inX, y + inY)! > 200 && (light(x - inX, y + inY) ?? 0) < 30 && (light(x + inX, y - inY) ?? 0) < 30
                 }

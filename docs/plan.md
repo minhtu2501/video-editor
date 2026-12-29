@@ -56,6 +56,7 @@ The user never sees edit files or technical settings. Underneath the UI, kept mo
 
 - **M1 target clip profile**: Matching landscape 8-bit SDR `.mp4`/`.mov` (`H.264` or 8-bit `HEVC`) CFR clips with optional mono/stereo AAC or PCM audio and no rotation. Unsupported inputs fail cleanly with plain-language guidance.
 - **M2 expanded clip profile**: Mixed portrait and landscape clips, iPhone VFR, rotation metadata, and real iPhone HDR converted to SDR `.mp4`.
+- **Which way round the finished video is (M2)**: the app never asks. The video is portrait when upright pictures fill more than half of its time (counting only the kept parts), and otherwise landscape. Pictures of the other orientation are shown whole with black beside them. While picking parts, each clip is shown in its own orientation.
 - **Automatic defaults**: `.mp4` (H.264 + stereo 48 kHz AAC), `1920x1080` landscape (or `1080x1920` portrait in M2) at `30 fps` CFR, with aspect-fit padding (`fit: pad`) so nothing is accidentally cropped. Playback is verified on named target destinations (macOS QuickTime/Photos plus whichever sharing app the owner names in §6).
 - **Cut precision, A/V sync & export path**:
   - Half-open `[start, end)` intervals in rational `CMTime` on the first video track (with rotation applied in M2) and first audio track that are switched on in the file, as a player would choose, ignoring attached stills, anchored to a shared source time origin (`0` at first presented video picture after edit lists), with silence inserted for gaps or video-only clips.

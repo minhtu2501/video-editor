@@ -6,12 +6,15 @@
 /// Every kept part starts exactly on one of the result's 30 pictures per second and gets as many whole pictures
 /// as it needs, rounded up. Picture and sound therefore always change together, nothing kept is lost, and nothing
 /// after the end mark gets in: when a part ends between two pictures, the rest of its last picture is silent.
+///
+/// The result is upright when upright clips fill most of its time, and otherwise landscape. The other clips are
+/// shown whole, with black beside them.
 public struct Assembly: @unchecked Sendable {
-    public static let pictureSize = CGSize(width: 1920, height: 1080)
     public static let frameDuration = CMTime(value: 1, timescale: 30)
 
     public let composition: AVComposition
     public let videoComposition: AVVideoComposition
+    let pictureSize: CGSize
     /// How many pictures the result has.
     let pictureCount: Int
 
@@ -23,10 +26,16 @@ public struct Assembly: @unchecked Sendable {
         var instructions: [AVVideoCompositionInstruction] = []
         var pictureCount = 0
 
+        var sources: [SourceTracks] = []
         for clip in clips {
             try Task.checkCancellation()
-            let source = try await SourceTracks(url: clip.url)
-            let transform = Self.aspectFit(source.pictureSize)
+            sources.append(try await SourceTracks(url: clip.url))
+        }
+        let pictureSize = Self.pictureSize(for: zip(clips, sources).map { ($1.pictureSize, $0.keptDuration) })
+
+        for (clip, source) in zip(clips, sources) {
+            try Task.checkCancellation()
+            let transform = source.turn.concatenating(Self.aspectFit(source.pictureSize, in: pictureSize))
             for kept in clip.keptRanges {
                 let cursor = CMTimeMultiply(Self.frameDuration, multiplier: Int32(pictureCount))
                 let pictures = Self.pictures(for: kept.duration)
@@ -56,12 +65,13 @@ public struct Assembly: @unchecked Sendable {
         }
 
         let videoComposition = AVMutableVideoComposition()
-        videoComposition.renderSize = Self.pictureSize
+        videoComposition.renderSize = pictureSize
         videoComposition.frameDuration = Self.frameDuration
         videoComposition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
         videoComposition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
         videoComposition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
         videoComposition.instructions = instructions
+        self.pictureSize = pictureSize
         self.pictureCount = pictureCount
         self.composition = composition
         self.videoComposition = videoComposition
@@ -74,11 +84,17 @@ public struct Assembly: @unchecked Sendable {
                                              method: .roundTowardPositiveInfinity).value))
     }
 
+    /// Whichever orientation is on screen longest wins; landscape when it is a tie.
+    private static func pictureSize(for shown: [(size: CGSize, duration: CMTime)]) -> CGSize {
+        let upright = shown.reduce(CMTime.zero) { $1.size.height > $1.size.width ? $0 + $1.duration : $0 - $1.duration }
+        return upright > .zero ? CGSize(width: 1080, height: 1920) : CGSize(width: 1920, height: 1080)
+    }
+
     /// Scales the whole picture to fit and centers it, leaving black bars instead of cropping.
-    static func aspectFit(_ size: CGSize) -> CGAffineTransform {
-        let scale = min(pictureSize.width / size.width, pictureSize.height / size.height)
+    private static func aspectFit(_ size: CGSize, in frame: CGSize) -> CGAffineTransform {
+        let scale = min(frame.width / size.width, frame.height / size.height)
         return CGAffineTransform(scaleX: scale, y: scale).concatenating(CGAffineTransform(
-            translationX: (pictureSize.width - size.width * scale) / 2,
-            y: (pictureSize.height - size.height * scale) / 2))
+            translationX: (frame.width - size.width * scale) / 2,
+            y: (frame.height - size.height * scale) / 2))
     }
 }

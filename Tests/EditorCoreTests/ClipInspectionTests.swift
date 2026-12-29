@@ -18,10 +18,12 @@ import Testing
         ("no sound", Fixture()),
         ("29.97", Fixture(frameDuration: CMTime(value: 1001, timescale: 30_000))),
         ("4:3", Fixture(size: CGSize(width: 640, height: 480))),
+        ("tall", Fixture(size: CGSize(width: 360, height: 640))),
+        ("tall, stored sideways", Fixture(size: CGSize(width: 360, height: 640), turns: 1)),
     ]
 
     @Test(arguments: usable.indices)
-    func ordinaryLandscapeVideosAreAccepted(index: Int) async throws {
+    func ordinaryVideosAreAccepted(index: Int) async throws {
         let (name, fixture) = Self.usable[index]
         let clip = try await Clip(videoAt: fixture.write(in: folder))
         #expect(clip.frameDuration == fixture.frameDuration, "\(name)")
@@ -39,8 +41,6 @@ import Testing
     }
 
     static let unusable: [(String, ClipProblem, Fixture)] = [
-        ("turned", .upright, Fixture(rotated: true)),
-        ("tall", .upright, Fixture(size: CGSize(width: 360, height: 640))),
         ("hdr", .unsupported, Fixture(codec: .hevc, isHDR: true)),
         ("uneven", .unsupported, Fixture(stretch: { $0 % 7 == 3 ? CMTime(value: 1, timescale: 30) : .zero })),
         ("prores", .unsupported, Fixture(frames: 10, codec: .proRes422)),
@@ -65,6 +65,13 @@ import Testing
     @Test func pictureDelayIsNotPartOfTheClip() async throws {
         let fixture = Fixture(sound: .init(), pictureDelay: CMTime(value: 12, timescale: 30))
         #expect(try await Clip(videoAt: fixture.write(in: folder)).duration == CMTime(value: 3, timescale: 1))
+    }
+
+    @Test func stillsAreUpright() async throws {
+        let clip = try await Clip(videoAt: Fixture(id: 11, size: CGSize(width: 360, height: 640), turns: 1, frames: 12).write(in: folder))
+        let still = try await clip.thumbnail(at: CMTime(value: 9, timescale: 30))
+        #expect((still.width, still.height) == (270, 480))
+        #expect(Marker(reading: still) == Marker(clip: 11, frame: 9))
     }
 
     @Test func widePixelsAreShownAtTheirRealShape() async throws {

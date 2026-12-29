@@ -79,8 +79,8 @@ enum MovieWriter {
             writer.shouldOptimizeForNetworkUse = true
             videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
                 AVVideoCodecKey: AVVideoCodecType.h264,
-                AVVideoWidthKey: Assembly.pictureSize.width,
-                AVVideoHeightKey: Assembly.pictureSize.height,
+                AVVideoWidthKey: assembly.pictureSize.width,
+                AVVideoHeightKey: assembly.pictureSize.height,
                 AVVideoColorPropertiesKey: [
                     AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
                     AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,

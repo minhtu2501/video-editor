@@ -9,6 +9,7 @@ import Testing
 
     private func save(_ clips: [Clip], areas: [Int: CGRect] = [:]) async throws -> DecodedVideo {
         let url = folder.url.appending(path: "result.mp4")
+        try? FileManager.default.removeItem(at: url)
         try await MovieWriter.write(try await Assembly(clips), to: url) { _ in }
         return try await DecodedVideo(url, areas: areas)
     }
@@ -203,6 +204,48 @@ import Testing
                                                    15: CGRect(x: 240, y: 0, width: 1440, height: 1080)])
         #expect(result.markers == [9, 15, 11].map { Marker(clip: $0, frame: 9) })
         #expect(result.cornersFit == [true, true, true])
+    }
+
+    static let landscape = CGSize(width: 1920, height: 1080), upright = CGSize(width: 1080, height: 1920)
+
+    /// One picture that looks different in every turned or mirrored position and has white squares in all four corners.
+    private func corners(_ clip: Int, _ size: CGSize, turns: Int = 0, mirrored: Bool = false, frames: Int = 10,
+                         keeping first: Int = 9) async throws -> Clip {
+        var clip = try await Fixture(id: clip, size: size, turns: turns, mirrored: mirrored, frames: frames).clip(in: folder)
+        clip.keepFromHere(at: CMTime(value: CMTimeValue(first), timescale: 30))
+        return clip
+    }
+    private let wide = CGSize(width: 640, height: 360), tall = CGSize(width: 360, height: 640)
+
+    @Test(arguments: 0..<4, [false, true])
+    func everyWayOfHoldingThePhoneIsShownUpright(turns: Int, mirrored: Bool) async throws {
+        for (shape, expected) in [(wide, Self.landscape), (tall, Self.upright)] {
+            let result = try await save([corners(11, shape, turns: turns, mirrored: mirrored)])
+            #expect(result.size == expected)
+            #expect(result.markers == [Marker(clip: 11, frame: 9)])
+            #expect(result.cornersFit == [true])
+        }
+    }
+
+    /// Where a picture of the other orientation sits in the finished one.
+    static let tallInLandscape = CGRect(x: 656.25, y: 0, width: 607.5, height: 1080)
+    static let wideInUpright = CGRect(x: 0, y: 656.25, width: 1080, height: 607.5)
+
+    @Test func mixedClipsFollowTheOrientationThatIsShownLongest() async throws {
+        let wideClip = try await corners(11, wide), tallClip = try await corners(13, tall, turns: 1)
+        let markers = [11: Marker(clip: 11, frame: 9), 13: Marker(clip: 13, frame: 9)]
+        for (order, expected) in [([13, 11, 11], Self.landscape), ([13, 11], Self.landscape), ([11, 13, 13], Self.upright)] {
+            let areas = expected == Self.landscape ? [13: Self.tallInLandscape] : [11: Self.wideInUpright]
+            let result = try await save(order.map { $0 == 11 ? wideClip : tallClip }, areas: areas)
+            #expect(result.size == expected, "\(order)")
+            #expect(result.markers == order.map { markers[$0]! })
+            #expect(result.cornersFit.allSatisfy { $0 }, "\(order)")
+        }
+    }
+
+    @Test func onlyKeptPartsCountForTheOrientation() async throws {
+        let long = try await corners(11, wide, frames: 90, keeping: 88), short = try await corners(13, tall, keeping: 7)
+        #expect(try await save([long, short], areas: [11: Self.wideInUpright]).size == Self.upright)
     }
 
     /// A player shows and plays the first track that is switched on, so that is the one to keep.

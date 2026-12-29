@@ -20,7 +20,11 @@ struct Fixture: Sendable {
     }
 
     var id = 1
+    /// As it should be seen, whichever way round the file stores it.
     var size = CGSize(width: 640, height: 360)
+    /// Quarter turns a player has to make to show the stored picture upright, as when the phone was held differently.
+    var turns = 0
+    var mirrored = false
     var frameDuration = CMTime(value: 1, timescale: 30)
     var frames = 90
     var codec = AVVideoCodecType.h264
@@ -30,7 +34,6 @@ struct Fixture: Sendable {
     var pictureDelay = CMTime.zero
     /// How finely the file states its own length. Zero leaves it to the system.
     var lengthScale: CMTimeScale = 0
-    var rotated = false
     var isHDR = false
     /// Width to height of a single pixel, as in some older camcorder files.
     var pixelShape: (Int, Int)?
@@ -41,7 +44,8 @@ struct Fixture: Sendable {
         let url = folder.url.appending(path: "\(UUID()).\(fileType == .mp4 ? "mp4" : "mov")")
         nonisolated(unsafe) let writer = try AVAssetWriter(url: url, fileType: fileType)
         writer.movieTimeScale = lengthScale
-        var video: [String: Any] = [AVVideoCodecKey: codec, AVVideoWidthKey: size.width, AVVideoHeightKey: size.height]
+        let (storedSize, transform) = stored
+        var video: [String: Any] = [AVVideoCodecKey: codec, AVVideoWidthKey: storedSize.width, AVVideoHeightKey: storedSize.height]
         // One key picture at the very start, so almost every cut lands away from a key picture.
         if codec == .h264 || codec == .hevc {
             var compression: [String: Any] = [AVVideoMaxKeyFrameIntervalKey: 10_000]
@@ -66,7 +70,7 @@ struct Fixture: Sendable {
         }
         nonisolated(unsafe) let pictures = AVAssetWriterInput(mediaType: .video, outputSettings: video)
         pictures.mediaTimeScale = frameDuration.timescale
-        if rotated { pictures.transform = CGAffineTransform(rotationAngle: .pi / 2) }
+        pictures.transform = transform
         nonisolated(unsafe) let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: pictures, sourcePixelBufferAttributes: nil)
         writer.add(pictures)
 
@@ -93,10 +97,10 @@ struct Fixture: Sendable {
             time = time + frameDuration + stretch(index)
         }
         let end = time
-        let pictureTask = Task { [id, size, isHDR] in
+        let pictureTask = Task { [id, isHDR] in
             for (index, time) in pictureTimes.enumerated() {
                 while !pictures.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
-                guard adaptor.append(Marker(clip: id, frame: index).draw(size: size, deep: isHDR), withPresentationTime: time)
+                guard adaptor.append(Marker(clip: id, frame: index).draw(size: storedSize, shownBy: transform, deep: isHDR), withPresentationTime: time)
                 else { throw writer.error! }
             }
             pictures.markAsFinished()
@@ -117,6 +121,16 @@ struct Fixture: Sendable {
         await writer.finishWriting()
         if let error = writer.error { throw error }
         return url
+    }
+
+    /// The picture's size inside the file, and the transform that shows it as intended.
+    private var stored: (size: CGSize, transform: CGAffineTransform) {
+        let (cosine, sine) = [(1.0, 0.0), (0, 1), (-1, 0), (0, -1)][turns]
+        let mirror = CGAffineTransform(scaleX: mirrored ? -1 : 1, y: 1)
+        let transform = mirror.concatenating(CGAffineTransform(a: cosine, b: sine, c: -sine, d: cosine, tx: 0, ty: 0))
+        let stored = turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width)
+        let shown = CGRect(origin: .zero, size: stored).applying(transform)
+        return (stored, transform.concatenating(CGAffineTransform(translationX: -shown.minX, y: -shown.minY)))
     }
 
     /// Writes the video and describes it as a clip, without going through the app's own inspection.
@@ -179,7 +193,8 @@ struct Marker: Equatable, CustomStringConvertible {
 
     private var bits: Int { clip << 12 | frame }
 
-    func draw(size: CGSize, deep: Bool) -> CVPixelBuffer {
+    /// `transform` is what a player will do to the picture; the squares are placed so that they look right afterwards.
+    func draw(size: CGSize, shownBy transform: CGAffineTransform = .identity, deep: Bool = false) -> CVPixelBuffer {
         var buffer: CVPixelBuffer?
         let width = Int(size.width), height = Int(size.height)
         CVPixelBufferCreate(nil, width, height, deep ? kCVPixelFormatType_64ARGB : kCVPixelFormatType_32BGRA,
@@ -188,11 +203,15 @@ struct Marker: Equatable, CustomStringConvertible {
         defer { CVPixelBufferUnlockBaseAddress(buffer!, []) }
         let base = CVPixelBufferGetBaseAddress(buffer!)!, stride = CVPixelBufferGetBytesPerRow(buffer!)
         let pixel = deep ? 8 : 4
+        let shown = CGRect(origin: .zero, size: size).applying(transform)
         for row in 0..<4 {
             let top = row * height / 4, bottom = (row + 1) * height / 4
             let line = base + top * stride
             for column in 0..<4 {
-                let on = bits >> (row * 4 + column) & 1 == 1
+                let seen = CGPoint(x: (CGFloat(column) + 0.5) * size.width / 4, y: (CGFloat(row) + 0.5) * size.height / 4)
+                    .applying(transform)
+                let square = Int((seen.y - shown.minY) * 4 / shown.height) * 4 + Int((seen.x - shown.minX) * 4 / shown.width)
+                let on = bits >> square & 1 == 1
                 let left = column * width / 4, right = (column + 1) * width / 4
                 memset(line + left * pixel, on ? 235 : 20, (right - left) * pixel)
             }
@@ -212,6 +231,19 @@ struct Marker: Equatable, CustomStringConvertible {
             }
         }
         self.init(clip: bits >> 12, frame: bits & 0xFFF)
+    }
+
+    init(reading image: CGImage) {
+        let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, image.width, image.height, kCVPixelFormatType_32BGRA, nil, &buffer)
+        CVPixelBufferLockBaseAddress(buffer!, [])
+        CGContext(data: CVPixelBufferGetBaseAddress(buffer!), width: image.width, height: image.height, bitsPerComponent: 8,
+                  bytesPerRow: CVPixelBufferGetBytesPerRow(buffer!), space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            .draw(image, in: whole)
+        CVPixelBufferUnlockBaseAddress(buffer!, [])
+        self.init(reading: buffer!, in: whole)
     }
 
     init(clip: Int, frame: Int) {
