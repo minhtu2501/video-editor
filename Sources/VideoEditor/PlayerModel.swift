@@ -139,6 +139,12 @@ final class PlayerModel {
         seek(to: exactTime - CMTime(seconds: seconds, preferredTimescale: 600))
     }
 
+    /// Stands still at this picture.
+    func look(at target: CMTime) {
+        player.pause()
+        seek(to: target)
+    }
+
     func seek(to target: CMTime) {
         guard state == .ready else { return }
         let target = min(max(target, .zero), duration)
@@ -256,6 +262,8 @@ struct PlayerScreen: View {
         ZStack {
             PlayerPicture(player: player.player)
                 .opacity(player.state == .ready ? 1 : 0)
+                .contentShape(.rect)
+                .onTapGesture { player.togglePlaying() }
             switch player.state {
             case .ready:
                 EmptyView()

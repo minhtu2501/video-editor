@@ -104,6 +104,96 @@ struct EditSessionTests {
         return clip
     }
 
+    @Test func edgesMoveByWholeSecondsUpToTheEndsOfTheClip() {
+        var clip = clip(keeping: (1.5, 8.5))
+        let id = clip.moments[0].id
+        clip.shift(.start, of: id, by: 1)
+        clip.shift(.end, of: id, by: -1)
+        #expect(clip.keptRanges == [range(2.5, 7.5)])
+        for _ in 0..<5 {
+            clip.shift(.start, of: id, by: -1)
+            clip.shift(.end, of: id, by: 1)
+        }
+        #expect(clip.keptRanges == [range(0, 10)])
+        #expect(!clip.canShift(.start, of: id, by: -1))
+        #expect(!clip.canShift(.end, of: id, by: 1))
+        #expect(!clip.isKeptInFull) // still a part, which can be made smaller again
+    }
+
+    @Test func edgesStopAtTheNextPartAndNeverRunIntoIt() {
+        var clip = clip(keeping: (1, 3), (3.5, 6), (8, 9))
+        let ids = clip.moments.map(\.id)
+        clip.shift(.end, of: ids[0], by: 1)
+        #expect(clip.keptRanges == [range(1, 3.5), range(3.5, 6), range(8, 9)])
+        #expect(!clip.canShift(.end, of: ids[0], by: 1))
+        #expect(!clip.canShift(.start, of: ids[1], by: -1))
+        clip.shift(.start, of: ids[2], by: -1)
+        clip.shift(.start, of: ids[2], by: -1)
+        #expect(clip.keptRanges.last == range(6, 9))
+        #expect(clip.moments.map(\.id) == ids)
+        #expect(clip.keptDuration == seconds(8))
+    }
+
+    @Test func halfASecondOfAPartAlwaysStays() {
+        var clip = clip(keeping: (1, 2.5), (5, 5.2))
+        let ids = clip.moments.map(\.id)
+        clip.shift(.start, of: ids[0], by: 1)
+        #expect(clip.keptRanges[0] == range(2, 2.5))
+        #expect(!clip.canShift(.start, of: ids[0], by: 1))
+        #expect(!clip.canShift(.end, of: ids[0], by: -1))
+        let before = clip
+        clip.shift(.end, of: ids[0], by: -1)
+        #expect(clip == before)
+        // One that was marked shorter can only grow.
+        #expect(!clip.canShift(.start, of: ids[1], by: 1))
+        #expect(!clip.canShift(.end, of: ids[1], by: -1))
+        clip.shift(.end, of: ids[1], by: 1)
+        #expect(clip.keptRanges[1] == range(5, 6.2))
+    }
+
+    @Test func thePartThatIsStillOpenGetsAnEndWhenThatIsMoved() {
+        var clip = makeClip()
+        clip.keepFromHere(at: seconds(4))
+        let id = clip.moments[0].id
+        #expect(!clip.canShift(.end, of: id, by: 1))
+        clip.shift(.start, of: id, by: -1)
+        #expect(clip.unfinishedMoment != nil)
+        clip.shift(.end, of: id, by: -1)
+        #expect(clip.keptRanges == [range(3, 9)])
+        #expect(clip.unfinishedMoment == nil)
+    }
+
+    @Test func movedEdgesLandOnPicturesAndShowTheOnesThatAreKept() {
+        let starts = [0, 0.4, 0.9, 1.1, 1.6, 2.3, 2.9].map(seconds)
+        var clip = Clip(media: .video(URL(filePath: "/tmp/a.mov")), duration: seconds(3), pictureStarts: starts)
+        clip.keepFromHere(at: starts[1])
+        clip.stopKeepingHere(at: starts[4])
+        let id = clip.moments[0].id
+        #expect(clip.picture(at: .start, of: clip.moments[0]) == starts[1])
+        #expect(clip.picture(at: .end, of: clip.moments[0]) == starts[3]) // the one at 1.6 is the first that is left out
+        clip.shift(.end, of: id, by: 1) // 2.6 is in the middle of a picture
+        #expect(clip.moments[0].end == starts[5])
+        clip.shift(.end, of: id, by: 1)
+        #expect(clip.moments[0].end == seconds(3))
+        #expect(clip.picture(at: .end, of: clip.moments[0]) == starts[6])
+    }
+
+    @Test func movingAnEdgeCanBeUndone() {
+        var session = EditSession(EditPlan(clips: [clip(keeping: (2, 5))]))
+        let clip = session.plan.clips[0], id = clip.moments[0].id
+        session.change { $0[clip.id]?.shift(.start, of: id, by: -1) }
+        session.change { $0[clip.id]?.shift(.end, of: id, by: 1) }
+        session.change { $0[clip.id]?.shift(.end, of: id, by: 100) } // as far as there is room
+        session.change { $0[clip.id]?.shift(.end, of: id, by: 1) } // nothing left to do, and nothing to undo
+        #expect(session.plan.clips[0].keptRanges == [range(1, 10)])
+        var seen: [CMTimeRange] = []
+        while session.canUndo {
+            #expect(session.undo() == clip.id)
+            seen += session.plan.clips[0].keptRanges
+        }
+        #expect(seen == [range(1, 6), range(1, 5), range(2, 5)])
+    }
+
     @Test func thePlanKnowsItsLengthAndWhereToGoOnAfterRemoving() {
         var plan = EditPlan(clips: [clip(keeping: (1, 3), (5, 6)), makeClip("b"), Clip(photo: URL(filePath: "/tmp/c.jpg"))])
         let ids = plan.clips.map(\.id)

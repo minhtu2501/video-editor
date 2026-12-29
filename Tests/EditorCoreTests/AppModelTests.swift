@@ -304,6 +304,29 @@ import Testing
         #expect(model.currentClip == last)
     }
 
+    /// The buttons next to a part move its edge, show the picture there, and are undone like everything else.
+    @Test func movingAnEdgeShowsThePictureThere() async throws {
+        let model = AppModel(), player = model.player
+        await model.open([try await Fixture(frames: 120).write(in: folder)])
+        model.show(.pick)
+        try await waitUntilReady(player)
+        player.seek(to: CMTime(value: 1, timescale: 1)); model.keepFromHere()
+        player.seek(to: CMTime(value: 2, timescale: 1)); model.stopKeepingHere()
+        let before = try #require(model.currentClip?.moments.first)
+        player.togglePlaying()
+        model.shift(.end, of: before, by: 1)
+        #expect(player.player.rate == 0)
+        #expect(player.pictureTime == CMTime(value: 89, timescale: 30))
+        model.shift(.start, of: before, by: -1)
+        #expect(player.pictureTime == .zero)
+        #expect(model.currentClip?.keptRanges == [CMTimeRange(start: .zero, end: CMTime(value: 3, timescale: 1))])
+        #expect(!model.canShift(.start, of: before, by: -1))
+        model.undo()
+        model.undo()
+        #expect(model.currentClip?.moments == [before])
+        #expect(model.step == .pick)
+    }
+
     @Test func progressIsSaidOncePerMilestone() {
         let seen = zip([0, 0.1, 0.24, 0.26, 0.3, 0.8, 0.96, 0.98], [0.1, 0.24, 0.26, 0.3, 0.8, 0.96, 0.98, 1])
             .map { AppModel.Milestone(reached: $1, after: $0) }

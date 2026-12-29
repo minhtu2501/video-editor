@@ -199,6 +199,51 @@ extension Clip {
         }
     }
 
+    public enum Edge: Sendable { case start, end }
+
+    /// Moves one edge of a part, by whole seconds as far as there is room: up to the ends of the clip and to the parts
+    /// next to it, so that parts never run into each other. Half a second always stays.
+    public mutating func shift(_ edge: Edge, of id: Moment.ID, by seconds: Int) {
+        guard let time = shifted(edge, of: id, by: seconds), let index = moments.firstIndex(where: { $0.id == id }) else { return }
+        switch edge {
+        case .start: moments[index].start = time
+        case .end: moments[index].end = time
+        }
+    }
+
+    public func canShift(_ edge: Edge, of id: Moment.ID, by seconds: Int) -> Bool { shifted(edge, of: id, by: seconds) != nil }
+
+    /// Nil if nothing would change.
+    private func shifted(_ edge: Edge, of id: Moment.ID, by seconds: Int) -> CMTime? {
+        guard let moment = moments.first(where: { $0.id == id }) else { return nil }
+        let range = range(of: moment), others = moments.filter { $0.id != id }.map(range(of:))
+        let step = CMTime(value: CMTimeValue(seconds), timescale: 1), least = CMTime(value: 1, timescale: 2)
+        let old: CMTime, new: CMTime, length: CMTime
+        switch edge {
+        case .start:
+            let limit = others.map(\.end).filter { $0 <= range.start }.max() ?? .zero
+            old = range.start
+            new = startOfPicture(at: max(range.start + step, limit))
+            length = range.end - new
+        case .end:
+            let limit = others.map(\.start).filter { $0 >= range.end }.min() ?? duration
+            old = range.end
+            new = startOfPicture(at: min(range.end + step, limit))
+            length = new - range.start
+        }
+        // A part that is shorter already may still grow.
+        guard new != old, length >= least || length > range.duration else { return nil }
+        return new
+    }
+
+    /// The first picture of a part, or the last one that is still in it.
+    public func picture(at edge: Edge, of moment: Moment) -> CMTime {
+        switch edge {
+        case .start: moment.start
+        case .end: max(moment.start, startOfPicture(at: range(of: moment).end - CMTime(value: 1, timescale: 1000)))
+        }
+    }
+
     /// Cuts land on the start of the picture the user was looking at, or on the very end of the clip.
     private func startOfPicture(at time: CMTime) -> CMTime {
         if time >= duration { return duration }

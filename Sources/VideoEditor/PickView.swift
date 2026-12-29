@@ -123,9 +123,11 @@ struct PickView: View {
     }
 }
 
-/// Every kept part as something the user can see, watch again and remove.
+/// Every kept part as something the user can see, watch again, adjust and remove.
 private struct KeptParts: View {
     @Environment(AppModel.self) private var model
+    /// The part whose edges are being adjusted. One at a time, so that the others stay in sight.
+    @State private var adjusted: Moment.ID?
     let clip: Clip
 
     var body: some View {
@@ -146,9 +148,12 @@ private struct KeptParts: View {
                             }
                         }
                     }
-                    // Keep the part being marked in view.
+                    // Keep the part being marked or adjusted in view.
                     .onChange(of: clip.unfinishedMoment?.id) { _, id in
                         if let id { animated { scroller.scrollTo(id) } }
+                    }
+                    .onChange(of: adjusted) { _, id in
+                        if let id { animated { scroller.scrollTo(id, anchor: .bottom) } }
                     }
                 }
             }
@@ -184,6 +189,15 @@ private struct KeptParts: View {
                         .buttonStyle(.big(.remove))
                         .accessibilityLabel("Remove, part \(number)")
                 }
+                Button { adjusted = adjusted == moment.id ? nil : moment.id } label: {
+                    Label("Adjust Start and End", systemImage: adjusted == moment.id ? "chevron.up" : "chevron.down")
+                }
+                .accessibilityLabel("Adjust start and end, part \(number)")
+                .accessibilityValue(adjusted == moment.id ? Text("Open") : Text("Closed"))
+                if adjusted == moment.id {
+                    EdgeButtons(moment: moment, edge: .start)
+                    EdgeButtons(moment: moment, edge: .end)
+                }
                 if clip.moments.count == 1 {
                     // Without its last part the clip is kept in full again, which "Remove" would not tell.
                     Button { model.remove(moment) } label: { Label("Keep the Whole Video", systemImage: "arrow.uturn.backward") }
@@ -194,5 +208,27 @@ private struct KeptParts: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
+    }
+}
+
+/// One second at a time, for a button that was pressed a little late. The video shows the picture it leads to.
+private struct EdgeButtons: View {
+    @Environment(AppModel.self) private var model
+    let moment: Moment
+    let edge: Clip.Edge
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(edge == .start ? "Start of the part" : "End of the part").textStyle(.body)
+                .accessibilityHidden(true)
+            Flow(ends: .leading, spacing: 8) {
+                Button("Earlier") { model.shift(edge, of: moment, by: -1) }
+                    .disabled(!model.canShift(edge, of: moment, by: -1))
+                    .accessibilityLabel(edge == .start ? "Start one second earlier" : "End one second earlier")
+                Button("Later (time)") { model.shift(edge, of: moment, by: 1) }
+                    .disabled(!model.canShift(edge, of: moment, by: 1))
+                    .accessibilityLabel(edge == .start ? "Start one second later" : "End one second later")
+            }
+        }
     }
 }

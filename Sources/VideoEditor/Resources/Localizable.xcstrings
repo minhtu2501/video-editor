@@ -87,6 +87,40 @@
         }
       }
     },
+    "Adjust Start and End" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjust Start and End"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉnh đầu và cuối"
+          }
+        }
+      }
+    },
+    "Adjust start and end, part %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjust start and end, part %lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉnh đầu và cuối, đoạn %lld"
+          }
+        }
+      }
+    },
     "Ahead 5 Seconds" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -410,6 +444,23 @@
         }
       }
     },
+    "Closed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang đóng"
+          }
+        }
+      }
+    },
     "Do you want to carry on with your last video?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -457,6 +508,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kéo"
+          }
+        }
+      }
+    },
+    "Earlier" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sớm hơn"
+          }
+        }
+      }
+    },
+    "End of the part" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End of the part"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuối đoạn"
+          }
+        }
+      }
+    },
+    "End one second earlier" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End one second earlier"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết thúc sớm hơn một giây"
+          }
+        }
+      }
+    },
+    "End one second later" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End one second later"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết thúc muộn hơn một giây"
+          }
+        }
+      }
+    },
+    "Ends at %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ends at %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết thúc ở %@"
           }
         }
       }
@@ -818,6 +954,23 @@
         }
       }
     },
+    "Later (time)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Later"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muộn hơn"
+          }
+        }
+      }
+    },
     "Longer" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1137,6 +1290,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Có một ảnh hoặc video vẫn còn ở trên mạng. Hãy về danh sách để xem đó là ảnh hoặc video nào và cách tải về máy Mac này."
+          }
+        }
+      }
+    },
+    "Open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang mở"
           }
         }
       }
@@ -1936,6 +2106,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Trước tiên, hãy chọn những ảnh và video muốn dùng. Bản gốc luôn được giữ nguyên."
+          }
+        }
+      }
+    },
+    "Start of the part" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start of the part"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đầu đoạn"
+          }
+        }
+      }
+    },
+    "Start one second earlier" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start one second earlier"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bắt đầu sớm hơn một giây"
+          }
+        }
+      }
+    },
+    "Start one second later" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start one second later"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bắt đầu muộn hơn một giây"
+          }
+        }
+      }
+    },
+    "Starts at %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts at %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bắt đầu ở %@"
           }
         }
       }

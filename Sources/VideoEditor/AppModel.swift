@@ -161,6 +161,21 @@ final class AppModel {
         if currentClip?.isKeptInFull == true { announce(String(localized: "Whole video kept")) }
     }
 
+    func canShift(_ edge: Clip.Edge, of moment: Moment, by seconds: Int) -> Bool {
+        player.state == .ready && currentClip?.canShift(edge, of: moment.id, by: seconds) == true
+    }
+
+    /// Moves the start or the end of a part, and shows its first or last picture right away.
+    func shift(_ edge: Clip.Edge, of moment: Moment, by seconds: Int) {
+        guard canShift(edge, of: moment, by: seconds) else { return }
+        changeCurrentClip { $0.shift(edge, of: moment.id, by: seconds) }
+        guard let clip = currentClip, let moment = clip.moments.first(where: { $0.id == moment.id }) else { return }
+        player.look(at: clip.picture(at: edge, of: moment))
+        let range = clip.range(of: moment)
+        announce(edge == .start ? String(localized: "Starts at \(range.start.words(atLeast: 0))")
+                                : String(localized: "Ends at \(range.end.words(atLeast: 0))"))
+    }
+
     private func changeCurrentClip(_ body: (inout Clip) -> Void) {
         guard let currentClipID else { return }
         session.change { plan in
