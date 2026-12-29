@@ -34,7 +34,9 @@ public struct Assembly: @unchecked Sendable {
             case .photo(let url): sources.append(.photo(try Photo(url: url)))
             }
         }
-        let pictureSize = Self.pictureSize(for: zip(clips, sources).map { ($1.pictureSize, $0.keptDuration) })
+        let pictureSize = Self.pictureSize(for: zip(clips, sources).map { clip, source in
+            (source.pictureSize, clip.keptRanges.reduce(0) { $0 + Self.pictures(for: $1.duration) })
+        })
         let blank = clips.contains(where: \.isPhoto) ? try await BlankMovie.track() : nil
 
         for (clip, source) in zip(clips, sources) {
@@ -116,9 +118,9 @@ public struct Assembly: @unchecked Sendable {
     }
 
     /// Whichever orientation is on screen longest wins; landscape when it is a tie.
-    private static func pictureSize(for shown: [(size: CGSize, duration: CMTime)]) -> CGSize {
-        let upright = shown.reduce(CMTime.zero) { $1.size.height > $1.size.width ? $0 + $1.duration : $0 - $1.duration }
-        return upright > .zero ? CGSize(width: 1080, height: 1920) : CGSize(width: 1920, height: 1080)
+    private static func pictureSize(for shown: [(size: CGSize, pictures: Int)]) -> CGSize {
+        let upright = shown.reduce(0) { $1.size.height > $1.size.width ? $0 + $1.pictures : $0 - $1.pictures }
+        return upright > 0 ? CGSize(width: 1080, height: 1920) : CGSize(width: 1920, height: 1080)
     }
 
     /// Scales the whole picture to fit and centers it, leaving black bars instead of cropping.

@@ -351,6 +351,7 @@ extension CGImage {
 
 /// Green channel of a 32BGRA picture.
 func brightness(of buffer: CVPixelBuffer, x: Int, y: Int) -> Int {
+    guard (0..<CVPixelBufferGetWidth(buffer)).contains(x), (0..<CVPixelBufferGetHeight(buffer)).contains(y) else { return 0 }
     CVPixelBufferLockBaseAddress(buffer, .readOnly)
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
     let base = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self)

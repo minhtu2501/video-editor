@@ -314,6 +314,18 @@ import Testing
         await #expect(throws: ClipProblem.missing) { try await save([clip]) }
     }
 
+    /// Six upright parts of 0.04 s are on screen for two pictures each, which is longer than nine landscape pictures.
+    @Test func theOrientationFollowsWhatIsReallyOnScreen() async throws {
+        var parts = try await Fixture(id: 13, size: tall, frameDuration: CMTime(value: 40, timescale: 1000), frames: 20).clip(in: folder)
+        for index in 0..<6 {
+            parts.keepFromHere(at: parts.pictureStarts[index * 3])
+            parts.stopKeepingHere(at: parts.pictureStarts[index * 3 + 1])
+        }
+        let landscape = try await corners(11, wide, frames: 18, keeping: 9)
+        #expect(parts.keptDuration < landscape.keptDuration)
+        #expect(try await save([parts, landscape], areas: [11: Self.wideInUpright]).size == Self.upright)
+    }
+
     /// A player shows and plays the first track that is switched on, so that is the one to keep.
     @Test(arguments: [[true, true], [false, true]])
     func theFirstTrackThatIsSwitchedOnIsUsed(enabled: [Bool]) async throws {
