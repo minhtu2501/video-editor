@@ -1,133 +1,116 @@
 # Video Editor — Product & Technical Plan
 
-## 1. Product & User Flow
+## 1. Product, Installation & User Flow
 
-A simple, self-contained **Mac app** built for **older, non-technical people** on **Apple Silicon Macs (M1 and newer, macOS 14+)**.
+A self-contained, **100% offline Mac app** built for **older, non-technical people** on **Apple Silicon Macs (M1 and newer, macOS 14+)**. Everything the app needs is inside one release: no Terminal, no separate downloads, no developer tools, no accounts, no internet required, and no settings screens.
 
-### Zero-Friction Installation (Decided)
+### Chosen Installation Path: Single Fixed-Destination `.pkg` Installer
 
-The user receives **one signed and Apple-notarized installer** (`.dmg` or `.pkg`). Opening it sets up everything automatically—no Terminal, no separate downloads, no choices to make, no accounts, and no macOS *"unidentified developer"* security workarounds. Every dependency (including the local speech model when added) is bundled inside the app or installed automatically by the installer.
+Instead of asking older users to drag an icon inside a disk image, ship **one signed, notarized, and stapled `.pkg` installer** with a fixed destination and no optional component checkboxes:
+
+1. Download the `.pkg` file and double-click it to open Apple's standard Installer.
+2. Click **Continue** -> **Install** (entering the Mac password if macOS asks) -> **Close**.
+3. Open the app from Applications (clicking **Open** if macOS shows its ordinary first-launch confirmation for a downloaded app).
+
+- **Signing & notarization (release prerequisite, using the owner's Apple Developer team)**: Sign the `.app` and any nested executables with **Developer ID Application** and hardened runtime; sign the `.pkg` with **Developer ID Installer**; notarize and staple the release package.
+- **Standard-account note**: If users run on standard (non-admin) Mac accounts without an administrator password, install into the user's own `~/Applications` folder (or use a direct-launch signed/notarized `.app`)—confirmed in §6.
 
 ### Accessibility & Simplicity Rules
 
-- **Large, readable UI**: Large text and buttons (high contrast, generous spacing), always with clear text labels—never mystery icon-only buttons.
-- **One step per screen**: A simple 4-step flow with one obvious primary button ("Continue") and always-visible **Back** and **Undo** buttons.
+- **Large, readable UI**: Large high-contrast text and buttons with clear action labels (never icon-only mystery buttons), proper keyboard focus/navigation, and VoiceOver labels.
+- **Action-labeled flow**: Clear buttons labeled by what they do (*"Choose Videos"*, *"Keep From Here"*, *"Stop Keeping Here"*, *"Watch Preview"*, *"Save Finished Video"*), with **Undo** for destructive-looking actions and a plain progress label (*"Saving your video…"*—no guessed countdown seconds).
 - **Zero technical jargon**: Users never see file paths, timestamps, `fps`, `codec`, `resolution`, `VFR`, or script syntax.
-- **Calm, plain-language errors**: If a file cannot be opened, the app explains what to do in everyday words (e.g., *"This video couldn't be opened. Please choose another video from Photos or Finder."*).
-- **Safe by default**: Original videos are never modified or overwritten.
+- **Calm, plain-language errors & safe recovery**: Unreadable or cloud-only files show everyday guidance instead of error codes. Original videos are never modified; if saving fails, the app keeps the current edit intact and offers **Try Again**.
 
 ### End-to-End Flow (What the User Sees)
 
-1. **Step 1 — Choose Your Videos**
-   - Big **"Choose Videos"** button (opens the standard Mac file/Photos picker) plus a large drop area (*"Drop your videos here"*).
-   - Selected videos appear as large picture cards showing a thumbnail, friendly title, and plain length (*"2 min 15 sec"*). Big **Move Up**, **Move Down**, and **Remove** buttons let the user set the order.
-2. **Step 2 — Pick What to Keep (Your Script)**
-   - The app listens to the videos and displays what was spoken as large, readable sentences (details in §2).
-   - The user simply **clicks any sentence to cross it out** (remove it), clicks **"Remove Long Pauses"** if desired, or moves sections up/down. Every action has an immediate **Undo** button.
-   - For clips with no speech (e.g., family or travel clips), the user keeps the whole clip or uses simple **Trim Start / Trim End** buttons while watching.
-3. **Step 3 — Watch Your Preview**
-   - A large built-in video player with big **Play / Pause** and **Start Over** buttons lets the user watch the finished cut immediately—no waiting to export first—with a **Go Back & Change** button if anything needs tweaking.
-4. **Step 4 — Save Your Video**
-   - One big **"Save Finished Video"** button opens the standard Mac Save dialog (defaulting to the Movies folder with a friendly name like `My Video 2026-12-29.mp4`).
-   - A clear progress bar shows *"Putting your video together… about 20 seconds left"*.
-   - When finished, the screen says **"Your video is ready!"** with two large buttons: **"Watch Video"** and **"Show in Finder"** so the user never loses where the file was saved.
+1. **Choose Your Videos**: Click one large **"Choose Videos"** button (using the default picker matching where users store videos—Finder folders or local Apple Photos, decided in §6). If Photos is enabled and an item is stored only in iCloud while offline, show a calm message explaining it is not on this Mac yet. Selected clips appear as large thumbnail cards with plain length (*"2 min 15 sec"*) and labeled **Move Up**, **Move Down**, and **Remove** buttons.
+2. **Pick the Parts to Keep**: Watch each clip and mark the moments to keep (see §2), with clear **Undo** on every change.
+3. **Watch Preview**: Built-in large player (**Play / Pause**, **Start Over**) lets the user watch the assembled moments *without exporting first*, showing a plain loading indicator while the preview prepares.
+4. **Save Finished Video**: One big **"Save Finished Video"** button saves automatically under a unique friendly name in `Movies` (e.g., `My Video 2026-12-29.mp4`), with a friendly optional **"Save Somewhere Else"** button if the user wants another folder. When complete, the screen displays **"Your video is ready!"** with **"Watch Video"** and **"Show in Finder"**.
 
 ---
 
-## 2. What "Script" Means for Non-Technical Users
+## 2. First-Release Editing Workflow: Visual Keep / Skip Selection (Decided)
 
-For older users, a "script" must feel like paper and pen—not code or timelines.
+The first release uses **visual selection by watching**—no written scripts, no transcripts, and no speech recognition.
 
-| Option | How the user uses it | Where it runs & cost | Trade-offs |
-|---|---|---|---|
-| **A. Edit by spoken words (Transcript Script)** *(Recommended for v1)* | The app transcribes the videos into big readable sentences. Users tap sentences to remove them, tap one button to cut long pauses, or drag sections to reorder. Silent clips fall back to simple Trim buttons. | **100% on the Mac** (local `whisper.cpp` CoreML/Metal model). Free, private, works offline, no accounts or API keys. | Feels like crossing out lines on paper; supports Vietnamese and English accurately; adds ~150–500 MB for the local speech model; best for clips with speech. |
-| **B. Guided Keep/Skip + Story Cards** | User taps **"Start Keeping"** / **"Stop Keeping"** while watching, or fills a simple story card list (*Opening -> Main Story -> Ending*). | **100% on the Mac**, zero AI models, tiny app size. | Works equally well on silent family/travel videos with zero AI mistakes, but requires watching through clips manually rather than cutting from text. |
-| **C. Plain-language instructions** | User types or speaks *"keep the garden story, cut pauses, put the beach clip last"*. | Needs an **online AI service** (managed by you, with internet + ongoing API cost, since users must never handle keys/accounts) or a heavy local LLM. | Most conversational, but slower, costs money per use (or needs a high-RAM Mac), and unpredictable AI cuts are hard for older users to fix. |
-
-**Recommendation:** Build **M1** with simple visual Pick/Trim/Reorder so older users get a working Mac app immediately, then add **Option A (On-device Transcript Script)** in **M2** as the headline automatic script-cutting experience. Keep **written-script matching** (paste a script, auto-select the best spoken takes) for **M3**.
-
-*Note on speech recognition:* Apple's built-in `SFSpeechRecognizer` has limited offline language availability (especially for Vietnamese) and server duration caps. Bundling/provisioning a local **`whisper.cpp`** model (accelerated by Apple Silicon CoreML/Metal) guarantees offline Vietnamese + English accuracy, handles long videos, and never requires user accounts or API keys.
+- **Single user action**: While watching a clip, tap **"Keep From Here"** where a good moment starts and **"Stop Keeping Here"** where it ends (skipping everything outside kept moments), then adjust order with **Move Up / Move Down** or reverse any change with **Undo**.
+- **Concrete example**: Pick 3 family video clips -> watch each clip and tap **"Keep From Here"** and **"Stop Keeping Here"** around the 10 smiling seconds in each -> preview and save one clean 30-second keepsake video.
+- **Why this fits v1**: 100% offline, tiny app size, instant on any Apple Silicon Mac, works identically on talking and silent family/travel videos, and produces zero AI-cutting surprises.
+- **Later possibilities (out of v1 scope)**: Transcript-based cutting, written-script matching, or natural-language editing could be explored in a future version only if users later ask for them.
 
 ---
 
 ## 3. Hidden Engine & Mac Tech Stack
 
-The user never sees an edit file or technical setting, but underneath the UI, every action updates a clean **hidden internal Edit Plan** (Swift `Codable` model, serialized to JSON internally for autosave, Undo/Redo, crash recovery, and automated testing).
+The user never sees edit files or technical settings. Underneath the UI, kept moments and clip order live in a simple in-memory **`Codable` Edit Plan** (deferring persisted autosave, crash recovery, Redo, and drag-and-drop until observed user need).
 
-### Stack Decision: Native SwiftUI + AVFoundation vs. Bundled FFmpeg
+### Stack Choice: Native Swift + SwiftUI + AVFoundation
 
-| Option | Pros | Cons |
-|---|---|---|
-| **Native Swift + SwiftUI + AVFoundation** *(Recommended)* | Tiny self-contained Mac app; **instant live preview** (`AVPlayer` plays `AVMutableComposition` directly with zero export wait); built-in macOS Dynamic Type & VoiceOver accessibility; native iPhone/Mac video support (`.mov`/`.mp4`, H.264, HEVC, VFR, rotation, Photos library, hardware H.264/AAC export); **zero third-party GPL/LGPL licensing issues** for DMG or App Store distribution. | Less support for exotic containers (MKV, WebM, AVI) that older Mac/iPhone users rarely encounter. |
-| **SwiftUI + Bundled FFmpeg** | Supports exotic containers and FFmpeg filtergraphs. | Bundling `libx264` brings **GPL obligations** (requiring open-sourcing the app or shipping an LGPL-only build); adds ~80–120 MB + complex binary signing/notarization; still needs `AVPlayer` for instant preview. |
+- **Chosen stack**: **Native Swift + SwiftUI + AVFoundation**, targeting **Apple Silicon Macs (macOS 14+)**.
+  - Pure Apple system frameworks: **no bundled FFmpeg dependency** and **no bundled speech/AI models** (if a future release ever ships FFmpeg or third-party media runtimes, review the exact build components and distribution arrangement before making license claims).
+  - Enables a **shared composition and video layout** (`AVMutableComposition` + `AVVideoComposition`) for both in-app preview (*watch without exporting first*) and export, plus native macOS VoiceOver, keyboard navigation, and Dynamic Type support.
 
-**Recommendation: Native Swift + SwiftUI + AVFoundation**, targeting **Apple Silicon Macs only (macOS 14+)**, shipped as a **code-signed and Apple-notarized** single installer/app (using the owner's Apple Developer account for release signing). In M2, `whisper.cpp` (CoreML/Metal) and its quantized model are bundled directly inside the app/installer so setup stays 100% automatic with zero user prompts or separate downloads.
+### Target Clip Profiles & Hidden Engine Rules
 
-### Automatic Defaults & Hidden Engine Guarantees
-
-Every technical choice is decided automatically so the user never sees a settings panel:
-
-- **Automatic output format**: Standard `.mp4` (H.264 video + stereo 48 kHz AAC audio) playable on Mac, iPhone, iPad, Zalo, Facebook, YouTube, and TVs.
-- **Automatic size & frame rate**: Picks `1920x1080` (landscape) or `1080x1920` (portrait) automatically from the user's clips, at `30 fps` CFR, using letterbox/pillarbox (`fit: pad`) so faces or captions are never accidentally cropped when mixing vertical and horizontal clips.
-- **Exact cut & A/V sync rules (hidden engine)**:
-  - Uses exact rational `CMTime` arithmetic on half-open `[start, end)` intervals on the selected video presentation timeline (selecting the first non-attached video track with rotation applied, and the default/first audio track).
-  - Anchors audio and video to the same source time origin (`0` at the first presented video frame after container edit lists), preserves relative A/V offset, inserts silence for gaps or video-only clips, and pads/trims each segment's audio to match its exact quantized video duration (`N × (48,000 / 30)` = `N × 1,600` pre-AAC samples at `30 fps`) before joining segments.
-  - Handles standard Mac/iPhone inputs (`.mov`/`.mp4`, H.264/HEVC, VFR, rotation metadata, SDR and iPhone HDR tone-mapped to SDR MP4). Unreadable, audio-only, or DRM-protected files fail cleanly with a plain-language message.
-- **Safe atomic saving**: Exports to a temporary `.mp4` in the destination folder, cleans up on cancel/failure, and publishes safely (atomic no-replace unless the user explicitly confirmed Replace in the Mac Save dialog; never overwrites any source video, checked by file identity).
+- **M1 target clip profile**: Matching landscape 8-bit SDR `.mp4`/`.mov` (`H.264` or 8-bit `HEVC`) CFR clips with optional mono/stereo AAC or PCM audio and no rotation. Unsupported inputs fail cleanly with plain-language guidance.
+- **M2 expanded clip profile**: Mixed portrait and landscape clips, iPhone VFR, rotation metadata, and real iPhone HDR converted to SDR `.mp4`.
+- **Automatic defaults**: `.mp4` (H.264 + stereo 48 kHz AAC), `1920x1080` landscape (or `1080x1920` portrait in M2) at `30 fps` CFR, with aspect-fit padding (`fit: pad`) so nothing is accidentally cropped. Playback is verified on named target destinations (macOS QuickTime/Photos plus whichever sharing app the owner names in §6).
+- **Cut precision, A/V sync & export path**:
+  - Half-open `[start, end)` intervals in rational `CMTime` on the first non-attached video track (with rotation applied in M2) and default/first audio track, anchored to a shared source time origin (`0` at first presented video picture after edit lists), with silence inserted for gaps or video-only clips.
+  - Prototype `AVAssetExportSession` on target clips to verify actual output format and timing; if exact frame or PCM sample guarantees require tighter control than export presets provide, use **`AVAssetReader` + `AVAssetWriter`** with explicit frame/sample scheduling and always verify **decoded** output.
+- **Safe atomic saving**: Export to a temporary `.mp4` in the destination folder, delete the temp file on cancel/failure, never overwrite any source file (checked by file identity), and publish with atomic no-replace by default (generating a unique filename in `Movies`; replacing only when the user explicitly confirms in the optional *"Save Somewhere Else"* sheet).
 
 ---
 
 ## 4. App Language
 
-Because the intended users are likely Vietnamese-speaking older adults, the interface should use warm, everyday **Vietnamese** on every screen (e.g., *"Chọn video"*, *"Cắt bỏ đoạn này"*, *"Xem thử"*, *"Lưu video"*, *"Hoàn tác"*)—avoiding awkward translations of technical terms.
-
-Build with Apple String Catalogs (`Localizable.xcstrings`) from day one so Vietnamese is the primary UI language and English is maintained alongside for development or optional switching (confirmed in §6).
+Use warm, everyday **Vietnamese** on every visible button, label, and error message (e.g., *"Chọn video"*, *"Giữ từ đây"*, *"Dừng giữ ở đây"*, *"Xem thử"*, *"Lưu video"*, *"Hoàn tác"*), avoiding literal tech translations. Implement via Apple String Catalogs (`Localizable.xcstrings`) with English alongside for development/testing, and confirm natural wording during the M1 older-adult trial.
 
 ---
 
 ## 5. Milestones
 
-Reordered so **M1 is already a real double-click Mac app** an older person can use end to end. Every milestone verifies both technical correctness and zero-technical-knowledge usability.
-
-1. **M1 — Usable Mac App: Download, Open, Pick, Trim/Reorder, Preview & Save (First End-to-End Release)**
-   - **Delivers**: Signed and Apple-notarized single installer (`.dmg`/`.pkg`) containing the self-contained Apple Silicon SwiftUI `.app` with the 4-step large-text wizard: choose/drop videos, reorder with Up/Down buttons, simple visual Keep/Trim Start & End controls with Undo, instant `AVPlayer` preview, and one-click Save to `.mp4` (with *"Watch Video"* and *"Show in Finder"* finish screen). Built on the hidden `Codable` Edit Plan and `AVFoundation` engine with `CMTime` cut precision, A/V sync, silent-clip handling, automatic 1080p/30fps/aspect-fit defaults, and safe atomic saving.
+1. **M1 — First End-to-End Mac App & Early Older-Adult Trial**
+   - **Delivers**: Signed, notarized, stapled fixed-destination `.pkg` installer for Apple Silicon (macOS 14+) containing the SwiftUI app: one default video picker (Finder or local Photos per §6), thumbnail cards with labeled **Move Up / Move Down / Remove**, visual **Keep From Here / Stop Keeping Here** marking with **Undo**, shared-composition preview (*watch without exporting first* with plain loading state), and one-click automatic-name save to `Movies` (+ *"Watch Video"*, *"Show in Finder"*, optional *"Save Somewhere Else"*, and failed-save recovery). Supports the M1 SDR CFR clip profile on the hidden `Codable` + `AVFoundation` engine.
    - **Verification**:
-     - *Engine tests*: Headless Swift tests on synthetic fixtures (distinct frame markers, non-keyframe cut, reordered clips, short segment, timed audio tone + one silent clip, source-alias and no-overwrite guards) asserting decoded frame count, frame markers, and A/V alignment.
-     - *Fresh-Mac usability check*: On a fresh Apple Silicon Mac (no developer tools), go **from downloading the installer to opening the app with zero Gatekeeper warnings to producing a finished `.mp4`** using only clicks—confirming zero Terminal steps, zero separate downloads, zero choices/settings, and plain-language error messages on an invalid file.
+     - *Engine tests*: Headless Swift tests on synthetic fixtures (distinct frame markers, non-keyframe cut, reordered clips, short segment, timed audio tone + one silent clip, source-alias guard, atomic no-replace and failed-save recovery) asserting decoded frame count, frame markers, and A/V alignment.
+     - *Fresh-Mac install check*: On a fresh **standard account** on macOS 14, download the `.pkg` via browser (quarantined), install, and launch both online and with **network disconnected**—confirming zero extra downloads, zero accounts, zero Terminal, zero security bypasses, and recording any ordinary macOS prompts.
+     - *Early uncoached older-adult trial & accessibility check*: Observe 1–2 representative older adults install, pick recognizable videos, mark and undo a kept moment, preview, save, and reopen the finished video without coaching; also verify keyboard focus/navigation, VoiceOver labels, and readable text sizing on macOS 14.
 
-2. **M2 — Automatic Script Cutting (Edit by Spoken Words, 100% On-Device) + Real Footage Hardening**
-   - **Delivers**: Bundled local `whisper.cpp` (CoreML/Metal) and speech model inside the single installer/app (zero extra setup or prompts). Displays spoken sentences in large text; users tap sentences to cross out/restore, click one-tap **"Remove Long Pauses"**, reorder sections, and watch immediate Preview updates with Undo (silent clips stay on M1's simple trim controls). Hardens automatic handling of real mixed iPhone/Mac clips (portrait + landscape, VFR, rotation, iPhone HDR -> SDR).
+2. **M2 — Real iPhone & Mac Footage Hardening**
+   - **Delivers**: Expands the hidden engine to mixed portrait + landscape clips, iPhone VFR, rotation metadata, real iPhone HDR converted to SDR `.mp4`, and local Photos offline-item messaging if Photos is enabled.
    - **Verification**:
-     - *Accuracy & media tests*: Labeled spoken fixture (Vietnamese + English phrases with known intervals and boundary tolerance) verifying that crossing out/reordering sentences exports the right words in order; mixed real-world iPhone/Mac fixture asserting frame order, orientation, and A/V sync.
-     - *Usability check*: On a fresh offline Mac, confirm speech reading works out of the box with only a friendly progress bar (no model download prompts, no accounts, no API keys) and removing a sentence updates Preview immediately with Undo.
+     - *Real-footage & HDR tests*: Mixed real iPhone/Mac fixture including a **real iPhone HDR clip**, verifying SDR output, visual color result, portrait orientation, preview-vs-export consistency, A/V sync, and playback on the owner's named sharing destinations.
+     - *Offline recovery check*: Confirm an iCloud-only Photos clip (if Photos is enabled) and an unreadable file each show calm plain-language guidance without losing the user's current edit.
 
-3. **M3 — Written-Script Matching & One-Tap Polish *(Post-v1, if prioritized)***
-   - **Delivers**: Optional features chosen by the owner: paste/load a written script to auto-pick matching spoken takes, a single **"Smooth transitions"** toggle (gentle fade between clips), a single **"Show large captions"** toggle (auto-generated from the transcript), and a simple soft background music picker.
-   - **Verification**: Automated tests for multi-take script matching, transition frames/duration, and caption text/timing; usability check confirming every option is a single plain on/off toggle with Undo and zero sliders or technical parameters.
+3. **M3 — One-Tap Polish & Observed Needs *(Post-v1, if prioritized)***
+   - **Delivers**: Only features confirmed useful after M1–M2: optional one-tap smooth fade between clips, soft background music picker, and UI conveniences (drag-and-drop, autosave, Redo) only if observed needed.
+   - **Verification**: Automated tests for each added feature plus usability check confirming single plain controls with Undo and zero technical parameters.
 
-4. **M4 — Real-User Trial & Copy/Accessibility Polish**
-   - **Delivers**: Guided trial with 2–3 real older users, finalized Vietnamese copy pass, readability/contrast adjustments, and fixes for any hesitation points or edge-case recovery flows observed.
-   - **Verification**: Observe an older user go from downloading the installer to watching their finished saved video without coaching, confirming zero confusing labels or dead ends.
+4. **M4 — Optional Wider Trial & Copy Refinement**
+   - **Delivers**: Optional broader trial with additional older adults after M2/M3 to polish Vietnamese wording and any remaining hesitation points.
 
 ---
 
 ## 6. Open Questions for the Owner
 
-*(Already decided: Apple Silicon Macs only, and a fully automated signed & notarized single installer with no separate downloads, no Terminal, and no user choices.)*
+*(Already decided: Apple Silicon Macs only on macOS 14+, visual keep/skip selection by watching with no speech recognition/transcripts in v1, 100% offline on the Mac, and a fully automated signed & notarized single installer with no separate downloads, no Terminal, and no technical steps.)*
 
-Remaining choices that genuinely change what we build:
+1. **Where do your users keep their videos, and where do they share the finished video?**
+   - *Choices*: Folders/Desktop in Finder, Apple Photos (which may store older clips only in iCloud), or both — and where they play/send the finished video (e.g., QuickTime, Zalo, Facebook, YouTube).
+   - **Recommendation**: Start M1 with **Finder folders** (simplest offline path) unless your users keep all videos in Apple Photos, and test playback on QuickTime + your #1 sharing app.
 
-1. **How will your users most often decide what to cut?**
-   - **Option A (Recommended):** Videos where someone is talking—the app listens, shows the spoken words as big sentences, and the user taps sentences to cut them out or taps one button to remove long pauses (silent clips still have simple trim buttons).
-   - **Option B:** Mostly silent family or travel videos—skip speech reading at first and focus on big visual *"Keep / Skip"* buttons and simple story templates.
-   - **Option C:** Users type or speak free-form requests like *"make a 1-minute birthday highlight"*—requires internet and an online AI service that you run/pay for so users never touch accounts or keys.
+2. **Install prompts & Apple Developer account**
+   - Do you have (or plan to use) an **Apple Developer account** for release signing and notarization?
+   - During install, is Apple's ordinary **"Continue -> Install"** screen and Mac password prompt okay, or do some users run on non-admin accounts without a password?
+   - **Recommendation**: Use an Apple Developer account with a fixed-destination `.pkg` installer; switch to per-user install (`~/Applications`) if standard accounts without admin passwords must be supported.
 
-2. **What language should the app show on screen?**
-   - **Recommendation:** **Vietnamese** on every button and message (with English kept alongside for testing or optional switching).
+3. **Which language do your users read most comfortably?**
+   - **Recommendation**: **Vietnamese** on every button and message (confirmed during the M1 older-adult trial).
 
-3. **Should the app work completely offline with zero ongoing costs?**
-   - **Recommendation:** **Yes — 100% offline on the Mac** (free forever, family videos stay private on their computer, no login needed). Only pick an online service if Option C above is essential.
-
-4. **Are any extra touches required in the very first release?**
-   - *Examples:* Automatic large captions on the video, gentle fades between clips, or soft background music.
-   - **Recommendation:** Ship picking, cutting/reordering, previewing, and saving first (M1–M2), then add captions and gentle fades in M3 after real users try it.
+4. **Trial setup, sample footage & one must-have extra (if any)**
+   - Please share **one real sample set of clips and what the finished cut should look like**, and tell us which Mac and 1–2 older adults can run the M1 trial.
+   - Is there **one** extra capability (such as gentle fades between clips or soft background music) that would make the first release unusable if missing?
+   - **Recommendation**: Run the M1 trial on a base M1 Mac (macOS 14) with real family clips, and keep fades/music for M3 unless one is essential on day one.
