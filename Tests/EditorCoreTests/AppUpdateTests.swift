@@ -59,6 +59,13 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
     }
 }
 
+/// Settings that are gone after the test.
+final class MemoryDefaults: UserDefaults {
+    private var values: [String: Any] = [:]
+    override func object(forKey name: String) -> Any? { values[name] }
+    override func set(_ value: Any?, forKey name: String) { values[name] = value }
+}
+
 @Suite(.serialized) struct AppUpdateTests {
     let folder = try! TemporaryFolder()
     var applications: URL { folder.url.appending(path: "Applications") }
@@ -244,9 +251,7 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
     // MARK: What the user notices
 
     @MainActor private func model(_ updater: AppUpdater?, relaunch: @escaping @MainActor (URL) -> Void = { _ in }) -> UpdateModel {
-        let defaults = UserDefaults(suiteName: "EditorCoreTests")!
-        defaults.removePersistentDomain(forName: "EditorCoreTests")
-        return UpdateModel(updater: updater, defaults: defaults, relaunch: relaunch)
+        UpdateModel(updater: updater, defaults: MemoryDefaults(), relaunch: relaunch)
     }
 
     @MainActor @Test func gitHubIsAskedAtMostOnceADay() async throws {
