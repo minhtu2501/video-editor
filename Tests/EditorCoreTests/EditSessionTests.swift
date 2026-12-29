@@ -170,6 +170,71 @@ struct EditSessionTests {
         #expect(session.undo() == clip.id && session.plan.clips[0] == clip)
     }
 
+    /// Two parts that begin at the same picture, or one picture apart, may change places when a start is moved.
+    @Test(arguments: [0.0, 1.0 / 30]) func movingAStartPastAnotherOneLosesNothing(gap: Double) {
+        let clip = clip(keeping: (2 + gap, 5)), old = clip.moments[0].id
+        var session = EditSession(EditPlan(clips: [clip]))
+        session.change { $0[clip.id]?.keepFromHere(at: seconds(2)) }
+        session.change { $0[clip.id]?.shift(.start, of: old, by: 1) }
+        #expect(session.plan.clips[0].moments.map(\.start) == [seconds(2), clip.moments[0].start + seconds(1)])
+        let open = session.plan
+        session.change { $0[clip.id]?.stopKeepingHere(at: seconds(4)) }
+        #expect(session.plan.clips[0].keptRanges == [range(2, 5)])
+        #expect(session.plan.clips[0].moments.count == 1)
+        session.undo()
+        #expect(session.plan == open)
+        session.undo(); session.undo()
+        #expect(session.plan.clips == [clip])
+    }
+
+    /// Whatever is pressed, in whatever order: parts stay in the order of the video, joining them keeps exactly what they kept,
+    /// and moving an edge neither takes anything from the other parts nor lets the part run further into them.
+    @Test func noOrderOfButtonsLosesAnythingThatIsKept() {
+        var random = SplitMix(state: 12)
+        for _ in 0..<3000 {
+            var clip = makeClip(), pressed: [String] = []
+            for _ in 0..<12 {
+                let before = clip, time = seconds(Double(Int.random(in: 0...20, using: &random)) / 2)
+                switch Int.random(in: 0..<4, using: &random) {
+                case 0:
+                    clip.keepFromHere(at: time)
+                    pressed.append("keep \(time.seconds)")
+                case 1:
+                    clip.stopKeepingHere(at: time)
+                    pressed.append("stop \(time.seconds)")
+                    // The same parts, with the open one ending here.
+                    var expected = before
+                    if before.canStopKeeping(at: time) { expected.moments[expected.moments.firstIndex { $0.end == nil }!].end = time }
+                    #expect(clip.keptRanges == expected.keptRanges, "\(pressed)")
+                default:
+                    guard let moment = clip.moments.randomElement(using: &random) else { continue }
+                    let edge = Bool.random(using: &random) ? Clip.Edge.start : .end, step = Bool.random(using: &random) ? 1 : -1
+                    clip.shift(edge, of: moment.id, by: step)
+                    pressed.append("\(edge) of \(moment.start.seconds) by \(step)")
+                    var others = before
+                    others.moments.removeAll { $0.id == moment.id }
+                    guard !others.moments.isEmpty else { break }
+                    let all = clip.moments.reduce(0) { $0 + clip.range(of: $1).duration.seconds }
+                    let allBefore = before.moments.reduce(0) { $0 + before.range(of: $1).duration.seconds }
+                    #expect(all - clip.keptDuration.seconds <= allBefore - before.keptDuration.seconds + 0.001, "\(pressed)")
+                    #expect(others.keptRanges.allSatisfy { part in clip.keptRanges.contains { $0.union(part) == $0 } }, "\(pressed)")
+                }
+                #expect(zip(clip.moments, clip.moments.dropFirst()).allSatisfy { $0.start <= $1.start }, "\(pressed)")
+            }
+        }
+    }
+
+    /// Random, but the same every time.
+    private struct SplitMix: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var mixed = (state ^ (state >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+            return mixed ^ (mixed >> 31)
+        }
+    }
+
     @Test func halfASecondOfAPartAlwaysStays() {
         var clip = clip(keeping: (1, 2.5), (5, 5.2))
         let ids = clip.moments.map(\.id)

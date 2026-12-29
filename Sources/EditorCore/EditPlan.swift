@@ -210,6 +210,7 @@ extension Clip {
         case .start: moments[index].start = time
         case .end: moments[index].end = time
         }
+        moments.sort { $0.start < $1.start } // the start may have passed that of another part
     }
 
     public func canShift(_ edge: Edge, of id: Moment.ID, by seconds: Int) -> Bool { shifted(edge, of: id, by: seconds) != nil }
