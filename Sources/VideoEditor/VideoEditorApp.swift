@@ -9,14 +9,8 @@ enum Main {
         var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
         if arguments["AppleLanguages"] == nil { arguments["AppleLanguages"] = ["vi"] }
         defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
-        _ = KeyboardFriendlyApplication.shared // becomes the one shared application
         VideoEditorApp.main()
     }
-}
-
-/// Lets Tab reach every button without the user having to find a setting for it.
-final class KeyboardFriendlyApplication: NSApplication {
-    override var isFullKeyboardAccessEnabled: Bool { true }
 }
 
 struct VideoEditorApp: App {

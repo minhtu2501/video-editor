@@ -8,12 +8,33 @@ extension Font {
     static let bigBody = Font.system(size: 20)
 }
 
-/// Large, high-contrast, always labeled in words.
-struct BigButtonStyle: ButtonStyle {
-    enum Kind { case primary, keep, stop, plain }
-    let kind: Kind
+/// Large, high-contrast, always labeled in words. Tab reaches it and Space presses it on every Mac;
+/// a plain SwiftUI button only does that after the user turns on a setting for it.
+struct BigButtonStyle: PrimitiveButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @FocusState private var isFocused: Bool
+    let kind: BigButtonLook.Kind
     /// For a column of buttons that should all be equally wide.
     var fillsWidth = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration)
+            .buttonStyle(BigButtonLook(kind: kind, fillsWidth: fillsWidth))
+            .focusable(false)
+            .overlay {
+                if isFocused { RoundedRectangle(cornerRadius: 14).strokeBorder(.primary, lineWidth: 3).padding(-6) }
+            }
+            .focusable(isEnabled)
+            .focused($isFocused)
+            .focusEffectDisabled()
+            .onKeyPress(.space) { configuration.trigger(); return .handled }
+    }
+}
+
+struct BigButtonLook: ButtonStyle {
+    enum Kind { case primary, keep, stop, plain }
+    let kind: Kind
+    let fillsWidth: Bool
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -28,7 +49,6 @@ struct BigButtonStyle: ButtonStyle {
             .background(fill ?? Color(nsColor: .controlBackgroundColor), in: shape)
             .overlay(shape.strokeBorder(.primary.opacity(fill == nil ? 0.55 : 0), lineWidth: 1.5))
             .contentShape(shape)
-            .contentShape(.focusEffect, shape)
             .brightness(configuration.isPressed ? -0.12 : 0)
             .opacity(isEnabled ? 1 : 0.4)
     }
@@ -44,8 +64,8 @@ struct BigButtonStyle: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == BigButtonStyle {
-    static func big(_ kind: BigButtonStyle.Kind = .plain, fillsWidth: Bool = false) -> BigButtonStyle {
+extension PrimitiveButtonStyle where Self == BigButtonStyle {
+    static func big(_ kind: BigButtonLook.Kind = .plain, fillsWidth: Bool = false) -> BigButtonStyle {
         BigButtonStyle(kind: kind, fillsWidth: fillsWidth)
     }
 }
