@@ -32,14 +32,13 @@ struct SourceTracks: @unchecked Sendable {
         }
     }
 
+    /// The first track that is switched on, as a player would choose. Attached stills do not count.
     private static func mainTrack(of type: AVMediaType, in asset: AVAsset) async throws -> AVAssetTrack? {
-        var candidates: [AVAssetTrack] = []
-        for track in try await asset.loadTracks(withMediaType: type)
-        where try await !track.load(.mediaCharacteristics).contains(.isAuxiliaryContent) {
-            candidates.append(track)
+        for track in try await asset.loadTracks(withMediaType: type) {
+            let (isEnabled, traits) = try await track.load(.isEnabled, .mediaCharacteristics)
+            if isEnabled, !traits.contains(.isAuxiliaryContent) { return track }
         }
-        for track in candidates where try await track.load(.isEnabled) { return track }
-        return candidates.first
+        return nil
     }
 
     /// From the first to the last moment the track really shows or plays something.

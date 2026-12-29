@@ -6,10 +6,10 @@ import Testing
 struct MovieWriterTests {
     let folder = try! TemporaryFolder()
 
-    private func save(_ clips: [Clip], sizes: [Int: CGSize] = [1: Fixture().size, 2: Fixture().size]) async throws -> DecodedVideo {
+    private func save(_ clips: [Clip], areas: [Int: CGRect] = [:]) async throws -> DecodedVideo {
         let url = folder.url.appending(path: "result.mp4")
         try await MovieWriter.write(try await Assembly(clips), to: url) { _ in }
-        return try await DecodedVideo(url, sizes: sizes)
+        return try await DecodedVideo(url, areas: areas)
     }
 
     private func frames(_ clip: Int, _ range: Range<Int>) -> [Marker] { range.map { Marker(clip: clip, frame: $0) } }
@@ -19,7 +19,7 @@ struct MovieWriterTests {
                              sourceLocation: SourceLocation = #_sourceLocation) {
         #expect(found.count == expected.count, "\(found)", sourceLocation: sourceLocation)
         for (found, expected) in zip(found, expected) {
-            #expect(abs(found.lowerBound - expected.lowerBound) < 0.005, "\(found)", sourceLocation: sourceLocation)
+            #expect(abs(found.lowerBound - expected.lowerBound) < 0.005, "\(found) not \(expected)", sourceLocation: sourceLocation)
             #expect(abs(found.upperBound - expected.upperBound) < 0.005, "\(found)", sourceLocation: sourceLocation)
         }
     }
@@ -135,7 +135,7 @@ struct MovieWriterTests {
             clip.stopKeepingHere(at: CMTimeMultiply(rhythm, multiplier: 10 + length))
             clips.append(clip)
         }
-        let result = try await save(clips, sizes: [1: Fixture().size, 2: Fixture().size, 3: Fixture().size])
+        let result = try await save(clips)
         let shown = (0..<pictures).map { 10 + $0 * 25 / 30 }
         #expect(result.markers == (1...3).flatMap { id in shown.map { Marker(clip: id, frame: $0) } })
         #expect(result.left.count == 3 * pictures * 1600)
@@ -175,17 +175,45 @@ struct MovieWriterTests {
                                                                    tones: [0.5...0.7])).clip(in: folder)
         let usual = try await Fixture(id: 2, frames: 30, sound: .init(tones: [0.5...0.7])).clip(in: folder)
         let result = try await save([odd, usual, odd])
-        expectTones(result.tones(in: result.left), [0.5...0.7, 1.5...1.7, 2.5...2.7])
-        expectTones(result.tones(in: result.right), [0.5...0.7, 1.5...1.7, 2.5...2.7])
+        for (channel, pitches) in [(result.left, [1000.0, 1000, 1000]),
+                                   (result.right, channels == 1 ? [1000, 1500, 1000] : [1500, 1500, 1500])] {
+            expectTones(result.tones(in: channel), [0.5...0.7, 1.5...1.7, 2.5...2.7])
+            for (second, pitch) in pitches.enumerated() {
+                #expect(abs(result.pitch(at: Double(second) + 0.6, in: channel) - pitch) < 60)
+            }
+        }
+    }
+
+    @Test func soundThatStartsAfterThePictureKeepsItsPlace() async throws {
+        let sound = Fixture.Sound(tones: [0...0.6, 1.0...1.2], delay: 0.5)
+        var clip = try await Fixture(frames: 60, sound: sound).clip(in: folder)
+        clip.keepFromHere(at: CMTime(value: 6, timescale: 30))
+        expectTones(try await save([clip, clip]).tones(), [0.3...0.4, 0.8...1.0, 2.1...2.2, 2.6...2.8])
     }
 
     @Test func otherShapesArePaddedNotCropped() async throws {
-        let wide = CGSize(width: 1280, height: 540), narrow = CGSize(width: 640, height: 480)
-        let clips = [try await Fixture(id: 1, size: wide, frames: 10).clip(in: folder),
-                     try await Fixture(id: 15, size: narrow, frames: 10, codec: .hevc, fileType: .mp4).clip(in: folder)]
-        let result = try await save(clips, sizes: [1: wide, 15: narrow])
-        #expect(result.markers == frames(1, 0..<10) + frames(15, 0..<10))
-        #expect(result.edges.allSatisfy { min($0.left, $0.top) < 8 }) // a black bar on one side of every picture
+        // These clip and picture numbers have white squares in all four corners.
+        var clips = [try await Fixture(id: 9, size: CGSize(width: 1280, height: 540), frames: 10).clip(in: folder),
+                     try await Fixture(id: 15, size: CGSize(width: 640, height: 480), frames: 10,
+                                       codec: .hevc, fileType: .mp4).clip(in: folder),
+                     try await Fixture(id: 11, frames: 10).clip(in: folder)]
+        for index in clips.indices { clips[index].keepFromHere(at: CMTime(value: 9, timescale: 30)) }
+        let result = try await save(clips, areas: [9: CGRect(x: 0, y: 135, width: 1920, height: 810),
+                                                   15: CGRect(x: 240, y: 0, width: 1440, height: 1080)])
+        #expect(result.markers == [9, 15, 11].map { Marker(clip: $0, frame: 9) })
+        #expect(result.cornersFit == [true, true, true])
+    }
+
+    /// A player shows and plays the first track that is switched on, so that is the one to keep.
+    @Test(arguments: [[true, true], [false, true]])
+    func theFirstTrackThatIsSwitchedOnIsUsed(enabled: [Bool]) async throws {
+        let first = try await Fixture(id: 1, frames: 15, sound: .init(isAAC: false, tones: [0.1...0.2])).write(in: folder)
+        let second = try await Fixture(id: 2, frames: 15, sound: .init(isAAC: false, tones: [0.3...0.4])).write(in: folder)
+        let clip = try await Clip(videoAt: combine([(first, enabled[0]), (second, enabled[1])], in: folder))
+        let result = try await save([clip])
+        let usesSecond = enabled == [false, true]
+        #expect(result.markers == frames(usesSecond ? 2 : 1, 0..<15))
+        expectTones(result.tones(), [usesSecond ? 0.3...0.4 : 0.1...0.2])
     }
 
     @Test func fileIsAnOrdinaryMP4() async throws {

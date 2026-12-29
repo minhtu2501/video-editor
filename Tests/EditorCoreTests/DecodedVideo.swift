@@ -1,18 +1,22 @@
 @preconcurrency import AVFoundation
+import Testing
 @testable import EditorCore
 
 /// A finished video, fully decoded: what a player would really show and play.
 struct DecodedVideo {
     var markers: [Marker] = []
     var pictureTimes: [CMTime] = []
-    /// Brightness just inside the left and top edges, to check the black bars.
-    var edges: [(left: Int, top: Int)] = []
+    /// For every picture, whether its four corners sit exactly where they belong: white just inside, black just outside.
+    /// Only means something for markers whose corner squares are all white.
+    var cornersFit: [Bool] = []
     var left: [Float] = []
     var right: [Float] = []
     var duration = CMTime.zero
 
-    /// `sizes` gives the original picture size of each clip number.
-    init(_ url: URL, sizes: [Int: CGSize] = [:]) async throws {
+    static let wholePicture = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+
+    /// `areas` tells where the picture of each clip number belongs in the result, if not everywhere.
+    init(_ url: URL, areas: [Int: CGRect] = [:]) async throws {
         let asset = AVURLAsset(url: url)
         duration = try await asset.load(.duration)
         let video = try await asset.loadTracks(withMediaType: .video)[0]
@@ -23,14 +27,20 @@ struct DecodedVideo {
         reader.startReading()
         while let sample = output.copyNextSampleBuffer() {
             guard let picture = CMSampleBufferGetImageBuffer(sample) else { continue }
-            // Clips of an unusual shape sit between black bars; try each known shape and accept the one that names itself.
-            let shapes = sizes.isEmpty ? [1: CGSize(width: 16, height: 9)] : sizes
-            let marker = shapes.map { id, size in
-                (id, Marker(reading: picture, in: CGRect(origin: .zero, size: size).applying(Assembly.aspectFit(size))))
-            }.first { $0.0 == $0.1.clip || sizes.isEmpty }?.1
-            markers.append(marker ?? Marker(clip: -1, frame: -1))
+            // Try each known area and accept the marker that names the clip belonging there.
+            let known = areas.lazy.map { (id: $0, area: $1, marker: Marker(reading: picture, in: $1)) }.first { $0.id == $0.marker.clip }
+            let area = known?.area ?? Self.wholePicture
+            markers.append(known?.marker ?? Marker(reading: picture, in: area))
+            cornersFit.append([area.minX, area.maxX - 1].allSatisfy { x in
+                [area.minY, area.maxY - 1].allSatisfy { y in
+                    let inX = x == area.minX ? 6.0 : -6, inY = y == area.minY ? 6.0 : -6
+                    func light(_ x: CGFloat, _ y: CGFloat) -> Int? {
+                        Self.wholePicture.contains(CGPoint(x: x, y: y)) ? brightness(of: picture, x: Int(x), y: Int(y)) : nil
+                    }
+                    return light(x + inX, y + inY)! > 200 && (light(x - inX, y + inY) ?? 0) < 30 && (light(x + inX, y - inY) ?? 0) < 30
+                }
+            })
             pictureTimes.append(sample.presentationTimeStamp)
-            edges.append((brightness(of: picture, x: 4, y: 540), brightness(of: picture, x: 960, y: 4)))
         }
         if let error = reader.error { throw error }
 
@@ -45,7 +55,7 @@ struct DecodedVideo {
         audioReader.startReading()
         while let sample = audio.copyNextSampleBuffer() {
             let start = Int((sample.presentationTimeStamp.seconds * 48_000).rounded())
-            while left.count < start { left.append(0); right.append(0) }
+            #expect(start == left.count, "the sound has a hole or an overlap")
             let bytes = try sample.dataBuffer!.dataBytes()
             bytes.withUnsafeBytes { raw in
                 let values = raw.bindMemory(to: Float.self)

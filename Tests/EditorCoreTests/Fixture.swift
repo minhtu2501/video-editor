@@ -13,6 +13,8 @@ struct Fixture: Sendable {
         /// When a tone is heard, in seconds on the clip's clock. Everything else is silent.
         var tones: [ClosedRange<Double>] = []
         var length: Double?
+        /// How long after the picture the sound begins.
+        var delay = 0.0
         /// Of the left channel. The right one is half as high again, so the two cannot be mixed up.
         var pitch = 1000.0
     }
@@ -98,7 +100,7 @@ struct Fixture: Sendable {
         }
         if let audioInput, let sound {
             let total = Int((sound.length ?? end.seconds) * sound.sampleRate)
-            var position = 0
+            var position = Int(sound.delay * sound.sampleRate)
             while position < total {
                 while !audioInput.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
                 let count = min(4096, total - position)
@@ -146,6 +148,24 @@ extension Fixture.Sound {
             packetDescriptions: nil, sampleBufferOut: &buffer)
         return buffer!
     }
+}
+
+/// Puts the pictures and sounds of several videos next to each other in one file.
+func combine(_ parts: [(url: URL, isEnabled: Bool)], in folder: TemporaryFolder) async throws -> URL {
+    let movie = AVMutableMovie()
+    let url = folder.url.appending(path: "\(UUID()).mov")
+    movie.defaultMediaDataStorage = AVMediaDataStorage(url: url)
+    for part in parts {
+        let asset = AVURLAsset(url: part.url)
+        let range = CMTimeRange(start: .zero, duration: try await asset.load(.duration))
+        for track in try await asset.load(.tracks) {
+            let copy = movie.addMutableTrack(withMediaType: track.mediaType, copySettingsFrom: track)!
+            try copy.insertTimeRange(range, of: track, at: .zero, copySampleData: true)
+            copy.isEnabled = part.isEnabled
+        }
+    }
+    try movie.writeHeader(to: url, fileType: .mov, options: .addMovieHeaderToDestination)
+    return url
 }
 
 /// Which picture of which clip this is.
