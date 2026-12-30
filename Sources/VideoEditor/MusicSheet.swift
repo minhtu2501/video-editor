@@ -125,7 +125,7 @@ struct MusicSheet: View {
                 announce(String(localized: "Your video has no music."))
             }
             .buttonStyle(.big())
-            .disabled(model.music == nil)
+            .disabled(model.music == nil && model.session.plan.hasDeclinedMusic)
             Button("Done") { dismiss() }
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)
@@ -339,7 +339,7 @@ private struct SongRow: View {
 
     private var buttons: some View {
         let isComing = progress != nil, canStop = isPlaying || isComing
-        return HStack(spacing: 14) {
+        return Flow(ends: .leading, spacing: 14) {
             Button(action: listen) {
                 // Both labels are laid out so the button keeps its size.
                 ZStack {
@@ -363,7 +363,13 @@ private struct SongRow: View {
                     ProgressView(value: progress) { Text("Getting the song…").textStyle(.body) }
                 }
             }
+            .fixedSize()
+            // Otherwise nobody could say so: it is in the video already.
+            if isUsed, !isComing, model.isSongFromTemplate {
+                Button("Keep This Song") { model.keepSong() }
+                    .buttonStyle(.big())
+                    .accessibilityLabel(Text("Keep “\(name)”, whichever template you choose"))
+            }
         }
-        .fixedSize()
     }
 }

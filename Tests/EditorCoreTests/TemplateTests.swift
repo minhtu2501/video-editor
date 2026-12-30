@@ -116,6 +116,31 @@ import UniformTypeIdentifiers
         }
     }
 
+    /// The way there is in the window: the song is in the video already, so there is a button to keep it.
+    @Test func theSongOfATemplateCanBeKept() async throws {
+        try await withSongs {
+            let model = try await model()
+            #expect(!model.isSongFromTemplate)
+            model.choose(.birthday)
+            #expect(model.isSongFromTemplate)
+            model.keepSong()
+            #expect(!model.isSongFromTemplate && model.music == Template.birthday.song)
+            for template in [Template.tet, .travel, nil] {
+                model.choose(template)
+                #expect(model.music == Template.birthday.song && !model.isSongFromTemplate)
+            }
+            // Tet has none, so there is nothing to keep. And who wants none can say so before there is any.
+            let other = try await self.model()
+            other.choose(.tet)
+            #expect(!other.isSongFromTemplate)
+            other.keepSong()
+            #expect(!other.session.plan.hasDeclinedMusic)
+            other.use(nil)
+            other.choose(.travel)
+            #expect(other.music == nil && other.look.title == Template.travel.titles[0])
+        }
+    }
+
     @Test func noMusicAndABackgroundAreDecisionsToo() async throws {
         try await withSongs {
             let model = try await model()

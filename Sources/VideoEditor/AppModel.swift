@@ -37,7 +37,7 @@ final class AppModel {
     private(set) var currentClipID: Clip.ID?
     private(set) var isOpeningFiles = false
     private(set) var saving: Saving?
-    var rejections: [Rejection] = []
+    var rejections: [Rejection] = [] { didSet { (offer, hasOfferFailed) = (nil, false) } }
     /// Whether the rejections are about work of last time, or about files that were just chosen.
     private(set) var isAboutLastTime = false
     /// Clips whose files cannot be used right now. They stay in the list, because a file may come back.
@@ -95,7 +95,7 @@ final class AppModel {
         }
         if let unfinished { updates.handOver = unfinished.handOver }
         listening.hasFailed = { [weak self] in self?.tellAboutListening(.unreadable) }
-        tidyCopies()
+        copies?.tidy(whatIsNeeded)
     }
 
     var clips: [Clip] { session.plan.clips }
@@ -138,19 +138,34 @@ final class AppModel {
         // The window for choosing files may still have been open when the update began.
         guard !updates.isBusy else { return }
         isOpeningFiles = true
-        defer { isOpeningFiles = false }
-        // The window for choosing files returns them in whatever order it likes.
-        let row = Row()
-        var added: [Clip] = [], turnedDown: [Rejection] = []
-        for url in urls.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
-            do {
-                added.append(try await row.next { try await clipOpener(url) })
-            } catch {
-                turnedDown.append(Rejection(url: url, problem: error as? ClipProblem ?? .unreadable))
+        let task = Task { () -> (clips: [Clip], turnedDown: [Rejection]) in
+            let row = Row()
+            var added: [Clip] = [], turnedDown: [Rejection] = []
+            // The window for choosing files returns them in whatever order it likes.
+            for url in urls.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
+                do {
+                    added.append(try await row.next { try await clipOpener(url) })
+                } catch is CancellationError {
+                    break
+                } catch {
+                    turnedDown.append(Rejection(url: url, problem: error as? ClipProblem ?? .unreadable))
+                }
+                if Task.isCancelled { break }
             }
+            return (added, turnedDown)
         }
+        openTask = task
+        let (added, turnedDown) = await task.value
+        openTask = nil
         add(added, turnedDown: turnedDown)
+        isOpeningFiles = false
+        await tidyCopies()
     }
+
+    private var openTask: Task<(clips: [Clip], turnedDown: [Rejection]), Never>?
+    var canStopOpening: Bool { openTask != nil }
+    /// What is open already is used.
+    func stopOpening() { openTask?.cancel() }
 
     /// Several, one after the other. If two of them in a row do not answer, the others are not going to either, and nobody waits
     /// for a hundred of them.
@@ -171,7 +186,6 @@ final class AppModel {
     }
 
     private func add(_ added: [Clip], turnedDown: [Rejection]) {
-        defer { tidyCopies() }
         isAboutLastTime = false
         rejections = turnedDown
         guard !added.isEmpty else { return }
@@ -193,10 +207,18 @@ final class AppModel {
     var photosRequest: PhotosRequest?
     /// Why it was open the last time, to do the same once more.
     private var lastRequest = PhotosRequest.more
-    /// Work that nobody goes on with any more, but whose copies take up the room that was missing just now.
-    @ObservationIgnored private var workInTheWay: [URL] = []
-    /// Whether throwing it away could help. Only the user can say so.
-    private(set) var canMakeRoom = false
+
+    /// One other video that nobody goes on with, and that takes up some of the room that was missing just now.
+    struct Offer: Sendable {
+        let work: UnfinishedWork.Kept
+        /// How many copies nothing else needs.
+        let count: Int
+    }
+    /// What the user could throw away to make room. It belongs to the `rejections` that are shown, and goes with them.
+    private(set) var offer: Offer?
+    private(set) var isMakingRoom = false
+    /// The user wanted that, and it did not work.
+    private(set) var hasOfferFailed = false
 
     struct Fetching {
         let count: Int
@@ -207,7 +229,11 @@ final class AppModel {
     }
     /// What was picked there and is on its way.
     private(set) var fetching: Fetching?
-    @ObservationIgnored private var fetchTask: Task<(clips: [Clip], missing: [Rejection]), Never>?
+    @ObservationIgnored private var fetchTask: Task<Arrival, Never>?
+    private struct Arrival {
+        var clips: [Clip] = [], missing: [Rejection] = []
+        var offer: Offer?
+    }
 
     /// Nothing if the user has closed the window without picking any.
     func take(_ items: [PhotosItem], for request: PhotosRequest) async {
@@ -215,40 +241,63 @@ final class AppModel {
         // There it can be seen how far it is, and stopped.
         if step != .choose { show(.choose) }
         isOpeningFiles = true
-        defer { isOpeningFiles = false }
         lastRequest = request
-        let (found, missing) = await fetch(items), before = try? copies?.used()
+        let arrival = await fetch(items)
         switch request {
-        case .more: add(found, turnedDown: missing)
+        case .more: add(arrival.clips, turnedDown: arrival.missing)
         case .again(let clip):
             isAboutLastTime = false
-            rejections = missing
-            if let found = found.first, let clip = session.plan[clip.id] { tellAbout(exchange(clip, with: found, isChosen: true), at: found.url) }
-            tidyCopies()
+            rejections = arrival.missing
+            if let found = arrival.clips.first, let clip = session.plan[clip.id] { tellAbout(exchange(clip, with: found, isChosen: true), at: found.url) }
         }
-        explainRoom(before: before)
+        if !rejections.isEmpty { offer = arrival.offer }
+        // Only now, because until the plan has them nothing else protects those that have arrived.
+        (fetchTask, fetching, isOpeningFiles) = (nil, nil, false)
+        await tidyCopies()
     }
 
-    /// Why there was no room, as far as it is not this video that takes it.
-    private func explainRoom(before: Int64?) {
-        workInTheWay = []
-        defer { canMakeRoom = !workInTheWay.isEmpty }
-        guard let copies, rejections.contains(where: { [.tooMuch, .noRoom].contains($0.problem) }) else { return }
+    /// Finds out why there was no room, as far as it is not this video that takes it. Can be stopped like the rest.
+    private func explainRoom(_ arrival: inout Arrival) async {
+        func isAboutRoom(_ rejection: Rejection) -> Bool { [.tooMuch, .noRoom].contains(rejection.problem) }
+        guard arrival.missing.contains(where: isAboutRoom) else { return }
         // As long as nothing new was chosen, the work that is kept is still that of last time.
-        workInTheWay = unfinished?.leftBehind(isOver: clips.isEmpty) { $0.map(copies.isNamed) ?? true } ?? []
-        // That of last time went just now, because something new has taken its place.
-        let isThereMore = !clips.isEmpty && workInTheWay.isEmpty && (try? copies.used()).map { $0 < before ?? 0 } == true
-        for index in rejections.indices {
-            if isThereMore, [.tooMuch, .noRoom].contains(rejections[index].problem) { rejections[index].problem = .roomAgain }
-            if clips.isEmpty, rejections[index].problem == .tooMuch { rejections[index].problem = .roomTaken }
+        let isNew = clips.isEmpty, offers = Task.isCancelled ? [] : await findOffers(), last = isNew ? offers.first { !$0.work.isSetAside } : nil
+        if last != nil, !arrival.clips.isEmpty {
+            // That goes now, because something new takes its place.
+            for index in arrival.missing.indices where isAboutRoom(arrival.missing[index]) { arrival.missing[index].problem = .roomAgain }
+            return
         }
+        arrival.offer = last ?? offers.first { $0.work.isSetAside }
+        guard isNew, arrival.clips.isEmpty else { return }
+        for index in arrival.missing.indices where arrival.missing[index].problem == .tooMuch { arrival.missing[index].problem = .roomTaken }
     }
 
-    /// Throws away what `canMakeRoom` is about, for good, and lets the user choose once more.
-    func makeRoom() {
-        try? unfinished?.throwAway(workInTheWay)
-        (workInTheWay, canMakeRoom) = ([], false)
-        tidyCopies()
+    /// Everything that is kept and has copies which nothing else needs. If any of it cannot be read, nobody knows whose they are, and
+    /// nothing is offered. The same goes if another copy of the app looks after it.
+    private func findOffers() async -> [Offer] {
+        guard let copies, let unfinished, unfinished.isMine else { return [] }
+        let here = session.files
+        return await copies.elsewhere {
+            guard let all = try? unfinished.all() else { return [] }
+            let names = copies.all()
+            return all.compactMap { work in
+                let others = PhotosCopies.Needed(here: here, work: all.filter { $0.file != work.file }.map(\.text).joined(separator: "\n"))
+                let count = names.count { work.text.contains($0) && !others.contains($0) }
+                return count > 0 ? Offer(work: work, count: count) : nil
+            }
+        } ?? []
+    }
+
+    /// Throws away what is offered, for good, and nothing else, and lets the user choose once more.
+    func makeRoom() async {
+        guard let offer, let copies, let unfinished, unfinished.isMine, !isMakingRoom else { return }
+        isMakingRoom = true
+        defer { isMakingRoom = false }
+        guard await copies.elsewhere({ (try? unfinished.throwAway(offer.work)) != nil }) == true else {
+            (self.offer, hasOfferFailed) = (nil, true)
+            return announce(String(localized: "The other video could not be thrown away just now. Please try again later."))
+        }
+        await tidyCopies()
         chooseFromPhotosAgain()
     }
 
@@ -261,19 +310,19 @@ final class AppModel {
 
     /// One after the other, so that only one at a time needs room of its own. Each is opened right away, so that this can be stopped
     /// as well.
-    private func fetch(_ items: [PhotosItem]) async -> (clips: [Clip], missing: [Rejection]) {
-        guard let copies else { return ([], items.map { Rejection(name: $0.name, problem: .notHandedOver) }) }
+    private func fetch(_ items: [PhotosItem]) async -> Arrival {
+        guard let copies else { return Arrival(missing: items.map { Rejection(name: $0.name, problem: .notHandedOver) }) }
         fetching = Fetching(count: items.count)
         announce(String(localized: "Getting your photos and videos…"))
-        let task = Task { () -> (clips: [Clip], missing: [Rejection]) in
+        let task = Task { () -> Arrival in
             let row = Row()
-            var clips: [Clip] = [], missing: [Rejection] = []
+            var arrival = Arrival()
             for (index, item) in items.enumerated() where !Task.isCancelled {
                 fetching?.number = index + 1
                 fetching?.progress = 0
                 var file: URL?
                 do {
-                    clips.append(try await row.next {
+                    arrival.clips.append(try await row.next {
                         let copy = try await copies.fetch(item) { progress in
                             Task { @MainActor in
                                 guard let fetching = self.fetching, fetching.number == index + 1, progress > fetching.progress else { return }
@@ -284,16 +333,16 @@ final class AppModel {
                         return try await clipOpener(copy)
                     })
                 } catch {
-                    if let file { copies.delete(file) } // of no use, and in the way of the next one
+                    if let file { await copies.elsewhere { copies.delete(file) } } // of no use, and in the way of the next one
                     if error is CancellationError { break }
                     let problem = error as? ClipProblem ?? .notHandedOver
-                    missing.append(file.map { Rejection(url: $0, problem: problem, isFromPhotos: true) } ?? Rejection(name: item.name, problem: problem))
+                    arrival.missing.append(file.map { Rejection(url: $0, problem: problem, isFromPhotos: true) } ?? Rejection(name: item.name, problem: problem))
                 }
             }
-            return (clips, missing)
+            await explainRoom(&arrival)
+            return arrival
         }
         fetchTask = task
-        defer { (fetchTask, fetching) = (nil, nil) }
         return await task.value
     }
 
@@ -305,17 +354,24 @@ final class AppModel {
 
     /// Only copies that nobody will need any more. Those of a clip that was removed are still there for Undo. That ends with the
     /// video, or with the app.
-    private func tidyCopies(isClosing: Bool = false) {
-        guard let copies, fetching == nil || isClosing else { return }
-        var used = isClosing ? [] : session.files
-        used.formUnion(workOfLastTime?.clips.map(\.url) ?? [])
-        copies.tidy { [unfinished] in (try? unfinished?.text() ?? "").map { .init(here: used, work: $0) } }
+    private func tidyCopies() async {
+        guard let copies, fetching == nil else { return }
+        let made = copies.made, needed = whatIsNeeded
+        await copies.elsewhere { copies.tidy(made: made, needed) }
+    }
+
+    /// To be asked wherever the disk may take its time.
+    private var whatIsNeeded: @Sendable () -> PhotosCopies.Needed? { whatIsNeeded(by: session.files.union(workOfLastTime?.clips.map(\.url) ?? [])) }
+    private func whatIsNeeded(by used: Set<URL>) -> @Sendable () -> PhotosCopies.Needed? {
+        { [unfinished] in (try? unfinished?.all() ?? []).map { .init(here: used, work: $0.map(\.text).joined(separator: "\n")) } }
     }
 
     /// Nothing can be undone after this.
     func close() {
         stopFetching()
-        tidyCopies(isClosing: true)
+        guard let copies else { return }
+        let needed = whatIsNeeded(by: Set(workOfLastTime?.clips.map(\.url) ?? []))
+        copies.atLast { copies.tidy(needed) }
     }
 
     // MARK: Arranging
@@ -458,6 +514,16 @@ final class AppModel {
     }
 
     // MARK: Music
+
+    /// The user has not chosen this song, and the next template would take it away again.
+    var isSongFromTemplate: Bool { music != nil && session.plan.fromTemplate.contains(.music) }
+
+    /// It stays from now on, whatever template comes next.
+    func keepSong() {
+        guard let music else { return }
+        use(music)
+        announce(String(localized: "“\(music.name)” stays the music of your video."))
+    }
 
     var music: Music? { session.plan.music }
     /// The last song of the user's own, so that they can come back to it.
@@ -685,6 +751,9 @@ final class AppModel {
         show(hasSongStoppedSaving ? .preview : videos.isEmpty || hasFileStoppedSaving ? .choose : .pick)
     }
 
+    /// The last thing that `startNewVideo` has begun, for the tests.
+    @ObservationIgnored private(set) var tidying: Task<Void, Never>?
+
     func startNewVideo() {
         session = EditSession()
         currentClipID = nil
@@ -692,7 +761,7 @@ final class AppModel {
         folder = .moviesDirectory
         typedName = nil
         ownSong = nil
-        tidyCopies()
+        tidying = Task { await tidyCopies() }
         show(.choose)
     }
 
@@ -784,9 +853,9 @@ final class AppModel {
     func use(_ url: URL, for id: Clip.ID) async {
         guard !updates.isBusy, session.plan[id] != nil else { return }
         isOpeningFiles = true
-        defer { isOpeningFiles = false }
         await reopenChosen(url, for: id)
-        tidyCopies()
+        isOpeningFiles = false
+        await tidyCopies()
     }
 
     private func reopenChosen(_ url: URL, for id: Clip.ID) async {

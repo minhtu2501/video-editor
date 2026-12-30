@@ -1634,6 +1634,23 @@
         }
       }
     },
+    "If the app is open a second time, finish the video there and close it. Then there is more room here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If the app is open a second time, finish the video there and close it. Then there is more room here."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nếu ứng dụng đang mở thêm một lần nữa, hãy làm xong video ở đó rồi đóng lại. Khi đó ở đây sẽ có thêm chỗ."
+          }
+        }
+      }
+    },
     "If you cannot find it, save it again. Everything you chose is still here." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1787,6 +1804,23 @@
         }
       }
     },
+    "Keep This Song" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep This Song"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giữ bài này"
+          }
+        }
+      }
+    },
     "Keep Working" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1817,6 +1851,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Giữ lại cả video"
+          }
+        }
+      }
+    },
+    "Keep “%@”, whichever template you choose" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep “%@”, whichever template you choose"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giữ bài “%@”, dù bạn chọn mẫu nào"
           }
         }
       }
@@ -4031,6 +4082,40 @@
         }
       }
     },
+    "The app still keeps an earlier video that it could not open. Last changed: %@. Photos and videos kept for it: %lld. If you do not need that one any more, you can throw it away to make room. Your originals are not touched." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app still keeps an earlier video that it could not open. Last changed: %1$@. Photos and videos kept for it: %2$lld. If you do not need that one any more, you can throw it away to make room. Your originals are not touched."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ứng dụng vẫn đang giữ một video cũ mà nó không mở được. Thay đổi lần cuối: %1$@. Số ảnh và video đang giữ cho video đó: %2$lld. Nếu không cần nữa, bạn có thể bỏ video đó đi để có thêm chỗ. Ảnh và video gốc của bạn vẫn còn nguyên."
+          }
+        }
+      }
+    },
+    "The app still keeps your last video, which is not finished. Last changed: %@. Photos and videos kept for it: %lld. If you do not need that one any more, you can throw it away to make room. Your originals are not touched." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app still keeps your last video, which is not finished. Last changed: %1$@. Photos and videos kept for it: %2$lld. If you do not need that one any more, you can throw it away to make room. Your originals are not touched."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ứng dụng vẫn đang giữ video lần trước chưa làm xong. Thay đổi lần cuối: %1$@. Số ảnh và video đang giữ cho video đó: %2$lld. Nếu không cần nữa, bạn có thể bỏ video đó đi để có thêm chỗ. Ảnh và video gốc của bạn vẫn còn nguyên."
+          }
+        }
+      }
+    },
     "The change is undone." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4116,19 +4201,19 @@
         }
       }
     },
-    "The photos and videos of another video that is not finished are still kept in the app. If you do not need that one any more, you can throw it away to make room. Your originals are not touched." : {
+    "The other video could not be thrown away just now. Please try again later." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The photos and videos of another video that is not finished are still kept in the app. If you do not need that one any more, you can throw it away to make room. Your originals are not touched."
+            "value" : "The other video could not be thrown away just now. Please try again later."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ứng dụng vẫn đang giữ ảnh và video của một video khác chưa làm xong. Nếu không cần video đó nữa, bạn có thể bỏ nó đi để có thêm chỗ. Ảnh và video gốc của bạn vẫn còn nguyên."
+            "value" : "Hiện chưa bỏ được video đó. Hãy thử lại sau."
           }
         }
       }
@@ -5574,6 +5659,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” giờ là nhạc nền của video."
+          }
+        }
+      }
+    },
+    "“%@” stays the music of your video." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” stays the music of your video."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bài “%@” sẽ được giữ lại trong video của bạn."
           }
         }
       }

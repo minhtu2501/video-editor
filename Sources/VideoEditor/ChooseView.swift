@@ -23,6 +23,7 @@ struct ChooseView: View {
             VStack(spacing: 16) {
                 ProgressView().controlSize(.large)
                 Text("Opening your photos and videos…").textStyle(.body)
+                if model.canStopOpening { Button("Stop") { model.stopOpening() }.buttonStyle(.big()) }
             }
         } else if model.isAskingAboutLastTime {
             StartScreen {

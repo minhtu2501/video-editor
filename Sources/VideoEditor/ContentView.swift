@@ -202,7 +202,7 @@ private struct RejectionSheet: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
             // The buttons below stay on the screen, also on a small one.
-            .frame(height: min(height, max(120, room - 64 - (model.isAboutLastTime ? 205 : 245) * scale)))
+            .frame(height: min(height, max(120, room - 64 - (model.isAboutLastTime ? 205 : model.offer == nil ? 245 : 390) * scale)))
             if model.isAboutLastTime {
                 // Next to each other, which leaves more room for the list.
                 HStack(spacing: 24) {
@@ -216,19 +216,22 @@ private struct RejectionSheet: View {
                         .keyboardShortcut(.defaultAction)
                         .focused($leadsOn)
                 }
-            } else if model.canMakeRoom {
-                Text("The photos and videos of another video that is not finished are still kept in the app. If you do not need that one any more, you can throw it away to make room. Your originals are not touched.")
-                    .textStyle(.body)
-                    .fixedSize(horizontal: false, vertical: true)
+            } else if let offer = model.offer {
+                Text(offer.words).textStyle(.body).fixedSize(horizontal: false, vertical: true)
                 Flow(ends: .apart, spacing: 24) {
                     Button("Leave Everything as It Is") { model.rejections = [] }
                         .buttonStyle(.big(.primary))
                         .keyboardShortcut(.cancelAction)
                         .focused($leadsOn)
-                    Button("Throw It Away and Choose Again") { Task { model.makeRoom() } }.buttonStyle(.big())
+                    Button("Throw It Away and Choose Again") { Task { await model.makeRoom() } }.buttonStyle(.big())
                 }
+                .disabled(model.isMakingRoom)
             } else {
-                Text("What you already added is still here.").textStyle(.body)
+                Text(model.hasOfferFailed ? "The other video could not be thrown away just now. Please try again later."
+                     : model.clips.isEmpty && model.rejections.contains { $0.problem == .roomTaken }
+                     ? "If the app is open a second time, finish the video there and close it. Then there is more room here."
+                     : "What you already added is still here.")
+                    .textStyle(.body).fixedSize(horizontal: false, vertical: true)
                 Flow(ends: .apart) {
                     Button("Choose Another Photo or Video") {
                         let isFromPhotos = model.rejections.contains { $0.isFromPhotos }
@@ -249,5 +252,15 @@ private struct RejectionSheet: View {
         .foregroundStyle(Palette.ink.color)
         .background(Palette.canvas.color)
         .task { leadsOn = true }
+    }
+}
+
+extension AppModel.Offer {
+    /// Which video it is, and all that would go with it.
+    var words: LocalizedStringKey {
+        let day = work.changed.map { $0.formatted(.dateTime.day().month(.wide).year().locale(.app)) } ?? "–"
+        return work.isSetAside
+            ? "The app still keeps an earlier video that it could not open. Last changed: \(day). Photos and videos kept for it: \(count). If you do not need that one any more, you can throw it away to make room. Your originals are not touched."
+            : "The app still keeps your last video, which is not finished. Last changed: \(day). Photos and videos kept for it: \(count). If you do not need that one any more, you can throw it away to make room. Your originals are not touched."
     }
 }

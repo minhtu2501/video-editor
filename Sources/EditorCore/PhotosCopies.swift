@@ -38,14 +38,19 @@ public final class PhotosCopies: @unchecked Sendable {
     /// The tests turn this off, as on a disk that cannot do it.
     private let sharesRoom: Bool
     private let lock = NSLock()
+    /// See `elsewhere`. The tests let it take as long as a disk that does not answer.
+    private let disk = DispatchQueue(label: "EditorCore.PhotosCopies", qos: .userInitiated)
+    private let beforeDisk: @Sendable () -> Void
+    /// The names of the copies that this one has made or is making.
+    private let names = OSAllocatedUnfairLock(initialState: Set<String>())
     /// The folders that this one uses, most often only its own.
     private var held: [String: Int32] = [:]
     private var own: URL?
 
     public init(folder: URL, most: Int64 = 30_000_000_000, spare: Int64 = 2_000_000_000, patience: Double = 120, longest: Double = 3600,
-                sharesRoom: Bool = true, free: @escaping @Sendable (URL, Bool) -> Int64 = PhotosCopies.free) {
+                sharesRoom: Bool = true, free: @escaping @Sendable (URL, Bool) -> Int64 = PhotosCopies.free, beforeDisk: @escaping @Sendable () -> Void = {}) {
         (self.folder, self.most, self.spare, self.patience, self.longest) = (folder.standardizedFileURL, most, spare, patience, longest)
-        (self.sharesRoom, self.free) = (sharesRoom, free)
+        (self.sharesRoom, self.beforeDisk, self.free) = (sharesRoom, beforeDisk, free)
     }
 
     deinit { for hold in held.values { Self.release(hold) } }
@@ -65,6 +70,40 @@ public final class PhotosCopies: @unchecked Sendable {
 
     /// Whether this file is one of the copies, so that nobody looks for it in Finder.
     public func holds(_ url: URL) -> Bool { url.standardizedFileURL.path.hasPrefix(folder.path + "/") }
+
+    // MARK: Looking and tidying up without waiting for good
+
+    /// Lets this be done away from whoever asks, one after the other, because the disk may not answer. It is done in any case. But
+    /// after so many seconds, or a stop, nobody waits for it any longer, and the answer is nil.
+    @discardableResult
+    public func elsewhere<Found: Sendable>(patience: Double = 10, _ work: @escaping @Sendable () -> Found) async -> Found? {
+        let found = OSAllocatedUnfairLock<Found?>(initialState: nil), answer = Answer<Void>()
+        begin { found.withLock { $0 = work() } } then: { _ = answer.give(.success(())) }
+        do {
+            try await Attempt.run(patience: patience) { _ in
+                try await withTaskCancellationHandler {
+                    try await withCheckedThrowingContinuation { answer.wait(for: $0) }
+                } onCancel: { _ = answer.give(.failure(CancellationError())) }
+            }
+        } catch { return nil }
+        return found.withLock { $0 }
+    }
+
+    /// The same for whoever has no other moment, as when the app is closed.
+    public func atLast(patience: Double = 5, _ work: @escaping @Sendable () -> Void) {
+        let isDone = DispatchSemaphore(value: 0)
+        begin(work) { isDone.signal() }
+        _ = isDone.wait(timeout: .now() + patience)
+    }
+
+    /// Two steps, so that nothing holds on to what the first one used once the second one says that it is over.
+    private func begin(_ work: @escaping @Sendable () -> Void, then: @escaping @Sendable () -> Void) {
+        disk.async { [beforeDisk] in
+            beforeDisk()
+            work()
+        }
+        disk.async(execute: then)
+    }
 
     // MARK: Getting one
 
@@ -90,7 +129,7 @@ public final class PhotosCopies: @unchecked Sendable {
                     }
                 }
                 defer { watch.cancel() }
-                let answer = Answer()
+                let answer = Answer<URL>()
                 let copy = try await withTaskCancellationHandler {
                     try await withCheckedThrowingContinuation { caller in
                         answer.wait(for: caller)
@@ -123,12 +162,12 @@ public final class PhotosCopies: @unchecked Sendable {
     }
 
     /// Only the first one counts: what was handed over, or the stop.
-    private final class Answer: @unchecked Sendable {
+    private final class Answer<Value: Sendable>: @unchecked Sendable {
         private let lock = NSLock()
-        private var caller: CheckedContinuation<URL, any Error>?
-        private var first: Result<URL, any Error>?
+        private var caller: CheckedContinuation<Value, any Error>?
+        private var first: Result<Value, any Error>?
 
-        func wait(for caller: CheckedContinuation<URL, any Error>) {
+        func wait(for caller: CheckedContinuation<Value, any Error>) {
             let first = lock.withLock {
                 if self.first == nil { self.caller = caller }
                 return self.first
@@ -137,8 +176,8 @@ public final class PhotosCopies: @unchecked Sendable {
         }
 
         /// Whether it was the first.
-        func give(_ result: Result<URL, any Error>) -> Bool {
-            let caller: CheckedContinuation<URL, any Error>?? = lock.withLock {
+        func give(_ result: Result<Value, any Error>) -> Bool {
+            let caller: CheckedContinuation<Value, any Error>?? = lock.withLock {
                 guard first == nil else { return nil }
                 first = result
                 defer { self.caller = nil }
@@ -171,7 +210,8 @@ public final class PhotosCopies: @unchecked Sendable {
         defer { Self.release(turn) }
         guard try used() + size <= most else { throw ClipProblem.tooMuch }
         guard free(folder, false) >= spare else { throw ClipProblem.noRoom }
-        let place = try ownFolder().appending(path: UUID().uuidString)
+        let own = UUID().uuidString, place = try ownFolder().appending(path: own)
+        names.withLock { _ = $0.insert(own) }
         do {
             try files.createDirectory(at: place, withIntermediateDirectories: false)
             // A folder for each, so that they keep the names by which people know them.
@@ -240,11 +280,14 @@ public final class PhotosCopies: @unchecked Sendable {
             self.here = Set(here.map { $0.deletingLastPathComponent().lastPathComponent })
             self.work = work
         }
-        fileprivate func contains(_ name: String) -> Bool { here.contains(name) || work.contains(name) }
+        public func contains(_ name: String) -> Bool { here.contains(name) || work.contains(name) }
     }
 
-    /// Whether this work names one of the copies that are still there.
-    public func isNamed(in work: String) -> Bool { inside(folder).contains { inside($0).contains { work.contains($0.lastPathComponent) } } }
+    /// The names of all copies that are there, whoever has made them.
+    public func all() -> Set<String> { Set(inside(folder).flatMap(inside).map(\.lastPathComponent)) }
+
+    /// The names of the copies that this one has made up to now, for `tidy`.
+    public var made: Set<String> { names.withLock { $0 } }
 
     /// Makes sure that no other copy of the app deletes any of these, before work of last time goes on: what is taken out of that work
     /// can still be brought back by Undo, but nobody else can see that. False as long as another one has them. Then only waiting helps.
@@ -265,15 +308,17 @@ public final class PhotosCopies: @unchecked Sendable {
 
     /// Deletes all but those that are `needed`, as far as they are not in the folder of another open copy of the app. That is asked
     /// for each folder once it is certain that its app is closed, because an app writes its work before it closes. Nil if it cannot
-    /// be found out. Then nothing goes.
-    public func tidy(_ needed: () -> Needed?) {
-        let files = FileManager.default
+    /// be found out. Then nothing goes. Whoever does this `elsewhere` says what was `made` when it was asked for: anything newer may
+    /// not have got into any work yet, and stays.
+    public func tidy(made before: Set<String>? = nil, _ needed: () -> Needed?) {
+        let files = FileManager.default, before = before ?? made
+        func isNew(_ name: String) -> Bool { !before.contains(name) && made.contains(name) }
         lock.withLock {
             for place in inside(folder) {
                 let name = place.lastPathComponent
                 guard let hold = held[name] ?? Self.hold(place) else { continue }
                 let needed = needed()
-                if let needed { for copy in inside(place) where !needed.contains(copy.lastPathComponent) { try? files.removeItem(at: copy) } }
+                if let needed { for copy in inside(place) where !needed.contains(copy.lastPathComponent) && !isNew(copy.lastPathComponent) { try? files.removeItem(at: copy) } }
                 let left = inside(place)
                 if name == own?.lastPathComponent || needed == nil && held[name] != nil || left.contains(where: { needed?.here.contains($0.lastPathComponent) == true }) {
                     held[name] = hold // its work goes on here

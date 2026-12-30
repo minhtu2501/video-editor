@@ -63,32 +63,34 @@ public final class UnfinishedWork {
         return try read().map { try JSONDecoder().decode(Contents.self, from: $0) }?.plan.music
     }
 
-    /// All of it as it is, to look for names in it even if nobody can make sense of the rest, and with it all that was set aside.
-    /// Like `music` in everything else.
-    public nonisolated func text() throws -> String {
+    /// One piece of unfinished work as it is on the disk, whether or not anybody can make sense of it.
+    public struct Kept: Sendable {
+        public let file: URL
+        /// Whether it was set aside because it could not be opened. Otherwise it is what `find` looks at.
+        public let isSetAside: Bool
+        public let changed: Date?
+        let contents: Data
+        /// To look for names in it.
+        public var text: String { String(decoding: contents, as: UTF8.self) }
+    }
+
+    /// All that is kept, and all that was set aside. Like `music` in everything else.
+    public nonisolated func all() throws -> [Kept] {
+        func date(of file: URL) -> Date? { try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
         // In this order, because what is set aside in between is found the second time.
-        let now = try read().map { String(decoding: $0, as: UTF8.self) } ?? ""
-        return try ([now] + setAsideFiles().map { String(decoding: try Data(contentsOf: $0), as: UTF8.self) }).joined(separator: "\n")
+        let now = try read().map { [Kept(file: file, isSetAside: false, changed: date(of: file), contents: $0)] } ?? []
+        return try now + setAsideFiles().map { Kept(file: $0, isSetAside: true, changed: date(of: $0), contents: try Data(contentsOf: $0)) }
     }
 
-    /// What nobody works on any more and only waits for somebody who can do something with it: work that was set aside, and with
-    /// `isOver` also that of last time. As far as `isMeant` says so about what it contains, which is nil if it cannot be read.
-    public func leftBehind(isOver: Bool, isMeant: (String?) -> Bool) -> [URL] {
-        guard (try? claim()) != nil else { return [] } // another copy of the app looks after it
-        let all = ((try? setAsideFiles()) ?? []) + (isOver && FileManager.default.fileExists(atPath: file.path) ? [file] : [])
-        return all.filter { isMeant((try? Data(contentsOf: $0)).map { String(decoding: $0, as: UTF8.self) }) }
-    }
+    /// Whether this copy of the app is the one that looks after all of it. Does not ask the disk.
+    public var isMine: Bool { lock >= 0 }
 
-    /// Only for what `leftBehind` has found, and only if the user has said so. It is gone for good.
-    public func throwAway(_ those: [URL]) throws {
-        try claim()
-        for each in those {
-            if each == file {
-                guard try isUnreadable || isOurs() else { throw Problem.inUse }
-                (known, isUnreadable) = (nil, false)
-            }
-            do { try FileManager.default.removeItem(at: each) } catch CocoaError.fileNoSuchFile {}
-        }
+    /// Deletes this one for good, but only if it is still what the user was asked about. Only if it `isMine`. The disk may not answer.
+    public nonisolated func throwAway(_ work: Kept) throws {
+        let now: Data
+        do { now = try Data(contentsOf: work.file) } catch CocoaError.fileReadNoSuchFile { return }
+        guard now == work.contents else { throw Problem.inUse }
+        try FileManager.default.removeItem(at: work.file)
     }
 
     public func keep(_ plan: EditPlan) throws {
