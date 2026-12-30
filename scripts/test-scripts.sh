@@ -119,6 +119,52 @@ check "music: gives no record for a song that could not get its place" '[ $? != 
 repair; rm "$music/tone.m4a"
 try scripts/prepare-music.sh "$music/sea.m4a" tone
 check "music: prepares nothing from a file that is not a song" '[ $? != 0 ] && ! grep -q sha256 "$box/log" && [ ! -e "$music/tone.m4a" ]'
+
+# The songs that are to go online have a folder of their own, and the same rules. One made-up song is enough here.
+online="$box/online"; packed=build/online-music
+mkdir "$online"
+try scripts/prepare-music.sh "$box/tone.wav" tone "$online"
+check "online music: prepares a song in its own folder, with its size and length" '[ $? = 0 ] && [ ! -e "$music/tone.m4a" ] && grep -q "\"size\": $(stat -f %z "$online/tone.m4a")$\|\"size\": $(stat -f %z "$online/tone.m4a")," "$box/log" && grep -q "\"seconds\": 6.0" "$box/log"'
+python3 - "$box/log" "$online/catalog.json" <<'EOF_ONLINE'
+import json, sys
+text = open(sys.argv[1]).read()
+song = json.loads(text[text.index("{"):text.rindex("}") + 1])
+song.update(title={"en": "Tone", "vi": "Âm"}, mood="gentle", author="Nobody", work="A", source="https://example.com/tone", archive="https://example.org/tone",
+            download="https://example.com/tone.wav", verified="2026-12-30")
+json.dump({"songs": [song]}, open(sys.argv[2], "w"), ensure_ascii=False)
+EOF_ONLINE
+try scripts/check-music.py --online "$online" --write
+check "online music: accepts a complete record, and writes the licences" '[ $? = 0 ] && grep -q "Songs to go online: 1" "$box/log" && grep -q "Nobody" "$online/LICENSES.md"'
+cp -R "$online" "$box/online-good"
+bad_online() {
+    python3 -c 'import json, sys
+songs = json.load(open(sys.argv[1]))["songs"]
+exec(sys.argv[2])
+json.dump({"songs": songs}, open(sys.argv[1], "w"), ensure_ascii=False)' "$online/catalog.json" "$2"
+    [ -z "${3:-}" ] || eval "$3"
+    scripts/check-music.py --online "$online" --write >/dev/null 2>&1
+    reason="${4:-The music cannot go online}"
+    try scripts/pack-online-music.sh "$online"
+    check "online music: refuses $1" '[ $? != 0 ] && grep -q "$reason" "$box/log" && [ ! -e "$packed" ] && '"$nothing_left"
+    rm -rf "$online"; cp -R "$box/online-good" "$online"
+}
+for field in id title mood author work licence licenceURL source archive download downloadSHA256 verified loudness peak sha256 size seconds; do
+    bad_online "a song without “${field}”" "del songs[0]['$field']"
+done
+bad_online "a song under another licence" 'songs[0]["licence"] = "CC BY 4.0"'
+bad_online "a mood the app does not know" 'songs[0]["mood"] = "sad"'
+bad_online "a song that is too large" 'songs[0]["size"] = 15000001'
+bad_online "a song that is not as large as it says" 'songs[0]["size"] += 1'
+bad_online "a song that was changed" '' 'printf x >> "$online/tone.m4a"'
+bad_online "a file that nobody knows" '' 'echo sound > "$online/other.mp3"'
+bad_online "a song that is not as loud as it says" 'songs[0]["loudness"] = -9' '' "The app could not use this"
+try scripts/pack-online-music.sh "$online"
+check "online music: packs the list, the licences and the song, and nothing else" '[ $? = 0 ] && [ "$(ls "$packed" | tr "\n" " ")" = "music-catalog.json music-licenses.md tone.m4a " ] && cmp -s "$packed/tone.m4a" "$online/tone.m4a" && grep -q "$(shasum -a 256 < "$packed/tone.m4a" | cut -c1-64)" "$packed/music-catalog.json" && '"$nothing_left"
+echo mine > "$packed/mine"
+try scripts/pack-online-music.sh "$online"
+check "online music: leaves alone what was packed before" '[ $? != 0 ] && [ "$(cat "$packed/mine")" = mine ] && '"$nothing_left"
+rm -rf "$packed"
+
 rm -rf "$apps"; put_app com.minhtu2501.video-editor; printf x >> "$music/sea.m4a"
 try scripts/install.sh
 check "music: keeps the earlier copy, and builds nothing, when a song was changed" '[ $? != 0 ] && '"$old_is_there && $nothing_left"

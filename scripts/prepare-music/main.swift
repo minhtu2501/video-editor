@@ -1,8 +1,30 @@
-// Used by scripts/prepare-music.sh, built together with the engine.
+// Used by scripts/prepare-music.sh and scripts/pack-online-music.sh, built together with the engine.
 @preconcurrency import AVFoundation
 import CryptoKit
 
+if CommandLine.arguments[1] == "--check" { await checkOnlineMusic(in: URL(filePath: CommandLine.arguments[2])) }
+
 let song = URL(filePath: CommandLine.arguments[1]), result = URL(filePath: CommandLine.arguments[2]), id = CommandLine.arguments[3]
+let isOnline = CommandLine.arguments.count > 4
+
+/// Whether the app would take the list and every song in this folder, and whether they are as their records say. Never returns.
+func checkOnlineMusic(in folder: URL) async -> Never {
+    struct Records: Decodable { struct Song: Decodable { let loudness, peak: Double }; let songs: [Song] }
+    do {
+        let list = try Data(contentsOf: folder.appending(path: OnlineMusic.listName))
+        for (song, record) in zip(try OnlineMusic.songs(in: list), try JSONDecoder().decode(Records.self, from: list).songs) {
+            let file = folder.appending(path: "\(song.id).m4a"), sound = try await SongFile(url: file).sound, music = try await Music(at: file)
+            let heard = try listen(to: sound), length = sound.range.duration.seconds
+            guard abs(heard.level - record.loudness) < 0.2, abs(heard.peak - record.peak) < 0.02, abs(length - song.seconds) < 0.2, music.gain > 0 else {
+                throw Different(description: "\(song.id) is \(length) seconds long, with \(heard.level) LUFS and a peak of \(heard.peak)")
+            }
+        }
+        exit(0)
+    } catch {
+        FileHandle.standardError.write(Data("The app could not use this: \(error)\n".utf8))
+        exit(1)
+    }
+}
 
 /// The same sound as everything the app saves: AAC, 48,000 samples a second, stereo, 128 kbit/s. Its last half second goes out
 /// softly.
@@ -59,11 +81,13 @@ do {
         throw Different(description: "it came out as \(made.range.duration.seconds) seconds, \(after) instead of \(before)")
     }
     guard try sum(song) == original else { throw Different(description: "it was changed meanwhile") }
+    let mood = isOnline ? "\"\"" : "{ \"en\": \"\", \"vi\": \"\" }"
+    let more = isOnline ? ",\n  \"size\": \(try Data(contentsOf: result).count),\n  \"seconds\": \((made.range.duration.seconds * 10).rounded() / 10)" : ""
     print("""
         {
           "id": "\(id)",
           "title": { "en": "", "vi": "" },
-          "mood": { "en": "", "vi": "" },
+          "mood": \(mood),
           "author": "",
           "work": "",
           "licence": "CC0 1.0 Universal",
@@ -75,7 +99,7 @@ do {
           "verified": "",
           "loudness": \((after.level * 10).rounded() / 10),
           "peak": \((after.peak * 100).rounded(.up) / 100),
-          "sha256": "\(try sum(result))"
+          "sha256": "\(try sum(result))"\(more)
         }
         """)
     FileHandle.standardError.write(Data(String(format: "%.1f seconds, from %.2f to %.2f of %.2f\n", made.range.duration.seconds, Double(before.heard.lowerBound) / 48_000, Double(before.heard.upperBound) / 48_000, whole.range.duration.seconds).utf8))
