@@ -281,6 +281,7 @@ private struct WordsSheet: View {
             Text(label).textStyle(.label).accessibilityHidden(true)
             TextField(label, text: text, prompt: Text(verbatim: ""))
                 .bigField(isTyping: typing == place)
+                .accessibilityLabel(label)
                 .focused($typing, equals: place)
                 .onChange(of: text.wrappedValue) { _, new in
                     if new.count > Look.mostLetters { text.wrappedValue = String(new.prefix(Look.mostLetters)) }

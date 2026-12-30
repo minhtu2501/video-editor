@@ -85,6 +85,7 @@ struct NameAndFolder: View {
                     .accessibilityHidden(true)
                 TextField("Name of the video", text: $model.name, prompt: Text(verbatim: model.suggestedName))
                     .bigField(isTyping: isTyping)
+                    .accessibilityLabel("Name of the video") // macOS says nothing of a hidden one
                     .focused($isTyping)
                     .onSubmit { isTyping = false }
                     .frame(minWidth: 200)
