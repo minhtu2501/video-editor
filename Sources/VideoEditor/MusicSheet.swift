@@ -62,6 +62,7 @@ extension Music {
         switch song {
         case .builtIn(let id): SongCatalog.current.songs.first { $0.id == id }?.title(in: Locale.appLanguage) ?? id
         case .own(let url, _): url.friendlyName
+        case .online(let song): song.title(in: Locale.appLanguage)
         }
     }
 }
@@ -81,6 +82,12 @@ extension SongProblem {
         case .notOnThisMac: "This song is not on this Mac yet. It is still stored online. Open its folder in Finder, then click the cloud next to its name to download it."
         case .anotherSong: "This is not the same song as before. It is only used if you choose it again."
         case .clipNotHeard: "The app could not listen to one of your videos to the end, so the music cannot be fitted to it."
+        case .notHereAnyMore: "This song came from the internet and is no longer on this Mac."
+        case .offline: "There is no internet connection right now. You can still use the built-in music or a song from this Mac."
+        case .tooSlow: "The internet is too slow right now. Try again later, or use the built-in music."
+        case .notReachable: "Songs from the internet cannot be reached right now. Try again later, or use the built-in music."
+        case .damagedOnTheWay: "The song was damaged on its way, so it is not used. Try again, or choose another song."
+        case .notKept: "The song could not be kept on this Mac. There may not be enough free space."
         }
     }
 }

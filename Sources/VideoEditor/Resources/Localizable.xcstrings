@@ -19,6 +19,23 @@
         }
       }
     },
+    "%@ · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
     "%@, done" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -202,6 +219,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tới 5 giây"
+          }
+        }
+      }
+    },
+    "All" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tất cả"
           }
         }
       }
@@ -988,6 +1022,23 @@
         }
       }
     },
+    "Festive" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Festive"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rộn ràng"
+          }
+        }
+      }
+    },
     "Finishing your video…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1056,6 +1107,23 @@
         }
       }
     },
+    "Gentle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gentle"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhẹ nhàng"
+          }
+        }
+      }
+    },
     "Gentle movement in photos" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1069,6 +1137,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ảnh chuyển động nhẹ"
+          }
+        }
+      }
+    },
+    "Get It Again" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get It Again"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tải lại bài nhạc"
+          }
+        }
+      }
+    },
+    "Get the song again, choose another one, or go on without music. Everything else is as you left it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get the song again, choose another one, or go on without music. Everything else is as you left it."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy tải lại bài nhạc, chọn bài khác, hoặc làm tiếp mà không có nhạc. Những thứ khác vẫn còn nguyên."
+          }
+        }
+      }
+    },
+    "Getting the song…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting the song…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tải bài nhạc…"
           }
         }
       }
@@ -1171,6 +1290,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Đã xong một nửa."
+          }
+        }
+      }
+    },
+    "Happy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Happy"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vui tươi"
           }
         }
       }
@@ -1566,6 +1702,23 @@
         }
       }
     },
+    "Looking for more songs…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking for more songs…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tìm thêm nhạc…"
+          }
+        }
+      }
+    },
     "Make Another Video" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1596,6 +1749,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ghép những đoạn đẹp nhất thành một video"
+          }
+        }
+      }
+    },
+    "More Online" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More Online"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thêm nhạc trên mạng"
           }
         }
       }
@@ -1817,6 +1987,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Không dùng nhạc"
+          }
+        }
+      }
+    },
+    "Nostalgic" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nostalgic"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoài niệm"
           }
         }
       }
@@ -2123,6 +2310,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tạm dừng"
+          }
+        }
+      }
+    },
+    "Peaceful" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peaceful"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Êm đềm"
           }
         }
       }
@@ -2909,6 +3113,23 @@
         }
       }
     },
+    "Songs from the internet cannot be reached right now. Try again later, or use the built-in music." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Songs from the internet cannot be reached right now. Try again later, or use the built-in music."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiện chưa lấy được nhạc trên mạng. Hãy thử lại sau, hoặc dùng nhạc có sẵn."
+          }
+        }
+      }
+    },
     "Sort by Date Taken" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3215,6 +3436,23 @@
         }
       }
     },
+    "The internet is too slow right now. Try again later, or use the built-in music." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The internet is too slow right now. Try again later, or use the built-in music."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mạng đang quá chậm. Hãy thử lại sau, hoặc dùng nhạc có sẵn."
+          }
+        }
+      }
+    },
     "The list of photos and videos will be empty again, and you can no longer go back and change this video." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3249,6 +3487,23 @@
         }
       }
     },
+    "The song could not be kept on this Mac. There may not be enough free space." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The song could not be kept on this Mac. There may not be enough free space."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không lưu được bài nhạc vào máy. Có thể máy không còn đủ chỗ trống."
+          }
+        }
+      }
+    },
     "The song is no longer where it was. It may have been moved or deleted." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3262,6 +3517,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Không tìm thấy bài nhạc này nữa. Có thể đã được chuyển đi hoặc bị xóa."
+          }
+        }
+      }
+    },
+    "The song was damaged on its way, so it is not used. Try again, or choose another song." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The song was damaged on its way, so it is not used. Try again, or choose another song."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bài nhạc bị hỏng khi tải về nên không được dùng. Hãy thử lại, hoặc chọn bài khác."
           }
         }
       }
@@ -3334,6 +3606,23 @@
         }
       }
     },
+    "There are no more songs yet. You can use the built-in music or a song from this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are no more songs yet. You can use the built-in music or a song from this Mac."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiện chưa có thêm bài nhạc nào. Bạn có thể dùng nhạc có sẵn hoặc bài nhạc trong máy."
+          }
+        }
+      }
+    },
     "There is a new version of the app" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3364,6 +3653,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hiện chưa có nhạc có sẵn. Bạn có thể dùng bài nhạc của mình trong máy."
+          }
+        }
+      }
+    },
+    "There is no internet connection right now. You can still use the built-in music or a song from this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no internet connection right now. You can still use the built-in music or a song from this Mac."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiện không có kết nối mạng. Bạn vẫn có thể dùng nhạc có sẵn hoặc bài nhạc trong máy."
           }
         }
       }
@@ -3602,6 +3908,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ảnh hoặc video này chưa có trên máy Mac, vẫn còn ở trên mạng. Hãy mở thư mục chứa ảnh hoặc video đó, rồi bấm vào hình đám mây cạnh tên để tải về."
+          }
+        }
+      }
+    },
+    "This song came from the internet and is no longer on this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This song came from the internet and is no longer on this Mac."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bài nhạc này được tải từ trên mạng và không còn trong máy nữa."
           }
         }
       }

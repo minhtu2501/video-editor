@@ -1,12 +1,14 @@
 import CoreMedia
 import Foundation
 
-/// The song under the whole video: one that came with the app, or one of the user's own.
+/// The song under the whole video: one that came with the app, one that the app offers online, or one of the user's own.
 public struct Music: Codable, Equatable, Sendable {
     public enum Song: Codable, Equatable, Sendable {
         case builtIn(SongCatalog.Song.ID)
         /// With what the file was like when it was chosen.
         case own(URL, FileStamp)
+        /// With all that is needed to get it once more.
+        case online(OnlineSong)
     }
 
     public internal(set) var song: Song
@@ -38,10 +40,13 @@ public struct Music: Codable, Equatable, Sendable {
 
     public var isOwn: Bool { if case .own = song { true } else { false } }
 
-    /// Whether this is the same recording, wherever its file is by now.
+    public var online: OnlineSong? { if case .online(let song) = song { song } else { nil } }
+
+    /// Whether this is the same recording, wherever its file is by now, and whatever it is called.
     public func isSame(as other: Music) -> Bool {
         switch (song, other.song) {
         case (.own(_, let one), .own(_, let another)): one == another
+        case (.online(let one), .online(let another)): one.sha256 == another.sha256
         default: song == other.song
         }
     }
@@ -58,6 +63,9 @@ public struct Music: Codable, Equatable, Sendable {
         case .own(let url, let stamp):
             guard !url.isOnlyOnline else { throw SongProblem.notOnThisMac }
             guard try stamp.isStillTrue(of: url) else { throw SongProblem.anotherSong }
+            return url
+        case .online(let song):
+            guard let url = try OnlineMusic.current.file(of: song) else { throw SongProblem.notHereAnyMore }
             return url
         }
     }
@@ -94,6 +102,18 @@ public enum SongProblem: Error, Equatable, Sendable {
     /// Not the song: one of the clips could not be listened to, so nobody knows how loud the music may be. Without music the
     /// clip may still be fine.
     case clipNotHeard
+    /// It came from the internet, and its file is gone from this Mac.
+    case notHereAnyMore
+    /// This Mac has no connection to the internet.
+    case offline
+    /// Hardly anything arrives, or nothing at all.
+    case tooSlow
+    /// There is a connection, but the songs cannot be had.
+    case notReachable
+    /// What arrived is not the song it should be.
+    case damagedOnTheWay
+    /// The song arrived, but there is no room for it, or its folder cannot be used.
+    case notKept
 
     init(_ problem: ClipProblem) {
         self = switch problem {

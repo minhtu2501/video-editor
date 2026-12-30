@@ -79,23 +79,36 @@ public struct ReleaseServer: Sendable {
         try AppRelease(description: try await data(from: Self.latest, limit: 1_000_000, mayMoveTo: []))
     }
 
-    /// A file of a release.
-    func file(_ url: URL, limit: Int) async throws -> Data { try await data(from: url, limit: limit, mayMoveTo: Self.storage) }
+    /// There is no such file, or no such release.
+    struct NotThere: Error {}
 
-    private func data(from url: URL, limit: Int, mayMoveTo hosts: Set<String>) async throws -> Data {
+    /// A file of a release. `tell` hears again and again how much has arrived.
+    func file(_ url: URL, limit: Int, tell: (Int) throws -> Void = { _ in }) async throws -> Data {
+        try await data(from: url, limit: limit, mayMoveTo: Self.storage, tell: tell)
+    }
+
+    /// The only place in the app that uses the network.
+    private func data(from url: URL, limit: Int, mayMoveTo hosts: Set<String>, tell: (Int) throws -> Void = { _ in }) async throws -> Data {
         let configuration = URLSessionConfiguration.ephemeral
+        // Nothing is remembered from one request to the next, and nothing is said about the user.
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 900
         if !protocols.isEmpty { configuration.protocolClasses = protocols }
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let (bytes, response) = try await session.bytes(from: url, delegate: RedirectGuard(hosts: hosts))
-        guard (response as? HTTPURLResponse)?.statusCode == 200, response.expectedContentLength <= Int64(limit)
+        let status = (response as? HTTPURLResponse)?.statusCode
+        if status == 404 { throw NotThere() }
+        guard status == 200, response.expectedContentLength <= Int64(limit)
         else { throw UpdateProblem.download }
         var data = Data()
         data.reserveCapacity(max(0, Int(response.expectedContentLength)))
         for try await byte in bytes {
             data.append(byte)
+            if data.count % 4096 == 0 { try tell(data.count) }
             guard data.count <= limit else { throw UpdateProblem.download }
         }
         guard response.expectedContentLength < 0 || data.count == Int(response.expectedContentLength) else { throw UpdateProblem.download }

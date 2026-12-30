@@ -56,6 +56,12 @@ public final class UnfinishedWork {
         return .plan(contents.plan)
     }
 
+    /// The music of the work that is kept here, whoever has kept it. Changes nothing, and needs no lock.
+    public var music: Music? {
+        struct Contents: Decodable { struct Plan: Decodable { let music: Music? }; let plan: Plan }
+        return (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Contents.self, from: $0) }?.plan.music
+    }
+
     public func keep(_ plan: EditPlan) throws {
         try claim()
         if isUnreadable { try setAside() }
