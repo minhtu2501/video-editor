@@ -39,6 +39,7 @@ fields = {
     "source": is_page,
     "verified": is_day,
     "loudness": lambda value: type(value) in (int, float) and -60 < value < 0,
+    "peak": lambda value: type(value) in (int, float) and 0 < value < 2,
     "sha256": lambda value: isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None,
 }
 

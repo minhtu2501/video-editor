@@ -21,7 +21,7 @@ songs = json.loads(file.read_text())["songs"] if file.exists() else []
 (folder / f"{name}.m4a").write_bytes(sound)
 songs.append({"id": name, "title": {"en": "Sea", "vi": "Biển"}, "mood": {"en": "Calm", "vi": "Êm đềm"}, "author": "Nobody",
               "licence": "CC0 1.0 Universal", "licenceURL": "https://creativecommons.org/publicdomain/zero/1.0/",
-              "source": "https://example.com/sea", "verified": "2026-12-30", "loudness": -16.5, "sha256": hashlib.sha256(sound).hexdigest()})
+              "source": "https://example.com/sea", "verified": "2026-12-30", "loudness": -16.5, "peak": 0.9, "sha256": hashlib.sha256(sound).hexdigest()})
 file.write_text(json.dumps({"songs": songs}, ensure_ascii=False, indent=2))
 EOF_SONG
 }
@@ -81,7 +81,7 @@ json.dump({"songs": songs}, open(sys.argv[1], "w"), ensure_ascii=False)' "$music
 }
 try scripts/check-music.py
 check "music: accepts songs with a complete record" '[ $? = 0 ] && grep -q "Songs that come with the app: 2" "$box/log" && grep -q "Nobody" "$music/LICENSES.md"'
-for field in id title mood author licence licenceURL source verified loudness sha256; do
+for field in id title mood author licence licenceURL source verified loudness peak sha256; do
     bad_music "a song without “${field}”" "del songs[0]['$field']"
 done
 bad_music "a song with an empty author" 'songs[1]["author"] = " "'
@@ -98,6 +98,26 @@ bad_music "a file that nobody knows" '' 'echo sound > "$music/other.mp3"'
 bad_music "licences that say something else" 'songs[0]["author"] = "Somebody"' '' "not written again"
 bad_music "a list that is damaged" '' 'echo "{" > "$music/catalog.json"'
 
+# A song that is prepared is a whole one, and the record is about the file that is really there.
+python3 - "$box/tone.wav" <<'EOF_TONE'
+import array, math, sys, wave
+with wave.open(sys.argv[1], "wb") as file:
+    file.setnchannels(1); file.setsampwidth(2); file.setframerate(44100)
+    file.writeframes(array.array("h", (int(9000 * math.sin(index * 0.06)) for index in range(6 * 44100))).tobytes())
+EOF_TONE
+try scripts/prepare-music.sh "$box/tone.wav" tone
+check "music: prepares a song, and says what is needed for its record" '[ $? = 0 ] && grep -q "6 seconds" "$box/log" && grep -q "\"peak\": 0.2" "$box/log" && grep -q "$(shasum -a 256 < "$music/tone.m4a" | cut -c1-64)" "$box/log"'
+cp "$music/tone.m4a" "$box/tone.m4a"
+try scripts/prepare-music.sh "$box/tone.wav" tone
+check "music: never prepares a song over another one" '[ $? != 0 ] && ! grep -q sha256 "$box/log" && cmp -s "$music/tone.m4a" "$box/tone.m4a"'
+rm "$music/tone.m4a"
+# Somebody puts a file there while the song is being prepared.
+break_command swift "[ \"\$1\" != scripts/move.swift ] || echo other > '$PWD/$music/tone.m4a'; exec /usr/bin/swift \"\$@\""
+try scripts/prepare-music.sh "$box/tone.wav" tone
+check "music: gives no record for a song that could not get its place" '[ $? != 0 ] && ! grep -q sha256 "$box/log" && [ "$(cat "$music/tone.m4a")" = other ]'
+repair; rm "$music/tone.m4a"
+try scripts/prepare-music.sh "$music/sea.m4a" tone
+check "music: prepares nothing from a file that is not a song" '[ $? != 0 ] && ! grep -q sha256 "$box/log" && [ ! -e "$music/tone.m4a" ]'
 rm -rf "$apps"; put_app com.minhtu2501.video-editor; printf x >> "$music/sea.m4a"
 try scripts/install.sh
 check "music: keeps the earlier copy, and builds nothing, when a song was changed" '[ $? != 0 ] && '"$old_is_there && $nothing_left"
