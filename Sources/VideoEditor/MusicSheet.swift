@@ -213,7 +213,7 @@ private struct OnlineSongs: View {
                     .fixedSize(horizontal: false, vertical: true)
             case .found:
                 let moods = OnlineSong.moods.filter { mood in songs.contains { $0.mood == mood } }
-                if moods.count > 1 { Flow(ends: .leading) { ForEach([nil] + moods, id: \.self, content: choice) } }
+                if moods.count > 1 { Flow(ends: .leading, spacing: 8) { ForEach([nil] + moods, id: \.self, content: choice) } }
                 ForEach(songs.filter { mood == nil || $0.mood == mood }) { OnlineRow(song: $0) }
             }
         }

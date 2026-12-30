@@ -55,7 +55,7 @@ There are only these requests, all of them to GitHub, encrypted, and without an 
 | --- | --- | --- |
 | at every start of the app | the number of the latest release | `api.github.com` |
 | after **Cập nhật** (Update) | that release, see above | `github.com`, which passes it on to its storage |
-| when the user opens **Thêm nhạc trên mạng** (More Online) in the music window, once until the app is closed; again if there was nothing or if it failed, when they open it again or press **Thử lại** (Try Again) | the list of songs | the same |
+| when the user opens **Nhạc trên mạng** (More Online) in the music window, once until the app is closed; again if there was nothing or if it failed, when they open it again or press **Thử lại** (Try Again) | the list of songs | the same |
 | after **Nghe thử** (Listen), **Dùng bài này** (Use This Song), **Tải lại bài nhạc** (Get It Again) or **Thử lại** at one of these songs, unless it is on this Mac already | that song | the same |
 
 GitHub sees what every website sees: the address of the internet connection, which file is asked for, and the name and version of the app and of parts of macOS, which macOS adds by itself. Nothing is sent about the user, their photos, videos or songs, and nothing is counted. Nobody who stays away from the online songs causes any request about music, not even if a song in unfinished work is missing: the app only says so and offers to get it.
