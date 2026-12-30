@@ -32,7 +32,10 @@ make_app() {
 }
 put_app() { rm -rf "$apps"; make_app "$app" "$1" "${2:-0.1}" old; }
 break_command() { mkdir -p "$box/broken"; printf '#!/bin/bash\n%s\n' "$2" > "$box/broken/$1"; chmod +x "$box/broken/$1"; }
-repair() { rm -rf "$box/broken"; }
+# Whether the real app is open on this Mac has nothing to do with these checks, so as a rule they see that it is not.
+app_is_closed() { break_command pgrep 'exit 1'; }
+repair() { rm -rf "$box/broken"; app_is_closed; }
+repair
 old_is_there='[ "$(cat "$app/Contents/marker")" = old ]'
 nothing_left='[ -z "$(find "$apps" build -maxdepth 1 -name ".*" -mindepth 1 2>/dev/null)" ]'
 
@@ -290,6 +293,7 @@ for kind in "sysctl echo 0" "sw_vers echo 13.7.2" "id echo 0" "pgrep exit 0"; do
     check "curl install: asks for nothing when “${kind}” rules it out" '[ $? != 0 ] && '"$old_is_there && $nothing_else && $no_files_asked"
     rm "$box/broken/${kind%% *}"
 done
+app_is_closed
 
 put_app com.example.other
 from_internet

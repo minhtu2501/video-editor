@@ -5,7 +5,8 @@
 ///
 /// Every kept part starts exactly on one of the result's 30 pictures per second and gets as many whole pictures
 /// as it needs, rounded up. Picture and sound therefore always change together, nothing kept is lost, and nothing
-/// after the end mark gets in: when a part ends between two pictures, the rest of its last picture is silent.
+/// after the end mark gets in: when a part ends between two pictures, the rest of its last picture is silent. The sound is
+/// cut to the nearest of its 48,000 samples per second.
 ///
 /// The result is upright when upright clips fill most of its time, and otherwise landscape. The other clips are
 /// shown whole, with a backdrop beside them.

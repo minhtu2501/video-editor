@@ -258,21 +258,34 @@ extension Fixture.Sound {
     }
 }
 
+/// macOS has written a test video differently from what the tests know how to change.
+struct UnknownLayout: Error, CustomStringConvertible { let description: String }
+
 /// Moves the pieces of sound in a file apart: copies of them go to its end, with nothing but room between them.
 private func scatterSound(in url: URL) throws {
     var file = try Data(contentsOf: url)
-    func place(of name: String, after start: Int) -> Int { file.range(of: Data(name.utf8), in: start..<file.count)!.upperBound }
-    func number(at place: Int) -> Int { file[place..<place + 4].reduce(0) { $0 << 8 | Int($1) } }
+    func place(of name: String, after start: Int) throws -> Int {
+        guard let found = file.range(of: Data(name.utf8), in: start..<file.count) else { throw UnknownLayout(description: "no “\(name)” in the test video") }
+        return found.upperBound
+    }
+    func number(at place: Int) throws -> Int {
+        guard place + 4 <= file.count else { throw UnknownLayout(description: "a table of the test video ends too early") }
+        return file[place..<place + 4].reduce(0) { $0 << 8 | Int($1) }
+    }
     func bytes(_ number: Int) -> Data { withUnsafeBytes(of: UInt32(number).bigEndian) { Data($0) } }
     // The tables of the sound: how large each packet is, and where each piece begins, which here is a single packet.
-    let sound = place(of: "soun", after: file.range(of: Data("moov".utf8), options: .backwards)!.upperBound)
-    let sizes = place(of: "stsz", after: sound) + 12, places = place(of: "stco", after: sound) + 8
-    let count = number(at: places - 4)
-    precondition(count > 1 && count == number(at: sizes - 4))
+    guard let header = file.range(of: Data("moov".utf8), options: .backwards) else { throw UnknownLayout(description: "no “moov” in the test video") }
+    let sound = try place(of: "soun", after: header.upperBound)
+    let sizes = try place(of: "stsz", after: sound) + 12, places = try place(of: "stco", after: sound) + 8
+    let count = try number(at: places - 4), packets = try number(at: sizes - 4)
+    guard count > 1, count == packets, try number(at: sizes - 8) == 0 else {
+        throw UnknownLayout(description: "\(count) pieces of sound with \(packets) packets in the test video, not one packet of its own size in each")
+    }
     let end = file.count
     var copies = Data()
     for index in 0..<count {
-        let start = number(at: places + index * 4), size = number(at: sizes + index * 4)
+        let start = try number(at: places + index * 4), size = try number(at: sizes + index * 4)
+        guard start + size <= end else { throw UnknownLayout(description: "sound beyond the end of the test video") }
         copies += file[start..<start + size]
         file.replaceSubrange(places + index * 4..<places + index * 4 + 4, with: bytes(end + 8 + copies.count - size))
         copies += Data(count: 13_000)
