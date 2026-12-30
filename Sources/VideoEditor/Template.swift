@@ -31,8 +31,8 @@ enum Template: CaseIterable, Identifiable {
 
     var backdrop: Look.Backdrop { self == .tet ? .cream : .soft }
 
-    /// Tet has none. The festive one among the built-in songs is music for a feast at a king's court in Europe, and no family in
-    /// Vietnam would think of Tet when they hear it.
+    /// Tet has none. "Medieval Feast" among the built-in songs is music for a king's court in Europe, and no family in Vietnam would
+    /// think of Tet when they hear it.
     var song: Music? {
         let id: String? = switch self {
         case .birthday: "happy-day"

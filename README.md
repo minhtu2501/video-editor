@@ -187,7 +187,7 @@ What becomes of each kind (the app always asks for the item as it was taken, not
 
 **Sinh nhật**, **Du lịch** and **Tết** (`Template`) are nothing but a set of choices that can also be made one by one: background, fades, movement in photos, a built-in song, a title and a drawing on the cards with words. Choosing one is a single change that **Undo** takes back. The plan remembers what a template has brought (`fromTemplate`): title, song and background. Only that is exchanged or taken away again, and an empty title or a song that nobody has chosen yet is filled in. As soon as the user types, presses a suggestion or chooses a song, it is theirs, even if it is the same as the template's, and so is **No Music**. For the song that a template has brought there is **Keep This Song** in the music window, because it is in the video already. Work that says nothing about it is all the user's own. Only choosing a template always sets the background. The drawings are made of lines and curves in `Accent.swift`; no picture or font was added for them.
 
-Tet comes without a song. Of the five built-in ones, "Festive" is music for a medieval feast in Europe, and nobody would think of Tet when they hear it. The window says so and points to **Add Music**.
+Tet comes without a song. Of the five built-in ones, "Medieval Feast" is music for a feast in old Europe, and nobody would think of Tet when they hear it. (It was called "Festive" up to version 1.6. Its id still is `festive`, because that is what unfinished work says.) The window says so and points to **Add Music**.
 
 ### Where unfinished work is kept
 

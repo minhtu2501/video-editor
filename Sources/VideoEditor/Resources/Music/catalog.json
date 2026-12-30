@@ -95,12 +95,12 @@
     {
       "id": "festive",
       "title": {
-        "en": "Festive",
-        "vi": "Không khí lễ Tết"
+        "en": "Medieval Feast",
+        "vi": "Yến tiệc châu Âu xưa"
       },
       "mood": {
-        "en": "For holidays, reunions and celebrations",
-        "vi": "Hợp với lễ Tết, đoàn viên và tiệc mừng"
+        "en": "For festivals, costumes, castles and old towns",
+        "vi": "Hợp với lễ hội, hóa trang, lâu đài và phố cổ"
       },
       "author": "RandomMind",
       "work": "Medieval: King's Feast",

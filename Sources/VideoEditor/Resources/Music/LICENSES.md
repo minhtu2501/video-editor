@@ -57,10 +57,10 @@ Nothing else is claimed here. In particular, nobody has checked how other websit
 - Made from: <https://opengameart.org/sites/default/files/Snowfall_0.ogg>, SHA-256 `76c3e85ea456057fa4a0314b64e2f7ef583d98bf94f0c44641b899d0f52da82a`
 - SHA-256: `007e6da82799a36351c299b4d988ad2c69c7e5341848608f6ba72c58a59f599d`
 
-## Festive / Không khí lễ Tết
+## Medieval Feast / Yến tiệc châu Âu xưa
 
 - File: `festive.m4a`
-- Mood: For holidays, reunions and celebrations / Hợp với lễ Tết, đoàn viên và tiệc mừng
+- Mood: For festivals, costumes, castles and old towns / Hợp với lễ hội, hóa trang, lâu đài và phố cổ
 - Author: RandomMind
 - Called by its author: Medieval: King's Feast
 - Licence: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/)

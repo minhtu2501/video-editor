@@ -243,6 +243,31 @@ import UniformTypeIdentifiers
         #expect(UnfinishedWork(file: file).find() == .unreadable)
     }
 
+    /// Written by version 1.6, with the place of the photo changed. The song was called "Festive" then. The work only says its id, so it
+    /// is the same recording, as loud as before, under its new name.
+    @Test func workOfVersion16KeepsTheSongThatWasRenamed() async throws {
+        let photo = #""media":{"photo":{"_0":"file:\/\/\/tmp\/b.jpeg"}},"duration":{"value":5,"timescale":1},"id":"B82148FC-C41B-4BBD-9068-A8EB7016863D""#
+        let stamp = #"{"contents":"HdtVmvsSFeWTCY8H0Q98lnwbYiYmiJ97T4QHtRSQsLc=","trace":{"size":5837,"modified":1798640078247584570,"number":359476680,"device":16777234,"touched":1798640078247756487}}"#
+        let look = #"{"title":"Happy New Year","note":"","accent":"blossoms","hasFades":true,"backdrop":"cream","hasPhotoMotion":true}"#
+        let music = #"{"height":0.8195966446293296,"gain":0.8035261221856173,"song":{"builtIn":{"_0":"festive"}}}"#
+        let old = #"{"plan":{"clips":[{\#(photo),"file":\#(stamp),"moments":[],"pictureStarts":[]}],"look":\#(look),"fromTemplate":["backdrop","title"],"hasDeclinedMusic":false,"music":\#(music)},"version":1}"#
+        let file = folder.url.appending(path: "support/unfinished.json")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(old.utf8).write(to: file)
+        try await withSongs {
+            let work = UnfinishedWork(file: file)
+            guard case .plan(let plan) = work.find(), let music = plan.music else { Issue.record("not found"); return }
+            let song = try #require(songs.songs.first { $0.id == "festive" })
+            #expect(song.title(in: "en") == "Medieval Feast" && song.title(in: "vi") == "Yến tiệc châu Âu xưa" && music.name == song.title(in: Locale.appLanguage))
+            #expect(plan.template == .tet && music.isSame(as: Music(song)) && music.gain == Music(song).gain && music.height == Music(song).height)
+            #expect(try await music.file().lastPathComponent == "festive.m4a")
+            #expect(try await music.sound().range.duration >= SongFile.shortest)
+            // What is written next says the same about the song.
+            try work.keep(plan)
+            #expect(String(decoding: try Data(contentsOf: file), as: UTF8.self).contains(#""builtIn":{"_0":"festive"}"#))
+        }
+    }
+
     // MARK: A whole video
 
     /// From picked items to the finished file: a photo as HEIC and a Live Photo's picture, a video with sound and an HDR one, with a
