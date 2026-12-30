@@ -70,7 +70,7 @@ if is_online:
 
 def described(songs):
     lines = ["# Music that the app offers online" if is_online else "# Music that comes with the app", "",
-             f"Written by `scripts/check-music.py {'--online <songs> ' if is_online else ''}--write` from `catalog.json`. Do not change it by hand.", "",
+             f"Written by `scripts/check-music.py {'--online <songs> ' if is_online else ''}--write` from `catalog.json`{', which is published as `music-catalog.json`' if is_online else ''}. Do not change it by hand.", "",
              "Each song was offered under the licence below, on the page named as its source, on the day it was verified. The licence asks for no credit.",
              "Nothing else is claimed here. In particular, nobody has checked how other websites treat these songs."]
     if not songs:
