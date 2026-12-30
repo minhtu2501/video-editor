@@ -243,11 +243,16 @@ extension ClipProblem {
         case .notOnThisMac: "This photo or video is not on this Mac yet. It is still stored online. Open its folder in Finder, then click the cloud next to its name to download it."
         case .unsupported: "This kind of video cannot be used yet."
         case .anotherVideo: "This is not the same video as before. All of it is kept now, so please pick the parts once more."
-        case .notHandedOver: "The Photos app could not hand over this photo or video. It may only be stored in iCloud. Open it once in the Photos app, wait until it is clear, then choose it here again."
+        case .stuck: "This photo or video took too long to open. Its disk may be slow, or not connected any more. Try again later."
+        case .notTried: "This photo or video was not tried, because the ones before it took too long. Choose it again later."
+        case .notHandedOver: "This photo or video could not be fetched from the Photos app. It may only be stored in iCloud. Open it once in the Photos app, wait until it is clear, then choose it here again."
         case .offline: "This photo or video is only stored in iCloud, and there is no internet connection right now. Choose it again when you are back online."
         case .noAnswer: "This photo or video took too long to arrive. The internet may be slow. Try again later, or open it in the Photos app first."
         case .noRoom: "There is not enough free space on this Mac for this photo or video. Empty the Trash, then choose it again."
         case .tooMuch: "This is more than the app can keep at once. Save this video first, then make another one with the rest."
+        case .tooLarge: "This video is larger than the app can keep. Please choose a shorter one."
+        case .roomTaken: "There is no room for it, because the app still keeps the photos and videos of another video."
+        case .roomAgain: "There was no room for it as long as your last video was kept. There is more room now, so please choose it again."
         case .anotherPhoto: "This is not the same photo as before. The photo you choose will stay in the same place and be shown for the same length of time."
         }
     }

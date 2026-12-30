@@ -17,6 +17,11 @@ public enum ClipProblem: Error, Equatable, Sendable {
     /// Another photo has the name by now. It is not used unless the user chooses it.
     case anotherPhoto
 
+    /// Opening it did not come to an end. Most often its disk does not answer.
+    case stuck
+    /// Those before it did not answer, so nobody has waited for this one, too.
+    case notTried
+
     // The rest only happens on the way from the Photos app.
     /// The Photos app gave nothing, whatever the reason. Most often it is only stored online.
     case notHandedOver
@@ -28,6 +33,12 @@ public enum ClipProblem: Error, Equatable, Sendable {
     case noRoom
     /// The app keeps as many copies as it may.
     case tooMuch
+    /// Even alone it is larger than that.
+    case tooLarge
+    /// All of that is taken by another video, and this one is still empty.
+    case roomTaken
+    /// It was taken by the video of last time, which has gone since.
+    case roomAgain
 
     init(opening error: Int32) {
         self = switch error {

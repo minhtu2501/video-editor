@@ -116,6 +116,9 @@ private struct LastTime: View {
             if more > 0 { Text("and \(more) more").textStyle(.heading).fixedSize() }
         }
         Text("It is not finished yet. \(Text(work.summary))").textStyle(.body)
+        if model.isLastWorkElsewhere {
+            Warning(text: Text("This video is still open in another copy of the app. Close that one, then press Carry On again."))
+        }
         Flow(spacing: 16) {
             Button { Task { await model.carryOn() } } label: { Label("Carry On", systemImage: "arrow.right") }
                 .buttonStyle(.big(.primary))
@@ -349,7 +352,7 @@ private struct ClipCard: View {
     }
 
     @ViewBuilder private func problemButtons(_ problem: ClipProblem) -> some View {
-        if [.missing, .noAccess, .anotherPhoto].contains(problem) || model.isCopy(clip) {
+        if [.missing, .noAccess, .anotherPhoto, .stuck, .notTried].contains(problem) || model.isCopy(clip) {
             Button { model.chooseAgain(clip) } label: { Label("Choose It Again", systemImage: model.isCopy(clip) ? "photo.on.rectangle.angled" : "folder") }
                 .buttonStyle(.big())
                 .accessibilityLabel(clip.isPhoto ? "Choose again, photo \(number)" : "Choose again, video \(number)")

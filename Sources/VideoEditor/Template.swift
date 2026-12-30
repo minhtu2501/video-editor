@@ -63,22 +63,24 @@ enum Template: CaseIterable, Identifiable {
 extension EditPlan {
     var template: Template? { Template(look.accent) }
 
-    /// Nil takes away what a template has brought. What the user has typed stays in any case, and so does music that they chose.
+    /// Nil takes away what a template has brought. What the user has typed or chosen stays in any case, also if it is the same as what
+    /// a template would bring. Only the background is part of what is chosen here. An empty title is filled in.
     mutating func use(_ next: Template?, hasPhotoMotion: Bool) {
-        let old = template
-        guard next != old else { return }
-        /// Only what came from a template is replaced, or nothing at all.
-        func words(_ now: String, _ earlier: [String]?, _ later: [String]?, isWanted: Bool) -> String {
-            if Look.tidy(now).isEmpty { return isWanted ? later?.first ?? "" : now }
-            guard let index = earlier?.firstIndex(of: now) else { return now }
-            return later.map { $0[min(index, $0.count - 1)] } ?? ""
+        guard next != template else { return }
+        if fromTemplate.contains(.title) || Look.tidy(look.title).isEmpty {
+            look.title = next?.titles.first ?? ""
+            fromTemplate.insert(.title)
         }
-        look.title = words(look.title, old?.titles, next?.titles, isWanted: true)
-        look.note = words(look.note, old?.notes, next?.notes, isWanted: false)
-        if music == nil || music == old?.song { music = next?.song }
+        if fromTemplate.contains(.music) || music == nil && !hasDeclinedMusic {
+            music = next?.song
+            fromTemplate.insert(.music)
+        }
+        if next != nil || fromTemplate.contains(.backdrop) {
+            look.backdrop = next?.backdrop ?? .soft
+            fromTemplate.insert(.backdrop)
+        }
         look.accent = next?.accent
-        look.backdrop = next?.backdrop ?? .soft
-        guard next != nil else { return }
+        guard next != nil else { return fromTemplate = [] }
         look.hasFades = true
         look.hasPhotoMotion = hasPhotoMotion
     }

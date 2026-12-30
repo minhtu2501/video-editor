@@ -34,15 +34,18 @@ public final class PhotosCopies: @unchecked Sendable {
     private let spare: Int64
     /// How many seconds nothing may move on, and how long one of them may take altogether.
     private let patience: Double, longest: Double
-    private let free: @Sendable (URL) -> Int64
+    private let free: @Sendable (URL, _ isCertain: Bool) -> Int64
+    /// The tests turn this off, as on a disk that cannot do it.
+    private let sharesRoom: Bool
     private let lock = NSLock()
     /// The folders that this one uses, most often only its own.
     private var held: [String: Int32] = [:]
     private var own: URL?
 
     public init(folder: URL, most: Int64 = 30_000_000_000, spare: Int64 = 2_000_000_000, patience: Double = 120, longest: Double = 3600,
-                free: @escaping @Sendable (URL) -> Int64 = PhotosCopies.free) {
-        (self.folder, self.most, self.spare, self.patience, self.longest, self.free) = (folder.standardizedFileURL, most, spare, patience, longest, free)
+                sharesRoom: Bool = true, free: @escaping @Sendable (URL, Bool) -> Int64 = PhotosCopies.free) {
+        (self.folder, self.most, self.spare, self.patience, self.longest) = (folder.standardizedFileURL, most, spare, patience, longest)
+        (self.sharesRoom, self.free) = (sharesRoom, free)
     }
 
     deinit { for hold in held.values { Self.release(hold) } }
@@ -51,12 +54,13 @@ public final class PhotosCopies: @unchecked Sendable {
     public static let standard = PhotosCopies(folder: .applicationSupportDirectory
         .appending(path: Bundle.main.bundleIdentifier ?? "com.minhtu2501.video-editor").appending(path: "From Photos"))
 
-    /// What macOS could make free counts as free.
-    public static func free(at place: URL) -> Int64 {
+    /// What macOS could make free counts as free, unless it must be certain.
+    public static func free(at place: URL, isCertain: Bool) -> Int64 {
         var place = place
         while !FileManager.default.fileExists(atPath: place.path), place.path != "/" { place.deleteLastPathComponent() }
         let values = try? place.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
-        return max(values?.volumeAvailableCapacityForImportantUsage ?? 0, Int64(values?.volumeAvailableCapacity ?? 0))
+        let now = Int64(values?.volumeAvailableCapacity ?? 0)
+        return isCertain ? now : max(now, values?.volumeAvailableCapacityForImportantUsage ?? 0)
     }
 
     /// Whether this file is one of the copies, so that nobody looks for it in Finder.
@@ -66,18 +70,16 @@ public final class PhotosCopies: @unchecked Sendable {
 
     /// Asks for it and copies it. If it is only stored online, macOS fetches it first, which can take long, never end or fail.
     /// `tell` hears how far that is, from 0 to 1. Whoever stops this gets an answer within two seconds, and what comes late is
-    /// thrown away.
+    /// thrown away. Everything that the disk or macOS might never answer happens inside of the attempt.
     public func fetch(_ item: PhotosItem, tell: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> URL {
         guard let kind = item.kind else { throw ClipProblem.unsupported }
-        guard free(folder) >= spare else { throw ClipProblem.noRoom }
         do {
-            return try await Attempt.result(patience: patience) { [longest] attempt in
+            return try await Attempt.result(patience: patience, longest: longest) { [self] attempt in
+                guard free(folder, false) >= spare else { throw ClipProblem.noRoom }
                 let progress = OSAllocatedUnfairLock<Progress?>(initialState: nil)
                 let watch = Task {
                     var seen = -1.0
-                    let end = ContinuousClock.now + .seconds(longest)
-                    // Once it takes too long, nothing counts as a sign of life any more.
-                    while !Task.isCancelled, .now < end {
+                    while !Task.isCancelled {
                         let now = progress.withLock { $0?.fractionCompleted } ?? 0
                         if now != seen, now.isFinite {
                             seen = now
@@ -88,25 +90,63 @@ public final class PhotosCopies: @unchecked Sendable {
                     }
                 }
                 defer { watch.cancel() }
-                return try await withTaskCancellationHandler {
-                    try await withCheckedThrowingContinuation { done in
+                let answer = Answer()
+                let copy = try await withTaskCancellationHandler {
+                    try await withCheckedThrowingContinuation { caller in
+                        answer.wait(for: caller)
                         let started = item.provider.loadFileRepresentation(forTypeIdentifier: kind) { file, error in
                             // The file is gone as soon as this is over.
-                            done.resume(with: Result {
+                            let result = Result { () throws -> URL in
                                 guard let file else { throw error ?? ClipProblem.notHandedOver }
                                 return try self.copy(file, called: item.name, for: attempt)
-                            })
+                            }
+                            if !answer.give(result), case .success(let copy) = result { self.delete(copy) }
                         }
                         progress.withLock { $0 = started }
                         if Task.isCancelled { started.cancel() }
                     }
                 } onCancel: {
                     progress.withLock { $0 }?.cancel()
+                    // The other side may never say anything.
+                    _ = answer.give(.failure(CancellationError()))
                 }
+                do { try attempt.checkIsWanted() } catch {
+                    delete(copy)
+                    throw error
+                }
+                return copy
             }
         } catch {
             // Whoever is told to stop calls that an error of its own.
             throw Task.isCancelled ? CancellationError() : Self.problem(error)
+        }
+    }
+
+    /// Only the first one counts: what was handed over, or the stop.
+    private final class Answer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var caller: CheckedContinuation<URL, any Error>?
+        private var first: Result<URL, any Error>?
+
+        func wait(for caller: CheckedContinuation<URL, any Error>) {
+            let first = lock.withLock {
+                if self.first == nil { self.caller = caller }
+                return self.first
+            }
+            if let first { caller.resume(with: first) }
+        }
+
+        /// Whether it was the first.
+        func give(_ result: Result<URL, any Error>) -> Bool {
+            let caller: CheckedContinuation<URL, any Error>?? = lock.withLock {
+                guard first == nil else { return nil }
+                first = result
+                defer { self.caller = nil }
+                return .some(self.caller)
+            }
+            guard let caller else { return false }
+            caller?.resume(with: result)
+            return true
         }
     }
 
@@ -120,21 +160,27 @@ public final class PhotosCopies: @unchecked Sendable {
         return ClipProblem.notHandedOver
     }
 
-    /// On the same disk this takes no time and no room.
-    private func copy(_ file: URL, called name: String?, for attempt: Attempt) throws -> URL {
+    /// From the look at how much there is until the copy is complete, no other open copy of the app adds anything. On the same disk
+    /// a copy takes no time and no room. If that cannot be done, it is an ordinary one, and there must be room for all of it.
+    func copy(_ file: URL, called name: String?, for attempt: Attempt) throws -> URL {
         try attempt.checkIsWanted()
         let files = FileManager.default, size = Int64(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
         guard size > 0 else { throw ClipProblem.notHandedOver }
-        guard used() + size <= most else { throw ClipProblem.tooMuch }
-        // The file that was lent is there already, so there is room for it if there is any left. If not, the copy could be a second one.
-        guard free(folder) >= spare else { throw ClipProblem.noRoom }
+        guard size <= most else { throw ClipProblem.tooLarge }
+        let turn = try waitForTurn(attempt)
+        defer { Self.release(turn) }
+        guard try used() + size <= most else { throw ClipProblem.tooMuch }
+        guard free(folder, false) >= spare else { throw ClipProblem.noRoom }
         let place = try ownFolder().appending(path: UUID().uuidString)
         do {
             try files.createDirectory(at: place, withIntermediateDirectories: false)
             // A folder for each, so that they keep the names by which people know them.
             let words = name ?? MovieSaver.Destination.cleanName(file.deletingPathExtension().lastPathComponent) ?? "x"
             let result = place.appending(path: words + "." + file.pathExtension)
-            try files.copyItem(at: file, to: result)
+            if !sharesRoom || clonefile(file.path, result.path, 0) != 0 {
+                guard free(folder, true) - size >= spare else { throw ClipProblem.noRoom }
+                try files.copyItem(at: file, to: result)
+            }
             try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: result.path)
             try attempt.checkIsWanted()
             return result
@@ -144,12 +190,37 @@ public final class PhotosCopies: @unchecked Sendable {
         }
     }
 
+    /// One copy of the app at a time adds something. The others wait, as long as somebody waits for them.
+    private func waitForTurn(_ attempt: Attempt) throws -> Int32 {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        while true {
+            try attempt.checkIsWanted()
+            if let turn = Self.hold(folder) { return turn }
+            guard errno == EWOULDBLOCK else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            usleep(50_000)
+        }
+    }
+
     // MARK: Keeping and deleting them
 
-    /// How much all of them take, those of other open copies of the app included.
-    public func used() -> Int64 {
-        guard let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
-        return all.reduce(0) { $0 + Int64((try? ($1 as? URL)?.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+    /// How much all of them take, those of other open copies of the app included. An error if that cannot be found out.
+    public func used() throws -> Int64 {
+        var problem: (any Error)?
+        /// Another one may be deleting something at this moment.
+        func isGone(_ error: any Error) -> Bool {
+            error.causes.contains { $0.domain == NSCocoaErrorDomain && [CocoaError.fileReadNoSuchFile.rawValue, CocoaError.fileNoSuchFile.rawValue].contains($0.code) }
+        }
+        let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey]) { _, error in
+            if !isGone(error) { problem = error }
+            return problem == nil
+        }
+        guard let all else { throw ClipProblem.notHandedOver }
+        var sum: Int64 = 0
+        for case let file as URL in all {
+            do { sum += Int64(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) } catch { if !isGone(error) { throw error } }
+        }
+        if let problem { throw problem }
+        return sum
     }
 
     /// Deletes one that turned out to be of no use.
@@ -172,15 +243,31 @@ public final class PhotosCopies: @unchecked Sendable {
         fileprivate func contains(_ name: String) -> Bool { here.contains(name) || work.contains(name) }
     }
 
+    /// Whether this work names one of the copies that are still there.
+    public func isNamed(in work: String) -> Bool { inside(folder).contains { inside($0).contains { work.contains($0.lastPathComponent) } } }
+
+    /// Makes sure that no other copy of the app deletes any of these, before work of last time goes on: what is taken out of that work
+    /// can still be brought back by Undo, but nobody else can see that. False as long as another one has them. Then only waiting helps.
+    public func hold(_ those: Set<URL>) -> Bool {
+        lock.withLock {
+            for place in Set(those.filter(holds).map { $0.deletingLastPathComponent().deletingLastPathComponent() })
+            where UUID(uuidString: place.lastPathComponent) != nil && held[place.lastPathComponent] == nil {
+                if let hold = Self.hold(place) { held[place.lastPathComponent] = hold } else if errno != ENOENT { return false }
+            }
+            return true
+        }
+    }
+
+    /// Only what has a name that this app would give it is its own to delete.
+    private func inside(_ place: URL) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: place, includingPropertiesForKeys: nil)) ?? []).filter { UUID(uuidString: $0.lastPathComponent) != nil }
+    }
+
     /// Deletes all but those that are `needed`, as far as they are not in the folder of another open copy of the app. That is asked
     /// for each folder once it is certain that its app is closed, because an app writes its work before it closes. Nil if it cannot
     /// be found out. Then nothing goes.
     public func tidy(_ needed: () -> Needed?) {
         let files = FileManager.default
-        func inside(_ place: URL) -> [URL] {
-            // Only what has a name that this app would give it is its own to delete.
-            ((try? files.contentsOfDirectory(at: place, includingPropertiesForKeys: nil)) ?? []).filter { UUID(uuidString: $0.lastPathComponent) != nil }
-        }
         lock.withLock {
             for place in inside(folder) {
                 let name = place.lastPathComponent

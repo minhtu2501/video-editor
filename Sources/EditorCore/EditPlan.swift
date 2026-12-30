@@ -9,6 +9,20 @@ public struct EditPlan: Codable, Equatable, Sendable {
     /// None unless the user chooses some.
     public var music: Music?
 
+    /// What a template may exchange or take away again.
+    public enum Piece: String, Codable, Sendable { case title, music, backdrop }
+    /// What a template has brought and the user has not decided since. Everything else is the user's own, also if it happens to be
+    /// the same, and in work that says nothing about it.
+    public var fromTemplate: Set<Piece> = []
+    /// The user has said that there shall be none. Otherwise none only means that nobody has chosen any yet.
+    public private(set) var hasDeclinedMusic = false
+
+    /// The user has decided about this piece, even if it is as it was.
+    public mutating func decide(_ piece: Piece) {
+        fromTemplate.remove(piece)
+        if piece == .music { hasDeclinedMusic = music == nil }
+    }
+
     public init(clips: [Clip] = [], look: Look = Look(), music: Music? = nil) {
         self.clips = clips
         self.look = look
@@ -22,6 +36,9 @@ public struct EditPlan: Codable, Equatable, Sendable {
         look = try container.decodeIfPresent(Look.self, forKey: .look) ?? decoder.userInfo[.newLook] as? Look ?? Look()
         // Not there before version 1.4.
         music = try container.decodeIfPresent(Music.self, forKey: .music)
+        // Not there before version 1.6.
+        fromTemplate = try container.decodeIfPresent(Set<Piece>.self, forKey: .fromTemplate) ?? []
+        hasDeclinedMusic = try container.decodeIfPresent(Bool.self, forKey: .hasDeclinedMusic) ?? false
     }
 
     public subscript(id: Clip.ID) -> Clip? {
@@ -353,7 +370,7 @@ public struct EditSession: Sendable {
     public mutating func change(_ body: (inout EditPlan) -> Void) {
         let before = plan
         body(&plan)
-        if plan != before { past.append(before) }
+        if !plan.looksLike(before) { past.append(before) }
     }
 
     /// Goes on with a file that was opened again. Nothing the user could undo, and undoing never brings old marks back into
@@ -382,6 +399,11 @@ public struct EditSession: Sendable {
         guard previous.clips.map(\.id) == current.clips.map(\.id) else { return nil }
         return zip(previous.clips, current.clips).first { $0 != $1 }?.0.id
     }
+}
+
+extension EditPlan {
+    /// Whether nobody could see or hear a difference. Who has decided something is no reason for a step that can be undone.
+    fileprivate func looksLike(_ other: EditPlan) -> Bool { clips == other.clips && look == other.look && music == other.music }
 }
 
 extension CMTime: @retroactive Codable {

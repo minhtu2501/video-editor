@@ -69,20 +69,95 @@ import UniformTypeIdentifiers
             model.choose(.birthday) // nothing happens
             model.choose(.travel)
             #expect(model.look.title == Template.travel.titles[0] && model.music == Template.travel.song && model.look.note.isEmpty)
-            // Another of the suggestions, for the end as well.
-            model.changeLook { ($0.title, $0.note) = (Template.travel.titles[2], Template.travel.notes[1]) }
             model.choose(.tet)
-            #expect(model.look.title == Template.tet.titles[2] && model.look.note == Template.tet.notes[1] && model.music == nil && model.look.backdrop == .cream)
-            // One letter of the user's own, and it is theirs.
-            model.changeLook { $0.title += "!" }
+            #expect(model.look.title == Template.tet.titles[0] && model.music == nil && model.look.backdrop == .cream)
+            model.choose(.travel) // Tet has brought no song, which is not the same as wanting none
+            #expect(model.music == Template.travel.song)
+            // Another of the suggestions, for the end as well: that is what the user has chosen.
+            model.changeLook { ($0.title, $0.note) = (Template.travel.titles[2], Template.travel.notes[1]) }
             model.choose(nil)
-            #expect(model.look.title == Template.tet.titles[2] + "!" && model.look.note.isEmpty && model.look.accent == nil && model.look.backdrop == .soft)
-            model.undo()
-            model.undo()
+            #expect(model.look.title == Template.travel.titles[2] && model.look.note == Template.travel.notes[1])
+            #expect(model.music == nil && model.look.accent == nil && model.look.backdrop == .soft)
+            for _ in 0..<6 { model.undo() }
+            #expect(model.look == Look() && model.music == nil && model.session.plan.fromTemplate.isEmpty)
+        }
+    }
+
+    /// It happens to be what a template would bring, but the user was first, or has decided it again.
+    @Test func whatIsTheSameIsStillTheUsersOwn() async throws {
+        try await withSongs {
+            let words = Template.birthday.titles[0], end = Template.birthday.notes[0], song = try #require(Template.birthday.song)
+            let before = try await model()
+            before.changeLook { ($0.title, $0.note) = (words, end) }
+            before.use(song)
+            let after = try await model()
+            after.choose(.birthday)
+            after.changeLook { $0.note = end }
+            let plan = after.session.plan
+            after.changeLook(decided: [.title, .backdrop]) { $0.title = words }
+            after.use(song)
+            #expect(after.look == plan.look && after.music == plan.music)
+            after.undo() // nothing that could be seen has changed since the words at the end
+            #expect(after.look.note.isEmpty && after.session.plan.template == .birthday)
+            after.changeLook { $0.note = end }
+            after.changeLook(decided: [.title, .backdrop]) { $0.title = words }
+            after.use(song)
+            for model in [before, after] {
+                for template in [Template.birthday, .tet, .travel, nil] {
+                    let last = model.session.plan
+                    model.choose(template)
+                    #expect(model.look.title == words && model.look.note == end && model.music == song && model.look.accent == template?.accent)
+                    guard model.session.plan != last else { continue }
+                    model.undo()
+                    #expect(model.session.plan == last)
+                    model.choose(template)
+                }
+            }
+        }
+    }
+
+    @Test func noMusicAndABackgroundAreDecisionsToo() async throws {
+        try await withSongs {
+            let model = try await model()
+            model.choose(.birthday)
+            model.use(nil)
+            for template in [Template.travel, .tet, .birthday] {
+                model.choose(template)
+                #expect(model.music == nil && model.look.title == template.titles[0])
+            }
+            model.changeLook { $0.backdrop = .slate }
             model.choose(nil)
-            #expect(model.look.title.isEmpty && model.session.plan.template == nil)
-            for _ in 0..<4 { model.undo() }
-            #expect(model.session.plan.template == .birthday && model.music == Template.birthday.song)
+            #expect(model.look.backdrop == .slate && model.look.title.isEmpty && model.music == nil)
+        }
+    }
+
+    /// Who has decided what is kept with the work. Work that says nothing about it is all the user's own.
+    @Test func whoHasDecidedIsKept() async throws {
+        try await withSongs {
+            let model = try await model(), file = folder.url.appending(path: "support/unfinished.json")
+            model.choose(.birthday)
+            model.use(nil)
+            let work = UnfinishedWork(file: file)
+            try work.keep(model.session.plan)
+            work.handOver()
+            @MainActor func found() throws -> EditPlan {
+                let next = UnfinishedWork(file: file)
+                defer { next.handOver() }
+                guard case .plan(let plan) = next.find() else { throw CocoaError(.fileReadCorruptFile) }
+                return plan
+            }
+            var plan = try found()
+            #expect(plan.look == model.look && plan.fromTemplate == [.title, .backdrop] && plan.hasDeclinedMusic)
+            plan.use(.travel, hasPhotoMotion: true)
+            #expect(plan.look.title == Template.travel.titles[0] && plan.music == nil)
+
+            var fields = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]), all = try #require(fields["plan"] as? [String: Any])
+            #expect(all.removeValue(forKey: "fromTemplate") != nil && all.removeValue(forKey: "hasDeclinedMusic") != nil)
+            fields["plan"] = all
+            try JSONSerialization.data(withJSONObject: fields).write(to: file)
+            plan = try found()
+            plan.use(.travel, hasPhotoMotion: true)
+            #expect(plan.look.title == Template.birthday.titles[0] && plan.music == Template.travel.song)
         }
     }
 

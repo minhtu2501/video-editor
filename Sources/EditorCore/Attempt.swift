@@ -32,19 +32,21 @@ final class Attempt: @unchecked Sendable {
 
     var isLeftBehind: Bool { lock.withLock { wasLeftBehind } }
 
-    static func run(patience: Double = patience, _ work: @escaping @Sendable (Attempt) async throws -> Void) async throws {
+    /// After `longest` it is over, however many signs of life there are.
+    static func run(patience: Double = patience, longest: Double = .infinity, _ work: @escaping @Sendable (Attempt) async throws -> Void) async throws {
         let attempt = Attempt()
         try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { attempt.start(work, patience: patience, for: $0) }
+            try await withCheckedThrowingContinuation { attempt.start(work, patience: patience, longest: longest, for: $0) }
         } onCancel: {
             attempt.stop()
         }
     }
 
     /// The same for work that brings something back.
-    static func result<Result: Sendable>(patience: Double = patience, _ work: @escaping @Sendable (Attempt) async throws -> Result) async throws -> Result {
+    static func result<Result: Sendable>(patience: Double = patience, longest: Double = .infinity,
+                                         _ work: @escaping @Sendable (Attempt) async throws -> Result) async throws -> Result {
         let found = OSAllocatedUnfairLock<Result?>(initialState: nil)
-        try await run(patience: patience) { attempt in
+        try await run(patience: patience, longest: longest) { attempt in
             let result = try await work(attempt)
             found.withLock { $0 = result }
         }
@@ -52,7 +54,7 @@ final class Attempt: @unchecked Sendable {
         return result
     }
 
-    private func start(_ work: @escaping @Sendable (Attempt) async throws -> Void, patience: Double,
+    private func start(_ work: @escaping @Sendable (Attempt) async throws -> Void, patience: Double, longest: Double,
                        for caller: CheckedContinuation<Void, any Error>) {
         lock.withLock {
             guard !wasStopped else { return caller.resume(throwing: CancellationError()) }
@@ -65,14 +67,14 @@ final class Attempt: @unchecked Sendable {
                     self.end(error)
                 }
             }
-            watch(patience: patience)
+            watch(patience: patience, longest: longest)
         }
     }
 
     /// Looks twice a second. While the Mac sleeps nobody looks, so that time does not count.
-    private func watch(patience: Double) {
+    private func watch(patience: Double, longest: Double) {
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "EditorCore.Attempt"))
-        var seen: [Part: Int] = [:], quiet: [Part: Double] = [:], sinceStop = 0.0
+        var seen: [Part: Int] = [:], quiet: [Part: Double] = [:], sinceStop = 0.0, sinceStart = 0.0
         timer.schedule(deadline: .now() + 0.5, repeating: 0.5)
         timer.setEventHandler { [weak self] in
             guard let self else { return }
@@ -82,6 +84,8 @@ final class Attempt: @unchecked Sendable {
                 if sinceStop >= min(patience, 2) { end(CancellationError(), leaving: true) }
                 return
             }
+            sinceStart += 0.5
+            if sinceStart >= longest { return end(Stuck(), leaving: true) }
             quiet = signs.reduce(into: [:]) { $0[$1.key] = seen[$1.key] == $1.value ? quiet[$1.key, default: 0] + 0.5 : 0 }
             seen = signs
             if quiet.values.contains(where: { $0 >= patience }) { return end(Stuck(), leaving: true) }

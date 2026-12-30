@@ -216,6 +216,17 @@ private struct RejectionSheet: View {
                         .keyboardShortcut(.defaultAction)
                         .focused($leadsOn)
                 }
+            } else if model.canMakeRoom {
+                Text("The photos and videos of another video that is not finished are still kept in the app. If you do not need that one any more, you can throw it away to make room. Your originals are not touched.")
+                    .textStyle(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                Flow(ends: .apart, spacing: 24) {
+                    Button("Leave Everything as It Is") { model.rejections = [] }
+                        .buttonStyle(.big(.primary))
+                        .keyboardShortcut(.cancelAction)
+                        .focused($leadsOn)
+                    Button("Throw It Away and Choose Again") { Task { model.makeRoom() } }.buttonStyle(.big())
+                }
             } else {
                 Text("What you already added is still here.").textStyle(.body)
                 Flow(ends: .apart) {
@@ -223,7 +234,7 @@ private struct RejectionSheet: View {
                         let isFromPhotos = model.rejections.contains { $0.isFromPhotos }
                         model.rejections = []
                         // Let the sheet go away before the file window appears.
-                        Task { if isFromPhotos { model.photosRequest = .more } else { model.chooseFiles() } }
+                        Task { if isFromPhotos { model.chooseFromPhotosAgain() } else { model.chooseFiles() } }
                     }
                     .buttonStyle(.big(.primary))
                     .focused($leadsOn)

@@ -14,7 +14,7 @@ import UniformTypeIdentifiers
     private var work: URL { folder.url.appending(path: "support/unfinished.json") }
 
     private func copies(most: Int64 = 30_000_000_000, patience: Double = 20, longest: Double = 60, free: Int64 = 100_000_000_000) -> PhotosCopies {
-        PhotosCopies(folder: place, most: most, spare: 2_000_000_000, patience: patience, longest: longest) { _ in free }
+        PhotosCopies(folder: place, most: most, spare: 2_000_000_000, patience: patience, longest: longest) { _, _ in free }
     }
     private func open(_ copies: PhotosCopies) -> AppModel {
         AppModel(updates: UpdateModel(updater: nil), unfinished: UnfinishedWork(file: work), copies: copies, reducesMotion: { false })
@@ -139,8 +139,16 @@ import UniformTypeIdentifiers
     @Test func nobodyWaitsForGood() async throws {
         let clock = ContinuousClock(), begin = clock.now, original = try photo()
         await #expect(throws: ClipProblem.noAnswer) { try await copies(patience: 1).fetch(item("IMG", [.jpeg], .silent(isPolite: false))) }
-        await #expect(throws: ClipProblem.noAnswer) { try await copies(patience: 1, longest: 1).fetch(item("IMG", [.jpeg], .slow(original, seconds: 30))) }
+        await #expect(throws: ClipProblem.noAnswer) { try await copies(patience: 20, longest: 2).fetch(item("IMG", [.jpeg], .slow(original, seconds: 30))) }
         #expect(clock.now - begin < .seconds(12))
+        // The disk does not even say how much is free.
+        let stuck = PhotosCopies(folder: place, patience: 1) { _, _ in
+            Thread.sleep(forTimeInterval: 8)
+            return 100_000_000_000
+        }
+        let later = clock.now
+        await #expect(throws: ClipProblem.noAnswer) { try await stuck.fetch(item("IMG", [.jpeg], .file(original))) }
+        #expect(clock.now - later < .seconds(4) && there == [])
         // Slow is not stuck.
         _ = try await copies(patience: 1.5).fetch(item("IMG", [.jpeg], .slow(original, seconds: 4)))
     }
@@ -173,7 +181,7 @@ import UniformTypeIdentifiers
         #expect(folders == [])
         // It gets full on the way.
         let free = OSAllocatedUnfairLock(initialState: [Int64(3_000_000_000), 1_000_000_000])
-        let shrinking = PhotosCopies(folder: place, spare: 2_000_000_000) { _ in free.withLock { $0.count > 1 ? $0.removeFirst() : $0[0] } }
+        let shrinking = PhotosCopies(folder: place, spare: 2_000_000_000) { _, _ in free.withLock { $0.count > 1 ? $0.removeFirst() : $0[0] } }
         await #expect(throws: ClipProblem.noRoom) { try await shrinking.fetch(item("IMG", [.jpeg], .file(original))) }
         #expect(there == [])
         // All that the app may keep. Those of another open copy of the app count, too.
@@ -185,7 +193,85 @@ import UniformTypeIdentifiers
         one.delete(first)
         _ = try await other.fetch(item("IMG", [.jpeg], .file(original)))
         // The real disk, wherever the folder is going to be.
-        #expect(PhotosCopies.free(at: place.appending(path: "not/there/yet")) > 0)
+        #expect(PhotosCopies.free(at: place.appending(path: "not/there/yet"), isCertain: true) > 0)
+    }
+
+    /// Lets a copy begin, and keeps it from going on until it is told to.
+    final class Gate: @unchecked Sendable {
+        private let reached = OSAllocatedUnfairLock(initialState: false), opened = DispatchSemaphore(value: 0)
+        var isReached: Bool { reached.withLock { $0 } }
+        func pass() {
+            reached.withLock { $0 = true }
+            _ = opened.wait(timeout: .now() + 20)
+        }
+        func open() { opened.signal() }
+    }
+
+    /// The other copy of the app only looks at how much there is once the first one is done.
+    @Test func twoAtOnceDoNotGetMoreThanThereIs() async throws {
+        let original = try photo(), size = Int64(try Data(contentsOf: original).count), gate = Gate(), most = size + 10
+        let one = PhotosCopies(folder: place, most: most, sharesRoom: false) { _, isCertain in
+            if isCertain { gate.pass() }
+            return 100_000_000_000
+        }
+        let other = copies(most: most), first = item("One", [.jpeg], .file(original))
+        let getting = Task { try await one.fetch(first) }
+        try await waitUntil(within: .seconds(20)) { gate.isReached }
+        // Inside of one app, macOS hands over one after the other. Another app does not wait for that.
+        let waiting = Task { try await Attempt.result(patience: 20) { try other.copy(original, called: "Other", for: $0) } }
+        try await Task.sleep(for: .seconds(1))
+        #expect(!there.contains("Other.jpeg"))
+        gate.open()
+        _ = try await getting.value
+        await #expect(throws: ClipProblem.tooMuch) { try await waiting.value }
+        #expect(there == ["One.jpeg"])
+        #expect(try one.used() <= most)
+    }
+
+    /// Nobody waits for a copy that is on its way when the stop comes, and nothing is left of it.
+    @Test func aCopyThatIsStoppedLeavesNothing() async throws {
+        let gate = Gate(), item = try picked("Late")
+        let copies = PhotosCopies(folder: place, sharesRoom: false) { _, isCertain in
+            if isCertain { gate.pass() }
+            return 100_000_000_000
+        }
+        let getting = Task { try await copies.fetch(item) }
+        try await waitUntil(within: .seconds(20)) { gate.isReached }
+        let clock = ContinuousClock(), begin = clock.now
+        getting.cancel()
+        await #expect(throws: CancellationError.self) { try await getting.value }
+        #expect(clock.now - begin < .seconds(4))
+        gate.open()
+        try await Task.sleep(for: .seconds(1))
+        #expect(there == [])
+        // And the next one gets its turn.
+        gate.open()
+        _ = try await copies.fetch(item)
+        #expect(there == ["Late.jpeg"])
+    }
+
+    @Test func anOrdinaryCopyNeedsRoomForAllOfIt() async throws {
+        let original = try photo(), size = Int64(try Data(contentsOf: original).count), item = item("IMG", [.jpeg], .file(original))
+        func copies(_ certain: Int64, most: Int64 = 30_000_000_000, sharesRoom: Bool = false) -> PhotosCopies {
+            PhotosCopies(folder: place, most: most, spare: 1000, sharesRoom: sharesRoom) { _, isCertain in isCertain ? certain : 100_000_000_000 }
+        }
+        await #expect(throws: ClipProblem.noRoom) { try await copies(size + 999).fetch(item) }
+        #expect(there == [])
+        #expect(try Data(contentsOf: await copies(size + 1000).fetch(item)) == Data(contentsOf: original))
+        _ = try await copies(0, sharesRoom: true).fetch(item) // that takes none
+        // Too large all by itself, so nothing that the user could finish first would help.
+        await #expect(throws: ClipProblem.tooLarge) { try await copies(size * 9, most: size - 1).fetch(item) }
+        #expect(there.count == 2)
+    }
+
+    @Test func nothingIsAddedIfNobodyKnowsHowMuchThereIs() async throws {
+        let copies = copies(), files = FileManager.default, closed = place.appending(path: "\(UUID())")
+        #expect(try copies.used() == 0) // nothing there yet
+        try files.createDirectory(at: closed, withIntermediateDirectories: true, attributes: [.posixPermissions: 0])
+        defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: closed.path) }
+        #expect(throws: (any Error).self) { try copies.used() }
+        await #expect(throws: ClipProblem.notHandedOver) { try await copies.fetch(try picked("A")) }
+        #expect(there == [])
     }
 
     // MARK: Every kind
@@ -242,7 +328,45 @@ import UniformTypeIdentifiers
         let clock = ContinuousClock(), begin = clock.now
         await model.take([try picked("C")] + (1...6).map { item("Silent \($0)", [.jpeg], .silent(isPolite: true)) }, for: .more)
         #expect(clock.now - begin < .seconds(12) && model.clips.map(\.url.friendlyName) == ["C"])
-        #expect(model.rejections.count == 6 && model.rejections.allSatisfy { $0.problem == .noAnswer })
+        #expect(model.rejections.map(\.problem) == [.noAnswer, .noAnswer, .notTried, .notTried, .notTried, .notTried])
+        quit(model)
+    }
+
+    /// Opening what has arrived is a part of it: it can be stopped, too, and nobody waits for good.
+    @Test func openingWhatHasArrivedEndsAsWell() async throws {
+        /// Files on a disk that does not answer, as far as their name says so.
+        func stuck(_ patience: Double) -> @Sendable (URL) async throws -> Clip {
+            { url in
+                try await URL.$beforeLooking.withValue({ if $0.lastPathComponent.hasPrefix("Stuck") { Thread.sleep(forTimeInterval: 8) } }) {
+                    try await Clip.open(url, patience: patience)
+                }
+            }
+        }
+        let model = open(copies()), clock = ContinuousClock(), items = [try picked("A"), try picked("Stuck"), try picked("B")]
+        model.clipOpener = stuck(60)
+        let taking = Task { await model.take(items, for: .more) }
+        defer { taking.cancel() }
+        try await waitUntil(within: .seconds(20)) { there.contains("Stuck.jpeg") }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(model.fetching?.number == 2 && model.isOpeningFiles) // which is where there is a button to stop it
+        var begin = clock.now
+        model.stopFetching()
+        await taking.value
+        #expect(clock.now - begin < .seconds(4))
+        #expect(model.clips.map(\.url.friendlyName) == ["A"] && model.rejections.isEmpty && !model.isOpeningFiles && there == ["A.jpeg"])
+        // Nobody stops it.
+        model.clipOpener = stuck(1)
+        begin = clock.now
+        await model.take([try picked("Stuck 1"), try picked("Stuck 2"), try picked("C")], for: .more)
+        #expect(clock.now - begin < .seconds(7))
+        #expect(model.rejections.map(\.problem) == [.stuck, .stuck, .notTried] && model.rejections.map(\.name) == ["Stuck 1", "Stuck 2", "C"])
+        #expect(model.clips.count == 1 && there == ["A.jpeg"])
+        // The same for files from a folder.
+        let file = folder.url.appending(path: "Stuck.jpeg")
+        try FileManager.default.copyItem(at: try photo(), to: file)
+        begin = clock.now
+        await model.open([file])
+        #expect(clock.now - begin < .seconds(4) && model.rejections.map(\.problem) == [.stuck] && !model.isOpeningFiles)
         quit(model)
     }
 
@@ -398,6 +522,117 @@ import UniformTypeIdentifiers
         quit(last)
     }
 
+    /// It is set aside once something new is chosen, and what it needs stays with it until the user throws it away.
+    @Test func workThatCannotBeOpenedKeepsItsCopies() async throws {
+        let size = Int64(try Data(contentsOf: photo()).count)
+        var model: AppModel? = open(copies())
+        await model?.take([try picked("A"), try picked("B")], for: .more)
+        model.map(quit)
+        model = nil
+        let text = String(decoding: try Data(contentsOf: work), as: UTF8.self)
+        try Data(text.replacing("\"version\":1", with: "\"version\":2").utf8).write(to: work)
+        var next: AppModel? = open(copies())
+        #expect(next?.isLastWorkUnreadable == true)
+        next?.startFresh()
+        await next?.take([try picked("C")], for: .more)
+        #expect(there == ["A.jpeg", "B.jpeg", "C.jpeg"] && next?.rejections.isEmpty == true)
+        next.map(quit)
+        next = nil
+        #expect(there == ["A.jpeg", "B.jpeg", "C.jpeg"])
+        // It takes up room, and whoever needs that can have it.
+        let last = open(copies(most: size * 3 + 10))
+        await last.carryOn()
+        await last.take([try picked("D")], for: .more)
+        #expect(last.rejections.map(\.problem) == [.tooMuch] && last.canMakeRoom && there == ["A.jpeg", "B.jpeg", "C.jpeg"])
+        last.makeRoom()
+        #expect(there == ["C.jpeg"] && last.clips.map(\.url.friendlyName) == ["C"] && last.rejections.isEmpty && !last.canMakeRoom)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: work.deletingLastPathComponent().path).filter { $0.hasSuffix(".json") } == ["unfinished.json"])
+        await last.take([try picked("D")], for: .more)
+        #expect(last.rejections.isEmpty && there == ["C.jpeg", "D.jpeg"])
+        quit(last)
+    }
+
+    /// The work of last time takes up everything, and the user begins a new video.
+    @Test func roomCanBeMadeForANewVideo() async throws {
+        let size = Int64(try Data(contentsOf: photo()).count)
+        var model: AppModel? = open(copies(most: size * 2 + 10))
+        await model?.take([try picked("A"), try picked("B"), try picked("C")], for: .more)
+        // This very video takes it, so there is nothing else to throw away.
+        #expect(model?.rejections.map(\.problem) == [.tooMuch] && model?.canMakeRoom == false)
+        // Neither has another copy of the app anything to offer: that one is still at work on it.
+        let other = open(copies(most: size * 2 + 10))
+        await other.take([try picked("C")], for: .more)
+        #expect(other.rejections.map(\.problem) == [.roomTaken] && !other.canMakeRoom)
+        quit(other)
+        model.map(quit)
+        model = nil
+
+        var next: AppModel? = open(copies(most: size * 2 + 10))
+        next?.startFresh()
+        await next?.take([try picked("C")], for: .more)
+        #expect(next?.rejections.map(\.problem) == [.roomTaken] && next?.canMakeRoom == true && next?.clips.isEmpty == true)
+        // Nothing is thrown away unless the user says so.
+        next?.rejections = []
+        next.map(quit)
+        next = nil
+        #expect(there == ["A.jpeg", "B.jpeg"])
+        let last = open(copies(most: size * 2 + 10))
+        #expect(last.workOfLastTime?.clips.count == 2)
+        last.startFresh()
+        await last.take([try picked("C")], for: .more)
+        last.makeRoom()
+        #expect(there == [] && !FileManager.default.fileExists(atPath: work.path) && last.rejections.isEmpty && last.photosRequest?.isForMore == true)
+        last.photosRequest = nil
+        await last.take([try picked("C"), try picked("D")], for: .more)
+        #expect(last.rejections.isEmpty && there == ["C.jpeg", "D.jpeg"] && last.isEverythingChosenKept)
+        quit(last)
+    }
+
+    /// Some of it still fits, and takes the place of the work of last time. Then there is room for the rest.
+    @Test func whatDidNotFitBesideTheLastVideoFitsAfterwards() async throws {
+        let most = Int64(try Data(contentsOf: photo()).count) * 3 + 10
+        var model: AppModel? = open(copies(most: most))
+        await model?.take([try picked("A"), try picked("B")], for: .more)
+        model.map(quit)
+        model = nil
+        let next = open(copies(most: most))
+        next.startFresh()
+        await next.take([try picked("C"), try picked("D")], for: .more)
+        #expect(next.clips.count == 1 && next.rejections.map(\.problem) == [.roomAgain] && !next.canMakeRoom && there == ["C.jpeg"])
+        await next.take([try picked("D")], for: .more)
+        #expect(next.rejections.isEmpty && there == ["C.jpeg", "D.jpeg"])
+        quit(next)
+    }
+
+    /// The app before an update is still closing when the new one asks. Whatever that one or a third one tidies up, Undo works.
+    @Test func workGoesOnOnlyWithItsCopiesInHand() async throws {
+        var old: AppModel? = open(copies())
+        await old?.take([try picked("A"), try picked("B")], for: .more)
+        old?.updates.handOver()
+        let next = open(copies())
+        #expect(next.workOfLastTime?.clips.count == 2)
+        next.patienceWithOthers = .milliseconds(300)
+        await next.carryOn()
+        #expect(next.isLastWorkElsewhere && next.isAskingAboutLastTime && next.clips.isEmpty && !next.isOpeningFiles)
+        next.patienceWithOthers = .seconds(20)
+        let going = Task { await next.carryOn() }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(next.isOpeningFiles && next.clips.isEmpty)
+        old?.close()
+        weak let gone = old
+        old = nil
+        try await waitUntil(within: .seconds(10)) { gone == nil }
+        await going.value
+        #expect(next.clips.count == 2 && !next.isLastWorkElsewhere && !next.isAskingAboutLastTime)
+        // The work that is kept does not name it any more.
+        next.remove(next.clips[0])
+        copies().tidy { .init(work: (try? String(contentsOf: self.work, encoding: .utf8)) ?? "") }
+        #expect(there == ["A.jpeg", "B.jpeg"])
+        next.undo()
+        #expect(next.clips.map(\.url.friendlyName) == ["A", "B"] && next.clips.allSatisfy(\.isFileUntouched))
+        quit(next)
+    }
+
     /// Only folders that the app has made are its own to delete.
     @Test func nothingElseInTheFolderIsTouched() async throws {
         let mine = place.appending(path: "Mine"), left = place.appending(path: "\(UUID())/\(UUID())")
@@ -432,7 +667,9 @@ import UniformTypeIdentifiers
         // It does not come.
         await model.take([item("Film", [.quickTimeMovie], .failing(URLError(.notConnectedToInternet)))], for: .again(clip))
         #expect(model.rejections.map(\.problem) == [.offline] && model.troubles.count == 1 && model.clips.count == 1)
-        model.rejections = []
+        model.chooseFromPhotosAgain() // which is still about this clip
+        #expect(model.rejections.isEmpty && model.photosRequest?.id == clip.id)
+        model.photosRequest = nil
         await model.take([item("Film", [.quickTimeMovie], .file(video))], for: .again(clip))
         #expect(model.troubles.isEmpty && model.rejections.isEmpty && model.clips.count == 1 && model.clips[0].keptRanges == marked && there == ["Film.mov"])
         quit(model)

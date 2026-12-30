@@ -150,7 +150,7 @@ private struct LookSheet: View {
                 if model.session.plan.template == .tet, model.music == nil {
                     Text("Tet comes without a song. If you have a Tet song that you like, you can add it under Music.")
                 } else {
-                    Text("This chooses a background, a song, a title and drawings around it. Words you typed and music you chose stay.")
+                    Text("This chooses a background, a song, a title and drawings around it. Words you typed and what you chose under Music stay.")
                 }
             }
             .textStyle(.body).fixedSize(horizontal: false, vertical: true)
@@ -158,7 +158,7 @@ private struct LookSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 14) {
                 ForEach(Look.Backdrop.allCases, id: \.self) { backdrop in
-                    Button { model.changeLook { $0.backdrop = backdrop } } label: {
+                    Button { model.changeLook(decided: [.backdrop]) { $0.backdrop = backdrop } } label: {
                         VStack(spacing: 8) {
                             Sample(picture: picture, backdrop: backdrop).frame(maxHeight: isTight ? 44 : nil)
                             Label { Text(backdrop.shortName) } icon: { if look.backdrop == backdrop { Image(systemName: "checkmark.circle.fill") } }
@@ -198,7 +198,7 @@ private struct LookSheet: View {
 
     /// Nil for doing without.
     private func occasion(_ template: Template?, isTight: Bool) -> some View {
-        let isChosen = model.session.plan.template == template, name = template.map { Text($0.name) } ?? Text("Nothing special")
+        let isChosen = model.session.plan.template == template, name = template.map { Text($0.name) } ?? Text("No template")
         return Button { model.choose(template) } label: {
             VStack(spacing: 8) {
                 Group {
@@ -291,6 +291,8 @@ private struct WordsSheet: View {
     @State private var shown = Place.title
     @State private var title = ""
     @State private var note = ""
+    /// Typing the same words as those of a template makes them the user's own.
+    @State private var isTitleTouched = false
     @State private var neighbors: [Place: CGImage] = [:]
     @State private var card: CGImage?
 
@@ -332,6 +334,7 @@ private struct WordsSheet: View {
             Button("Done") { finish() }.buttonStyle(.big(.primary))
         }
         .onChange(of: typing) { if let typing { shown = typing } }
+        .onChange(of: title) { if title != model.look.title { isTitleTouched = true } }
         .task {
             title = model.look.title
             note = model.look.note
@@ -362,9 +365,9 @@ private struct WordsSheet: View {
         }
     }
 
-    /// Only as long as nothing would be lost by pressing one: the box is empty, or holds one of them.
+    /// Only as long as nothing would be lost by pressing one: the box is empty, or holds one of them or of another template.
     @ViewBuilder private func suggestions(_ all: [String]?, for text: Binding<String>) -> some View {
-        if let all, Look.tidy(text.wrappedValue).isEmpty || all.contains(text.wrappedValue) {
+        if let all, Look.tidy(text.wrappedValue).isEmpty || Template.allCases.contains(where: { ($0.titles + $0.notes).contains(text.wrappedValue) }) {
             Flow(ends: .leading, spacing: 8) {
                 ForEach(all.filter { $0 != text.wrappedValue }, id: \.self) { words in
                     Button { text.wrappedValue = words } label: { Text(verbatim: words) }.buttonStyle(.big()).accessibilityLabel(Text("Write “\(words)”"))
@@ -390,7 +393,7 @@ private struct WordsSheet: View {
             typing = place
             return announce(Self.tooLong(excess))
         }
-        model.changeLook {
+        model.changeLook(decided: isTitleTouched ? [.title] : []) {
             $0.title = Look.tidy(title)
             $0.note = Look.tidy(note)
         }

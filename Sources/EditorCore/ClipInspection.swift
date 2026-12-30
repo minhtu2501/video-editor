@@ -23,6 +23,16 @@ extension Clip {
                   taken: await source.taken, file: file, hasSound: source.audio != nil)
     }
 
+    /// The same for whoever must not wait for good: a disk may never answer, and nobody can wake up who waits for it. `patience` is
+    /// in seconds. A stop is answered within two of them.
+    public static func open(_ url: URL, patience: Double = 60) async throws -> Clip {
+        do {
+            return try await Attempt.result(patience: patience) { _ in try await Clip(at: url) }
+        } catch is Attempt.Stuck {
+            throw Task.isCancelled ? CancellationError() : ClipProblem.stuck
+        }
+    }
+
     /// Whether nothing has happened to the file since it was opened. Does not open it.
     public var isFileUntouched: Bool { file?.isUntouched(at: url) == true && !url.isOnlyOnline }
 

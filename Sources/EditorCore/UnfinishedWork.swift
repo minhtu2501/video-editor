@@ -21,7 +21,7 @@ public final class UnfinishedWork {
     public var name: String?
 
     private nonisolated let file: URL
-    private var folder: URL { file.deletingLastPathComponent() }
+    private nonisolated var folder: URL { file.deletingLastPathComponent() }
     private var lock: Int32 = -1
     /// What was last read or written here. If there is anything else, it is not this one's to replace.
     private var known: Data?
@@ -63,8 +63,33 @@ public final class UnfinishedWork {
         return try read().map { try JSONDecoder().decode(Contents.self, from: $0) }?.plan.music
     }
 
-    /// All of it as it is, to look for names in it even if nobody can make sense of the rest. Like `music` in everything else.
-    public nonisolated func text() throws -> String { try read().map { String(decoding: $0, as: UTF8.self) } ?? "" }
+    /// All of it as it is, to look for names in it even if nobody can make sense of the rest, and with it all that was set aside.
+    /// Like `music` in everything else.
+    public nonisolated func text() throws -> String {
+        // In this order, because what is set aside in between is found the second time.
+        let now = try read().map { String(decoding: $0, as: UTF8.self) } ?? ""
+        return try ([now] + setAsideFiles().map { String(decoding: try Data(contentsOf: $0), as: UTF8.self) }).joined(separator: "\n")
+    }
+
+    /// What nobody works on any more and only waits for somebody who can do something with it: work that was set aside, and with
+    /// `isOver` also that of last time. As far as `isMeant` says so about what it contains, which is nil if it cannot be read.
+    public func leftBehind(isOver: Bool, isMeant: (String?) -> Bool) -> [URL] {
+        guard (try? claim()) != nil else { return [] } // another copy of the app looks after it
+        let all = ((try? setAsideFiles()) ?? []) + (isOver && FileManager.default.fileExists(atPath: file.path) ? [file] : [])
+        return all.filter { isMeant((try? Data(contentsOf: $0)).map { String(decoding: $0, as: UTF8.self) }) }
+    }
+
+    /// Only for what `leftBehind` has found, and only if the user has said so. It is gone for good.
+    public func throwAway(_ those: [URL]) throws {
+        try claim()
+        for each in those {
+            if each == file {
+                guard try isUnreadable || isOurs() else { throw Problem.inUse }
+                (known, isUnreadable) = (nil, false)
+            }
+            do { try FileManager.default.removeItem(at: each) } catch CocoaError.fileNoSuchFile {}
+        }
+    }
 
     public func keep(_ plan: EditPlan) throws {
         try claim()
@@ -116,9 +141,17 @@ public final class UnfinishedWork {
         return there == known
     }
 
+    private nonisolated static let setAsideName = "unfinished-unreadable-"
+    private nonisolated func setAsideFiles() throws -> [URL] {
+        do {
+            return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                .filter { $0.lastPathComponent.hasPrefix(Self.setAsideName) }.map { folder.appending(path: $0.lastPathComponent) }
+        } catch CocoaError.fileReadNoSuchFile { return [] }
+    }
+
     /// Damaged, or from a later version of the app. Somebody may still be able to do something with it.
     private func setAside() throws {
-        let name = "unfinished-unreadable-\(UUID()).json"
+        let name = Self.setAsideName + "\(UUID()).json"
         guard renamex_np(file.path, folder.appending(path: name).path, UInt32(RENAME_EXCL)) == 0 || errno == ENOENT
         else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         isUnreadable = false
