@@ -1,6 +1,6 @@
 # My Video
 
-A small Mac app for people who are not comfortable with computers. Choose some photos and videos, mark the parts of the videos worth keeping while watching them, add music if you like, and save one finished video. It works offline, apart from looking for a new version of itself, and never changes the original files. Unfinished work is kept when the app is closed. The app speaks Vietnamese; English is included for development.
+A small Mac app for people who are not comfortable with computers. Choose some photos and videos, mark the parts of the videos worth keeping while watching them, add music if you like, and save one finished video. It works offline, apart from looking for a new version of itself and from songs the user gets from the internet, and never changes the original files. Unfinished work is kept when the app is closed. The app speaks Vietnamese; English is included for development.
 
 Works on Macs with Apple silicon and macOS 14 or newer. See [docs/plan.md](docs/plan.md) for the product plan.
 
@@ -35,7 +35,7 @@ Both the installer and the app
 
 ## Publish a release
 
-1. Raise `CFBundleShortVersionString` in `Sources/VideoEditor/Resources/Info.plist`, for example to `1.4`, add one to `CFBundleVersion`, and commit. Installed apps only offer a release with a higher number.
+1. Raise `CFBundleShortVersionString` in `Sources/VideoEditor/Resources/Info.plist`, for example to `1.5`, add one to `CFBundleVersion`, and commit. Installed apps only offer a release with a higher number.
 2. Run the tests (see below), then `scripts/release.sh`. It builds the app, checks the zip by the same rules as the installer, and writes the folder `build/release-<version>` with `My-Video.zip` and `My-Video.zip.sha256`. It publishes nothing.
 3. Push the commit, then publish. The tag has to be `v` and the same version number, and the two files have to keep their names.
 
@@ -47,6 +47,21 @@ gh release create "v$version" "build/release-$version/My-Video.zip" "build/relea
 
 From that moment new installations get this version, and installed apps offer it the next time they are started (versions 1.0 and 1.1 up to a day later). Drafts and pre-releases are not offered to anyone.
 
+## What goes through the internet, and when
+
+There are only these requests, all of them to GitHub, encrypted, and without an account, a cookie or a password:
+
+| When | What is asked for | From |
+| --- | --- | --- |
+| at every start of the app | the number of the latest release | `api.github.com` |
+| after **Cập nhật** (Update) | that release, see above | `github.com`, which passes it on to its storage |
+| when the user opens **Thêm nhạc trên mạng** (More Online) in the music window, once until the app is closed; again if there was nothing or if it failed, when they open it again or press **Thử lại** (Try Again) | the list of songs | the same |
+| after **Nghe thử** (Listen), **Dùng bài này** (Use This Song), **Tải lại bài nhạc** (Get It Again) or **Thử lại** at one of these songs, unless it is on this Mac already | that song | the same |
+
+GitHub sees what every website sees: the address of the internet connection, which file is asked for, and the name and version of the app and of parts of macOS, which macOS adds by itself. Nothing is sent about the user, their photos, videos or songs, and nothing is counted. Nobody who stays away from the online songs causes any request about music, not even if a song in unfinished work is missing: the app only says so and offers to get it.
+
+The app has one single function that uses the network, `ReleaseServer.data` in `AppUpdate.swift`. A test goes through choosing, watching, saving and opening unfinished work with an online song that is gone, and makes sure that nothing is asked before the list is opened.
+
 ## Develop
 
 Needs Xcode (tested with 27.3). There is nothing else to install.
@@ -56,6 +71,7 @@ swift build                  # build
 swift test                   # run the tests; they make their own small videos and photos
 scripts/test-scripts.sh      # check installing and packing, in a temporary home folder and without the internet
 scripts/check-music.py       # check the songs that come with the app
+scripts/pack-online-music.sh <songs>   # check and pack the songs that are to go online
 scripts/install.sh           # build the app and put it in ~/Applications
 scripts/build-app.sh         # make build/My Video.app
 open "build/My Video.app"    # run it
@@ -66,7 +82,7 @@ swift scripts/draw-icon.swift Sources/VideoEditor/Resources/AppIcon.icns   # dra
 
 - `Sources/EditorCore`: the engine, without any screens. The edit plan, checking chosen files, joining the kept parts, writing the `.mp4` and saving it safely, keeping unfinished work, and replacing the app with a newer release.
 - `Sources/VideoEditor`: the SwiftUI app. Its texts are in `Resources/Localizable.xcstrings`.
-- In the engine, `Schedule` says when everything is on screen, `Assembly` turns that into tracks (`Lanes`) and `Scene`s, and `Composer` draws every picture of them. `Card` lays out the words. `MusicBed` says when the song plays and how loud it is, and `SongFile` opens songs and listens to how loud they are.
+- In the engine, `Schedule` says when everything is on screen, `Assembly` turns that into tracks (`Lanes`) and `Scene`s, and `Composer` draws every picture of them. `Card` lays out the words. `MusicBed` says when the song plays and how loud it is, `SongFile` opens songs and listens to how loud they are, and `OnlineMusic` gets songs from the internet.
 - `Tests/EditorCoreTests`: save real files and check every decoded picture and the timing of the sound; stop and fail saves on purpose.
 
 ### Larger text
@@ -86,6 +102,32 @@ It is in `Sources/VideoEditor/Resources/Music`: one `.m4a` file per song, and `c
 3. `scripts/check-music.py --write` writes `LICENSES.md` and checks everything.
 
 `scripts/build-app.sh` runs the same check and builds nothing if a record is incomplete, a file is not the one that was verified, or there is a file nobody knows about. A test listens to all of the songs once more.
+
+### Music that the app offers online
+
+It is meant for a GitHub Release of this project that is only for music, with the tag `music-v1`. **As long as there is no such release, or its list is empty, the app says that there are no more songs yet.** Which songs go online is the owner's decision. The rules are the same as above: CC0 only, with a complete record.
+
+The songs are not in the repository. They are prepared in a folder of their own, anywhere else:
+
+1. `scripts/prepare-music.sh <song> <id> <folder>` puts the song there and prints its record. In addition to the above it has the size in bytes and the length in seconds. The mood is one of `gentle`, `happy`, `peaceful`, `nostalgic` and `festive`; the app has the words for them.
+2. Complete the record and add it to `catalog.json` in that folder (`{"songs": [ … ]}`).
+3. `scripts/check-music.py --online <folder> --write` writes `LICENSES.md` there and checks everything.
+4. `scripts/pack-online-music.sh <folder>` checks once more, has the app's own code read the list and listen to every song, and writes `build/online-music` with `music-catalog.json`, `music-licenses.md` and the songs. It publishes nothing.
+
+To publish it for the first time, and to add songs later (the list comes last, so that it never names a song that is not there yet):
+
+```sh
+gh release create music-v1 --latest=false --repo minhtu2501/video-editor --title "Music" --notes "Songs for My Video, all of them CC0" build/online-music/*
+gh release upload music-v1 --clobber --repo minhtu2501/video-editor <new songs> build/online-music/music-licenses.md &&
+    gh release upload music-v1 --clobber --repo minhtu2501/video-editor build/online-music/music-catalog.json
+```
+
+- **`--latest=false` must not be forgotten.** The installer and the updates ask GitHub for the latest release. If that were the one with the music, nobody could install or update the app any more until it is put right.
+- A song that is online never changes. Another recording gets another id, because unfinished work remembers a song with its checksum. A song that is taken off the list should stay in the release for the same reason, unless it has to go.
+
+What protects the user: only this address and GitHub's own storage, as for updates. The list may have 500 kB. An entry that is not right makes the whole list count as unreachable. A song may have exactly the size that the list says, at most 15 MB, and is only used if its checksum is right and the app has listened to all of it, like to a song of the user's own; how loud it is played comes from that, not from the list. If nothing arrives for 20 seconds (or less than 4 kB), or if it takes longer than 10 minutes, the app gives up and says that the internet is too slow. The list has no checksum of its own, so, as with updates, none of this protects against someone who gets into the GitHub account.
+
+Songs that were listened to or used stay in `~/Library/Application Support/com.minhtu2501.video-editor/Online Music`, each named after its checksum, which is compared every time before it is used. All of them together may take 150 MB. Before a new one gets in, those go that were not used for the longest time, but never the one in the video, the one that is playing, or the one in the unfinished work that is kept, even if another open copy of the app keeps it.
 
 ### How the music is mixed
 
@@ -122,6 +164,7 @@ In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: 
 - A file that cannot be read, for example because it is damaged or from a later version of the app, is never replaced. The app says so, and renames it to `unfinished-unreadable-….json` once something new is chosen.
 - For each photo and video it also notes a checksum, for large files of parts of the file. Only that decides whether it is still the same one, wherever it is and whatever its date. If another video has the name by now, its marks are dropped, the whole video is kept, and the app says so. If it is another photo, the app names it and neither shows nor saves it until the user has chosen a photo again.
 - The same goes for a song of the user's own. If it is gone or another one by now, the app says so where the video is watched, and does not play or save it until the user has chosen a song again, or none.
+- Of a song from the internet it notes everything that is needed to get it once more: id, titles, size and checksum. If its file is gone, the app says so in the same place, with a button that gets it again.
 - A file that is only stored online is refused before anything is read, because reading it would wait for a download. The app names it and shows how to get it.
 - To avoid reading every file each time, the app first looks at what the disk says about it: which file it is, its size, its date, and when anything about it last changed. Only if one of these is different does it compare the checksum.
 

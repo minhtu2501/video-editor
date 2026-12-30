@@ -2,7 +2,7 @@
 
 ## 1. Product, Installation & User Flow
 
-A self-contained Mac app built for **older, non-technical people** on **Apple Silicon Macs (M1 and newer, macOS 14+)**. **Once the app is on their Mac, users can edit and save videos already there without internet** (only updates need it)—no Terminal, no separate downloads, no developer tools, no accounts, and no settings screens in the app.
+A self-contained Mac app built for **older, non-technical people** on **Apple Silicon Macs (M1 and newer, macOS 14+)**. **Once the app is on their Mac, users can edit and save videos already there without internet** (only updates and more songs need it)—no Terminal, no separate downloads, no developer tools, no accounts, and no settings screens in the app.
 
 ### Chosen Installation Path: One `curl` Command and Updates From Inside the App, Without an Apple Developer Account (Decided)
 
@@ -56,6 +56,12 @@ The first release uses **visual selection by watching**—no written scripts, no
   - The user's own song is used as soon as it is chosen, because nobody chooses a file without wanting it. Songs that are locked by a music app, damaged, only stored online or just a short sound are turned down in plain words. The sheet says that Facebook and YouTube may silence well-known songs.
   - If the song is moved or changed later, the app says so where the video is watched, with **Choose Music** and **No Music**. Everything else stays, and the song is taken back once its file is where it was.
   - Built-in songs are CC0 only, so no name ever has to be shown in the video. Every song has a complete record of where it comes from, and the app cannot be built without it (see the README). There are five, each named after its mood: Gentle Piano, Warm Guitar, Happy Day, Sweet Memories and Festive. A sixth, Peaceful Morning, was left out: the page offers it under CC0, but the file on it names another author and title.
+- **More songs from the internet (1.5)**: a third choice in the same sheet, **More Online**. The songs come from a list that this project itself puts on GitHub, CC0 only. No other service is searched, and nobody needs an account.
+  - Nothing is asked of the internet before the user opens it (see the README for all that goes through the internet, and when).
+  - Songs can be narrowed down by mood: **Gentle**, **Happy**, **Peaceful**, **Nostalgic**, **Festive**. **Listen** and **Use This Song** are the same as for the built-in ones. If the song is not on this Mac yet, it comes first, with a bar that shows how far it is, and **Stop** in the place of **Listen**.
+  - Without a connection, with a very slow one, or if a song arrives damaged, the app says so in one calm sentence, with **Try Again**, and reminds of the built-in music.
+  - A song that was listened to or used stays on this Mac, so the video can be watched and saved later without a connection. If it is gone all the same, the app says so where the video is watched, with **Get It Again**, **Choose Music** and **No Music**.
+  - No songs are online yet. Until the owner has decided which ones, it says that there are no more songs yet.
 - **Why this fits v1**: 100% offline, tiny app size, instant on any Apple Silicon Mac, works identically on talking and silent family/travel videos, and produces zero AI-cutting surprises.
 - **Later possibilities (out of v1 scope)**: Transcript-based cutting, written-script matching, or natural-language editing could be explored in a future version only if users later ask for them.
 
@@ -115,7 +121,7 @@ The **app's own copy** (every app button, label, and error message) uses warm, e
      - *First uncoached older-adult acceptance trial*: Observe 1–2 representative older adults install, select, mark (including two separated moments and Undo), preview, save, and reopen their finished edit using original local phone/Mac clips without coaching, and confirm calm recovery on an unreadable (or iCloud-only Photos) file without losing the edit.
 
 3. **M3 — One-Tap Polish & Observed Needs *(Post-v1, if prioritized)***
-   - **Delivers**: Only features confirmed useful after M1–M2, and Redo only if observed needed. Drag-and-drop and autosave came with 1.1, after the first user trial, and backgrounds, fades, words, movement in photos and silent clips with 1.3, at the owner's wish. Background music came with 1.4. A list of more music to fetch from the internet is planned for 1.5.
+   - **Delivers**: Only features confirmed useful after M1–M2, and Redo only if observed needed. Drag-and-drop and autosave came with 1.1, after the first user trial, and backgrounds, fades, words, movement in photos and silent clips with 1.3, at the owner's wish. Background music came with 1.4. More music from the internet came with 1.5; which songs it offers is still to be decided.
    - **Verification**: Automated tests for each added feature plus usability check confirming single plain controls with Undo and zero technical parameters.
 
 4. **M4 — Optional Wider Trial & Copy Refinement**
