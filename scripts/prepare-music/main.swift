@@ -39,7 +39,7 @@ func listen(to sound: SoundTrack) throws -> (level: Double, peak: Double, heard:
         }
     }
     guard let level = loudness.level, let first, let last = tenths.lastIndex(where: { $0 > level - 20 }) else { throw SongProblem.unreadable }
-    return (level, loudness.peak, max(first - 480, 0)..<(last + 1) * 4800)
+    return (level, loudness.peak, max(first - 480, 0)..<(last == tenths.count - 1 ? count : (last + 1) * 4800))
 }
 
 struct Different: Error, CustomStringConvertible { let description: String }
