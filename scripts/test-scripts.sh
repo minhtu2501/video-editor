@@ -35,7 +35,8 @@ zip="$release/My-Video.zip"
 failures=0
 
 # Runs a script with the temporary home, and with the commands in $box/broken failing.
-try() { HOME="$box/home" PATH="$box/broken:$PATH" "$@" >"$box/log" 2>&1; }
+# Python would keep notes of its own in the home folder.
+try() { HOME="$box/home" PYTHONDONTWRITEBYTECODE=1 PATH="$box/broken:$PATH" "$@" >"$box/log" 2>&1; }
 check() {
     if eval "$2" && ! grep -q "unbound variable\|syntax error" "$box/log"; then echo "ok    $1"; else echo "FAIL  $1"; sed 's/^/      /' "$box/log"; failures=$((failures + 1)); fi
 }
