@@ -54,7 +54,7 @@ private struct StepBar: View {
             .accessibilityElement(children: .contain)
             Spacer(minLength: 0)
             // Only where there is something it could undo.
-            if model.step <= .pick, !model.clips.isEmpty, !model.isAskingAboutLastTime {
+            if model.step <= .preview, !model.clips.isEmpty, !model.isAskingAboutLastTime {
                 Button { model.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
                     .buttonStyle(.big())
                     .disabled(!model.canUndo)

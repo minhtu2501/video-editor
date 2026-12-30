@@ -78,9 +78,10 @@ final class AppModel {
     var currentIndex: Int? { videos.firstIndex { $0.id == currentClipID } }
     /// The place in the list, counting photos and videos alike.
     func number(of id: Clip.ID) -> Int { (clips.firstIndex { $0.id == id } ?? 0) + 1 }
-    var canEdit: Bool { (step == .choose || step == .pick) && !isOpeningFiles && !updates.isBusy && !isAskingAboutLastTime }
+    var canEdit: Bool { (step == .choose || step == .pick) && !isBusy }
+    private var isBusy: Bool { isOpeningFiles || updates.isBusy || isAskingAboutLastTime }
     var isAskingAboutLastTime: Bool { workOfLastTime != nil || isLastWorkUnreadable }
-    var canUndo: Bool { canEdit && session.canUndo }
+    var canUndo: Bool { step != .save && !isBusy && !isFinishing && session.canUndo }
     var isSaving: Bool { if case .working = saving { true } else { false } }
     private var isFinished: Bool { clips.isEmpty || saved.map { $0.plan == session.plan && $0.name == typedName } == true }
     /// Whether closing now would lose something.
@@ -150,13 +151,24 @@ final class AppModel {
         if let photo = session.plan[photo.id] { announce(String(localized: "Shown for \(photo.duration.inWords)")) }
     }
 
+    /// Goes to where the change was made, so the user sees what was undone.
     func undo() {
         guard canUndo else { return }
-        let changed = session.undo()
-        guard step == .pick else { return }
-        // Go to the clip that changed, so the user sees what was undone.
+        let isAboutLook = session.undoesLook, changed = session.undo()
+        if isAboutLook {
+            if step == .preview { watchAgain() } else { show(.preview) }
+            return announce(String(localized: "The change is undone."))
+        }
+        guard step != .choose else { return }
         if let changed, let video = videos.first(where: { $0.id == changed }) {
-            if video.id != currentClipID { showClip(video.id) }
+            if step == .preview {
+                currentClipID = video.id
+                show(.pick)
+            } else if video.id != currentClipID {
+                showClip(video.id)
+            } else {
+                player.isMuted = video.isMuted
+            }
         } else {
             show(.choose)
         }
@@ -172,6 +184,13 @@ final class AppModel {
     func remove(_ moment: Moment) {
         changeCurrentClip { $0.moments.removeAll { $0.id == moment.id } }
         if currentClip?.isKeptInFull == true { announce(String(localized: "Whole video kept")) }
+    }
+
+    /// Heard at once, or not any more.
+    func setMuted(_ isMuted: Bool) {
+        changeCurrentClip { $0.isMuted = isMuted }
+        player.isMuted = isMuted
+        announce(isMuted ? String(localized: "Sound off") : String(localized: "Sound on"))
     }
 
     func canShift(_ edge: Clip.Edge, of moment: Moment, by seconds: Int) -> Bool {
@@ -212,6 +231,22 @@ final class AppModel {
         }
     }
 
+    // MARK: How the video looks
+
+    var look: Look { session.plan.look }
+
+    /// While one of the sheets for it is open. The menus have to wait for that.
+    var isFinishing = false
+
+    /// The preview shows it as soon as it is seen again, see `watchAgain`.
+    func changeLook(_ body: (inout Look) -> Void) { session.change { body(&$0.look) } }
+
+    /// After something about the look has changed, or was looked at and left alone. Stays about where it was.
+    func watchAgain() {
+        guard step == .preview, player.plan != session.plan else { return }
+        player.load(session.plan, at: player.time)
+    }
+
     /// Only back to what is done already. Going on is what the large button of each screen is for.
     func canGoBack(to earlier: Step) -> Bool {
         isDone(earlier) && !isSaving && !isOpeningFiles && !updates.isBusy && (!hasFileStoppedSaving || earlier == .choose)
@@ -238,7 +273,11 @@ final class AppModel {
         guard var whole = session.plan[id] else { return }
         currentClipID = id
         whole.moments = []
+        // The player leaves the sound away, so that it can come back at once.
+        let isMuted = whole.isMuted
+        whole.isMuted = false
         player.load([whole])
+        player.isMuted = isMuted
     }
 
     func showNeighbor(_ offset: Int) {

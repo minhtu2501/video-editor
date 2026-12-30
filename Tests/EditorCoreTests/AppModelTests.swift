@@ -379,6 +379,63 @@ import Testing
         #expect(model.step == .pick)
     }
 
+    /// One press, heard at once. The preview and the saved video leave the sound away, see `LookTests`.
+    @Test func aClipIsMutedWhereItIsWatched() async throws {
+        let model = AppModel(), player = model.player
+        await model.open([try await Fixture(frames: 30, sound: .init()).write(in: folder)])
+        await model.open([try await Fixture(frames: 30).write(in: folder)])
+        #expect(model.clips.map(\.hasSound) == [true, false]) // the second gets no such button
+        let first = model.clips[0].id
+        model.show(.pick)
+        model.setMuted(true)
+        #expect(model.currentClip?.isMuted == true && player.isMuted)
+        model.showClip(model.clips[1].id)
+        #expect(!player.isMuted)
+        model.undo() // shows the clip it is about
+        #expect(model.currentClip?.id == first && model.currentClip?.isMuted == false && !player.isMuted)
+        // The player as a whole is never silent on the watch step, only the parts of that clip are.
+        model.setMuted(true)
+        model.show(.preview)
+        #expect(!player.isMuted)
+        model.undo()
+        #expect(model.step == .pick && model.currentClip?.id == first && !player.isMuted)
+    }
+
+    /// The preview shows every change of the look, goes on where it was, and Undo works there, too.
+    @Test func theLookIsChangedAndUndoneWhileWatching() async throws {
+        let model = AppModel(), player = model.player
+        await model.open([try Fixture().writePhoto(in: folder), try Fixture().writePhoto(in: folder)])
+        model.show(.preview)
+        try await waitUntilReady(player)
+        #expect(player.duration.seconds == 9.5)
+        player.seek(to: CMTime(value: 7, timescale: 1))
+        model.watchAgain() // nothing has changed
+        #expect(player.state == .ready)
+        model.changeLook { $0.title = "Tết" }
+        model.watchAgain()
+        #expect(player.state == .loading)
+        try await waitUntilReady(player)
+        #expect(player.duration.seconds == 12.5 && player.pieces.first?.content == .title)
+        #expect(player.time.seconds == 7)
+        model.undo()
+        try await waitUntilReady(player)
+        #expect(player.duration.seconds == 9.5 && model.step == .preview && model.look == Look())
+        // From anywhere else, it goes to where the look is seen.
+        model.changeLook { $0.backdrop = .cream }
+        model.goBackAndChange()
+        model.undo()
+        #expect(model.step == .preview && model.look.backdrop == .soft)
+        // Undo never works while saving.
+        model.changeLook { $0.hasFades = false }
+        model.saver = { plan, _, _ in
+            #expect(!plan.look.hasFades) // what was watched is what is saved
+            throw SaveProblem.failed
+        }
+        _ = try startSaving(model)
+        #expect(!model.canUndo)
+        while model.isSaving { await Task.yield() }
+    }
+
     @Test func afterAFileStoppedSavingOnlyTheListIsLeft() async throws {
         let model = try await modelWithOneVideo(frames: 30)
         try FileManager.default.removeItem(at: model.clips[0].url)

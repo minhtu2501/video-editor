@@ -177,6 +177,20 @@ private struct KeptParts: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        .safeAreaInset(edge: .bottom, spacing: 10) { sound }
+    }
+
+    /// For the whole video, whatever is kept of it. Not there if it never had any.
+    @ViewBuilder private var sound: some View {
+        if clip.hasSound == true {
+            VStack(alignment: .leading, spacing: 8) {
+                if clip.isMuted { SoundOff() }
+                Button { model.setMuted(!clip.isMuted) } label: {
+                    Label(clip.isMuted ? "Turn the Sound Back On" : "Turn Off the Sound", systemImage: clip.isMuted ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                }
+                .buttonStyle(.big(fillsWidth: true))
+            }
+        }
     }
 
     private func card(for moment: Moment, number: Int) -> some View {

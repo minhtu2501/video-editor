@@ -104,6 +104,23 @@
         }
       }
     },
+    "Add a Title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a Title"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thêm tiêu đề"
+          }
+        }
+      }
+    },
     "Adjust Start and End" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -236,6 +253,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Về danh sách"
+          }
+        }
+      }
+    },
+    "Behind photos and videos that do not fill the picture:" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Behind photos and videos that do not fill the picture:"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phần nền phía sau ảnh và video không lấp đầy khung hình:"
+          }
+        }
+      }
+    },
+    "Black" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Black"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đen"
+          }
+        }
+      }
+    },
+    "Black background" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Black background"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nền đen"
           }
         }
       }
@@ -512,6 +580,91 @@
         }
       }
     },
+    "Closing words: “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closing words: “%@”"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lời kết: “%@”"
+          }
+        }
+      }
+    },
+    "Cream" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cream"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Màu kem"
+          }
+        }
+      }
+    },
+    "Cream background" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cream background"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nền màu kem"
+          }
+        }
+      }
+    },
+    "Dark" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dark"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tối"
+          }
+        }
+      }
+    },
+    "Dark background" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dark background"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nền tối"
+          }
+        }
+      }
+    },
     "Do you want to carry on with your last video?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -546,6 +699,23 @@
         }
       }
     },
+    "Done" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xong"
+          }
+        }
+      }
+    },
     "Drag" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -559,6 +729,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kéo"
+          }
+        }
+      }
+    },
+    "Each one turns gently into the next instead of jumping." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each one turns gently into the next instead of jumping."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ảnh và video hòa dần vào nhau, không chuyển đột ngột."
           }
         }
       }
@@ -733,6 +920,23 @@
         }
       }
     },
+    "Gentle movement in photos" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gentle movement in photos"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ảnh chuyển động nhẹ"
+          }
+        }
+      }
+    },
     "Getting your video ready to watch…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -814,6 +1018,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Đã xong một nửa."
+          }
+        }
+      }
+    },
+    "How your video looks" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How your video looks"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video trông như thế nào"
           }
         }
       }
@@ -1073,6 +1294,23 @@
         }
       }
     },
+    "Leave a box empty if you do not want any words there." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave a box empty if you do not want any words there."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nếu không muốn có chữ ở chỗ nào, hãy để trống ô đó."
+          }
+        }
+      }
+    },
     "Longer" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1086,6 +1324,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lâu hơn"
+          }
+        }
+      }
+    },
+    "Look: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Look: %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khung hình: %@"
           }
         }
       }
@@ -1362,6 +1617,40 @@
         }
       }
     },
+    "Off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tắt"
+          }
+        }
+      }
+    },
+    "On" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang bật"
+          }
+        }
+      }
+    },
     "One of your photos or videos cannot be used. Go back to the list to see which one." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1600,6 +1889,23 @@
         }
       }
     },
+    "Photos slowly come a little closer while they are shown." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos slowly come a little closer while they are shown."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ảnh từ từ lớn lên một chút trong lúc được chiếu."
+          }
+        }
+      }
+    },
     "Pick the Parts" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1834,6 +2140,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bỏ ra"
+          }
+        }
+      }
+    },
+    "Remove the Words" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the Words"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa hết chữ"
           }
         }
       }
@@ -2178,6 +2501,57 @@
         }
       }
     },
+    "Soft" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soft"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mờ"
+          }
+        }
+      }
+    },
+    "Soft background" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soft background"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nền mờ"
+          }
+        }
+      }
+    },
+    "Soft changes between photos and videos" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soft changes between photos and videos"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chuyển cảnh êm dịu"
+          }
+        }
+      }
+    },
     "Some of your photos or videos need a look" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2259,6 +2633,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Xếp theo tên"
+          }
+        }
+      }
+    },
+    "Sound off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sound off"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã tắt tiếng"
+          }
+        }
+      }
+    },
+    "Sound on" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sound on"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã bật tiếng"
           }
         }
       }
@@ -2446,6 +2854,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chưa cập nhật được ứng dụng"
+          }
+        }
+      }
+    },
+    "The change is undone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The change is undone."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã hoàn tác thay đổi."
           }
         }
       }
@@ -2722,6 +3147,40 @@
         }
       }
     },
+    "Title at the start" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Title at the start"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiêu đề ở đầu video"
+          }
+        }
+      }
+    },
+    "Title: “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Title: “%@”"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiêu đề: “%@”"
+          }
+        }
+      }
+    },
     "To keep only the best parts, play the video and press “Keep From Here” when a good part starts." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2769,6 +3228,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Thử lại"
+          }
+        }
+      }
+    },
+    "Turn Off the Sound" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn Off the Sound"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tắt tiếng video này"
+          }
+        }
+      }
+    },
+    "Turn the Sound Back On" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn the Sound Back On"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bật lại tiếng"
           }
         }
       }
@@ -3024,6 +3517,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Giữ cả video"
+          }
+        }
+      }
+    },
+    "Words at the end" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Words at the end"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lời kết ở cuối video"
+          }
+        }
+      }
+    },
+    "Words at the start and at the end" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Words at the start and at the end"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lời mở đầu và lời kết"
           }
         }
       }

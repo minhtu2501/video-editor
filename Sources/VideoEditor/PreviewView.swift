@@ -11,8 +11,7 @@ struct PreviewView: View {
         VStack(spacing: 0) {
             Fitting {
                 VStack(spacing: gap) {
-                    (part ?? Text(verbatim: " ")).textStyle(.heading).lineLimit(1).truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if player.hasFailed { PartName(part: Text(verbatim: " ")) } else { FinishBar(part: part ?? Text(verbatim: " ")) }
                     PlayerScreen(loadingMessage: "Getting your video ready to watch…")
                     if !player.hasFailed { // then they would do nothing, and what went wrong needs the room
                         SeekBar(duration: player.duration, part: part) { width in
@@ -58,9 +57,17 @@ struct PreviewView: View {
 
     private var part: Text? {
         let player = model.player
-        guard player.state == .ready, player.pieces.indices.contains(player.currentPiece),
-              let clip = model.clips.first(where: { $0.id == player.pieces[player.currentPiece].clip }) else { return nil }
-        return Text("Part \(player.currentPiece + 1) of \(player.pieces.count): \(clip.url.friendlyName)")
+        guard player.state == .ready, player.pieces.indices.contains(player.currentPiece) else { return nil }
+        let shown = player.pieces[player.currentPiece]
+        switch shown.content {
+        case .title: return Text("Title at the start")
+        case .note: return Text("Words at the end")
+        case .part(let id):
+            guard let clip = model.clips.first(where: { $0.id == id }) else { return nil }
+            // The words are not counted.
+            let parts = player.pieces.filter { $0.clip != nil }, number = parts.prefix { $0.start <= shown.start }.count
+            return Text("Part \(number) of \(parts.count): \(clip.url.friendlyName)")
+        }
     }
 }
 
@@ -77,14 +84,9 @@ struct NameAndFolder: View {
                 Text("Name of the video").textStyle(.label).fixedSize()
                     .accessibilityHidden(true)
                 TextField("Name of the video", text: $model.name, prompt: Text(verbatim: model.suggestedName))
-                    .textFieldStyle(.plain)
-                    .labelsHidden()
-                    .textStyle(.body)
+                    .bigField(isTyping: isTyping)
                     .focused($isTyping)
                     .onSubmit { isTyping = false }
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Palette.surface.color, in: .rect(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder((isTyping ? Palette.ink : Palette.edge).color, lineWidth: isTyping ? 3 : 1.5))
                     .frame(minWidth: 200)
                 Button { model.chooseFolder() } label: { Label("Choose Another Folder", systemImage: "folder") }
                     .buttonStyle(.big())

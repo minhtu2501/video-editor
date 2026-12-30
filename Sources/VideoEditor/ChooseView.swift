@@ -294,6 +294,7 @@ private struct ClipCard: View {
                     } else {
                         Text(clip.duration.inWords).textStyle(.body)
                         KeptSummary(clip: clip)
+                        if clip.isMuted { SoundOff() }
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -366,6 +367,10 @@ private struct ClipCard: View {
         }
         .buttonStyle(.big())
     }
+}
+
+struct SoundOff: View {
+    var body: some View { Label("Sound off", systemImage: "speaker.slash.fill").textStyle(.label) }
 }
 
 /// "Whole clip kept" or how much of the clip is kept.

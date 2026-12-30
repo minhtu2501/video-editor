@@ -47,7 +47,7 @@ struct VideoEditorApp: App {
             CommandGroup(replacing: .saveItem) {
                 Button("Save Finished Video") { model.save() }
                     .keyboardShortcut("s")
-                    .disabled(model.step != .preview || model.player.state != .ready)
+                    .disabled(model.step != .preview || model.player.state != .ready || model.isFinishing)
             }
             CommandGroup(replacing: .undoRedo) {
                 Button("Undo") { model.undo() }
