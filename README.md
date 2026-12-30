@@ -65,6 +65,7 @@ swift scripts/draw-icon.swift Sources/VideoEditor/Resources/AppIcon.icns   # dra
 
 - `Sources/EditorCore`: the engine, without any screens. The edit plan, checking chosen files, joining the kept parts, writing the `.mp4` and saving it safely, keeping unfinished work, and replacing the app with a newer release.
 - `Sources/VideoEditor`: the SwiftUI app. Its texts are in `Resources/Localizable.xcstrings`.
+- In the engine, `Schedule` says when everything is on screen, `Assembly` turns that into tracks (`Lanes`) and `Scene`s, and `Composer` draws every picture of them. `Card` lays out the words.
 - `Tests/EditorCoreTests`: save real files and check every decoded picture and the timing of the sound; stop and fail saves on purpose.
 
 ### Larger text
@@ -91,7 +92,7 @@ Side by side at twice the size, the saved trial video only differs from the larg
 
 ### Where unfinished work is kept
 
-In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: which files were chosen, in which order, which parts are kept, and the name of the video if the user typed one. It never holds a photo or video. The file is written after every change and goes away once the video is saved.
+In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: which files were chosen, in which order, which parts are kept, which clips are silent, how the video looks with its words, and the name of the video if the user typed one. What version 1.2 or earlier has written says nothing about the look, so that work goes on with what a new video would have. It never holds a photo or video. The file is written after every change and goes away once the video is saved.
 
 - Only one open copy of the app uses it, the first one. A second one says in its list that the choices cannot be kept, and asks before it closes. Before an update opens the new version, the old one lets go of the file.
 - A file that cannot be read, for example because it is damaged or from a later version of the app, is never replaced. The app says so, and renames it to `unfinished-unreadable-….json` once something new is chosen.
@@ -102,6 +103,8 @@ In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: 
 ### Why the engine draws the pictures itself
 
 `Composer` turns, fits and colours every picture for preview and saving alike. The compositor of AVFoundation would do, but on macOS 27.3 it left the first picture after each change of clip unconverted whenever HDR was involved, which showed as a flash. It also has no way to show a photo without first making a movie of it.
+
+Backgrounds, fades, the movement in photos and the words are drawn there, too, picture by picture, from nothing but the plan and the moment. That is why the preview shows what will be saved. Where one part turns into the next, both are needed at once, so there and only there the tracks change to a second pair; without fades a video has one track for pictures and one for sound, as before. The blurred background is made at a quarter of the size, which looks the same and is much faster.
 
 ### Why the engine writes the file itself
 
