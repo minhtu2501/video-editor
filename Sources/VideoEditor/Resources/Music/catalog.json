@@ -1,3 +1,119 @@
 {
-  "songs": []
+  "songs": [
+    {
+      "id": "gentle-piano",
+      "title": {
+        "en": "Gentle Piano",
+        "vi": "Piano nhẹ nhàng"
+      },
+      "mood": {
+        "en": "For photos, grandchildren and quiet moments",
+        "vi": "Hợp với ảnh, con cháu và những phút giây êm đềm"
+      },
+      "author": "Kistol",
+      "work": "Bluebonnet",
+      "licence": "CC0 1.0 Universal",
+      "licenceURL": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source": "https://opengameart.org/content/bluebonnet",
+      "archive": "https://web.archive.org/web/20261216100043/https://opengameart.org/content/bluebonnet",
+      "download": "https://opengameart.org/sites/default/files/bluebonnet_in_b_major_0.wav",
+      "downloadSHA256": "78efdda0a68fd7cf7029cb991a2a82c1d20dbc5bb821f9cbc2306f92eade33d9",
+      "verified": "2026-12-30",
+      "loudness": -19.8,
+      "peak": 0.68,
+      "sha256": "c162c8bb76badbf856ad036f8e9e62c4a239feb9e8346c428a9f22ca73f7dd65"
+    },
+    {
+      "id": "warm-guitar",
+      "title": {
+        "en": "Warm Guitar",
+        "vi": "Guitar ấm áp"
+      },
+      "mood": {
+        "en": "For the beach, the countryside and trips",
+        "vi": "Hợp với biển, đồng quê và những chuyến đi"
+      },
+      "author": "Komiku (Loyalty Freak Music)",
+      "work": "Balance",
+      "licence": "CC0 1.0 Universal",
+      "licenceURL": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source": "https://opengameart.org/content/balance-0",
+      "archive": "https://web.archive.org/web/20261128210756/https://opengameart.org/content/balance-0",
+      "download": "https://opengameart.org/sites/default/files/Komiku%20-%20It%27s%20time%20for%20adventure%20vol%202%20-%2001%20Balance_0.mp3",
+      "downloadSHA256": "0d3bec33aa5515a8c536962160da1c3c953be250c269bec432b5460d0e6019e1",
+      "verified": "2026-12-30",
+      "loudness": -18.6,
+      "peak": 0.98,
+      "sha256": "c6acd8bfcd8ea6b902f69ce6cd69cecd74a8d79690822b542d897c939829c368"
+    },
+    {
+      "id": "happy-day",
+      "title": {
+        "en": "Happy Day",
+        "vi": "Ngày vui"
+      },
+      "mood": {
+        "en": "For birthdays, get-togethers and children playing",
+        "vi": "Hợp với sinh nhật, họp mặt và trẻ nhỏ vui chơi"
+      },
+      "author": "KarateStudios",
+      "work": "Seaside Village",
+      "licence": "CC0 1.0 Universal",
+      "licenceURL": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source": "https://opengameart.org/content/seaside-village",
+      "archive": "https://web.archive.org/web/20260905091344/https://opengameart.org/content/seaside-village",
+      "download": "https://opengameart.org/sites/default/files/Sea%20side%20Village.flac",
+      "downloadSHA256": "378b391fa848e298b247aa495391b066a0fced8198eaa6666c95c08723a15745",
+      "verified": "2026-12-30",
+      "loudness": -15.1,
+      "peak": 0.96,
+      "sha256": "60978ee147270433c616bf185709020b6185106d82cb34c4eb6db01f45df8c98"
+    },
+    {
+      "id": "sweet-memories",
+      "title": {
+        "en": "Sweet Memories",
+        "vi": "Kỷ niệm đẹp"
+      },
+      "mood": {
+        "en": "For old family photos and anniversaries",
+        "vi": "Hợp với ảnh gia đình ngày xưa và ngày kỷ niệm"
+      },
+      "author": "Kistol",
+      "work": "Snowfall",
+      "licence": "CC0 1.0 Universal",
+      "licenceURL": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source": "https://opengameart.org/content/snowfall",
+      "archive": "https://web.archive.org/web/20261223144810/https://opengameart.org/content/snowfall",
+      "download": "https://opengameart.org/sites/default/files/Snowfall_0.ogg",
+      "downloadSHA256": "76c3e85ea456057fa4a0314b64e2f7ef583d98bf94f0c44641b899d0f52da82a",
+      "verified": "2026-12-30",
+      "loudness": -20.2,
+      "peak": 0.45,
+      "sha256": "007e6da82799a36351c299b4d988ad2c69c7e5341848608f6ba72c58a59f599d"
+    },
+    {
+      "id": "festive",
+      "title": {
+        "en": "Festive",
+        "vi": "Không khí lễ Tết"
+      },
+      "mood": {
+        "en": "For holidays, reunions and celebrations",
+        "vi": "Hợp với lễ Tết, đoàn viên và tiệc mừng"
+      },
+      "author": "RandomMind",
+      "work": "Medieval: King's Feast",
+      "licence": "CC0 1.0 Universal",
+      "licenceURL": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source": "https://opengameart.org/content/medieval-kings-feast",
+      "archive": "https://web.archive.org/web/20261212012905/https://opengameart.org/content/medieval-kings-feast",
+      "download": "https://opengameart.org/sites/default/files/Kings_Feast_0.mp3",
+      "downloadSHA256": "62be996d03d996fb72e2d395613ca3c83851b889fca1b13ecd6bba730ce72a34",
+      "verified": "2026-12-30",
+      "loudness": -14.1,
+      "peak": 1.02,
+      "sha256": "deda7234c2502f80004897f0ec344bcfa0d78386a32b3d5ac2506aaccb72d953"
+    }
+  ]
 }
