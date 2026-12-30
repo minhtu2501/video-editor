@@ -49,6 +49,7 @@ struct SongFile {
         if (try? await asset.load(.hasProtectedContent)) ?? (url.pathExtension.lowercased() == "m4p") { throw SongProblem.protected }
         guard let track = try await SourceTracks.mainTrack(of: .audio, in: asset),
               let range = try await SourceTracks.presentedRange(of: track) else { throw SongProblem.unreadable }
+        _ = try await track.load(.formatDescriptions) // for `SoundTrack.edge`
         sound = SoundTrack(asset: asset, track: track, range: Assembly.onSoundClock(range, isInside: true))
         guard sound.range.duration >= Self.shortest else { throw SongProblem.tooShort }
     }
@@ -62,8 +63,8 @@ struct SoundTrack: @unchecked Sendable {
     let range: CMTimeRange
 
     /// Hands over everything in it, as saving would get it: 48,000 times a second one sample for the left and one for the
-    /// right. Until `body` says that it has heard enough. Blocks its thread.
-    func read(_ body: ([Float]) throws -> Bool) throws {
+    /// right, and where on that clock they belong, counted from the start of `range`. Blocks its thread.
+    private func read(_ body: ([Float], Int) throws -> Void) throws {
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: MovieWriter.sampleRate, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 32,
@@ -73,31 +74,75 @@ struct SoundTrack: @unchecked Sendable {
         guard reader.startReading() else { throw reader.error ?? SaveProblem.failed }
         while let sample = output.copyNextSampleBuffer() {
             let samples = try sample.dataBuffer?.dataBytes().withUnsafeBytes { Array($0.bindMemory(to: Float.self)) } ?? []
-            guard try body(samples) else { return reader.cancelReading() }
+            guard !samples.isEmpty else { continue }
+            try body(samples, Self.place(of: sample.presentationTimeStamp - range.start))
         }
-        if reader.status == .failed { throw reader.error ?? SaveProblem.failed }
+        guard reader.status == .completed else { throw reader.error ?? SaveProblem.failed }
     }
 
-    /// macOS may stop early without calling it an error. This little is just how the ends of compressed songs are counted.
-    static let slack = MovieWriter.sampleRate / 5
+    private static func place(of time: CMTime) -> Int { Int(time.convertScale(CMTimeScale(MovieWriter.sampleRate), method: .default).value) }
 
-    /// All of it, or an error.
+    /// How many samples may be missing at either end, because the ends are counted in different ways. Compressed sound comes in
+    /// packets, and what the first or last one holds is not always all meant to be heard. Changing the number of samples a second
+    /// costs a few more.
+    var edge: Int {
+        let format: AudioStreamBasicDescription? = if case .loaded(let formats) = track.status(of: .formatDescriptions) { formats.first?.audioStreamBasicDescription } else { nil }
+        if format?.mFormatID == kAudioFormatLinearPCM { return 64 }
+        // Where packets differ, the file does not say how long they are. These are the longest that are usual.
+        let packet = format.map(\.mFramesPerPacket).flatMap { $0 > 0 ? min($0, 4096) : nil } ?? 4096
+        return 64 + Int((Double(packet) * Double(MovieWriter.sampleRate) / max(format?.mSampleRate ?? 0, 8000)).rounded(.up))
+    }
+
+    /// All of it in one piece, or an error. macOS may stop early, or leave something out, without calling it one.
     func readAll(_ body: ([Float]) throws -> Void) throws {
-        var count = 0
-        try read { samples in
-            guard samples.allSatisfy(\.isFinite) else { throw SongProblem.unreadable }
-            count += samples.count / 2
+        var coverage = Coverage(count: Self.place(of: range.duration), edge: edge)
+        // Files can say that nothing is played for a while.
+        if case .loaded(let segments) = track.status(of: .segments) {
+            coverage.pauses = segments.filter(\.isEmpty).map(\.timeMapping.target).map { Self.place(of: $0.start - range.start)..<Self.place(of: $0.end - range.start) }
+        }
+        try read { samples, place in
+            guard samples.allSatisfy(\.isFinite), coverage.add(place..<place + samples.count / 2) else { throw SongProblem.unreadable }
             try body(samples)
+        }
+        guard coverage.isComplete else { throw SongProblem.unreadable }
+    }
+
+    /// Whether what has been read so far is everything there should be, in samples.
+    struct Coverage {
+        let count: Int
+        /// See `SoundTrack.edge`.
+        let edge: Int
+        /// Where the file itself says that there is nothing. That is no hole.
+        var pauses: [Range<Int>] = []
+        private var next = 0
+
+        init(count: Int, edge: Int) { (self.count, self.edge) = (count, edge) }
+
+        private func isPause(_ hole: Range<Int>) -> Bool { pauses.contains { $0.lowerBound - edge <= hole.lowerBound && hole.upperBound <= $0.upperBound + edge } }
+
+        /// False if this does not follow what came before. A sample more or less is rounding.
+        mutating func add(_ part: Range<Int>) -> Bool {
+            let place = part.lowerBound
+            guard abs(place - next) <= 1 || next == 0 && abs(place) <= edge || place > next && isPause(next..<place) else { return false }
+            next = part.upperBound
             return true
         }
-        guard count + Self.slack >= Int(range.duration.convertScale(CMTimeScale(MovieWriter.sampleRate), method: .default).value) else { throw SongProblem.unreadable }
+        var isComplete: Bool { next + edge >= count || isPause(next..<count) }
     }
 
     // MARK: Whether anybody talks
 
     private struct Place: Hashable { let url: URL, stamp: FileStamp?, start: CMTime, duration: CMTime }
     /// Watching and saving have to agree, and looking once is enough.
-    private static let known = OSAllocatedUnfairLock<[Place: Bool]>(initialState: [:])
+    private static let known = OSAllocatedUnfairLock<[Place: Heard]>(initialState: [:])
+
+    struct Heard {
+        /// Whether there is something in it that music should make room for.
+        var isTalking: Bool
+        /// Its highest sample. More than 1 is possible: compressed sound often comes out a little higher than it went in, and
+        /// some files store numbers without a limit.
+        var peak: Double
+    }
 
     /// Quieter than this, in the loudest second of a clip, is only the hum of a room.
     static let quietest = -42.0
@@ -105,41 +150,45 @@ struct SoundTrack: @unchecked Sendable {
     /// full level leaves enough room for it, see `MusicBed.level`.
     static let highest: Float = 0.5
 
-    /// Whether there is something in it that music should make room for. One loud second is enough, or music would cover the
-    /// one sentence of a long quiet clip. If macOS cannot say, there is.
-    func isHeard(in url: URL, stamp: FileStamp?) async -> Bool {
+    /// All of it is listened to. One loud second is enough to make room for, or music would cover the one sentence of a long
+    /// quiet clip. If macOS cannot say, there is something. `goingOn` is called all the while.
+    func heard(in url: URL, stamp: FileStamp?, goingOn: @escaping @Sendable () -> Void = {}) async -> Heard {
         let place = Place(url: url, stamp: stamp, start: range.start, duration: range.duration)
         if let known = Self.known.withLock({ $0[place] }) { return known }
-        let found = OSAllocatedUnfairLock(initialState: true)
+        let found = OSAllocatedUnfairLock(initialState: Heard(isTalking: true, peak: 0))
         do {
             try await Attempt.run(patience: 5) { attempt in
                 try await MovieWriter.aside {
                     // Half a second at a time, together with the half before, so that no word falls between two seconds.
                     var before = (energy: 0.0, count: 0), now = before, isLoud = false
                     func isLoudEnough() -> Bool { (before.energy + now.energy) / Double(before.count + now.count) > pow(10, Self.quietest / 10) }
-                    try read { samples in
+                    try read { samples, _ in
                         attempt.isAlive()
+                        goingOn()
+                        try attempt.checkIsWanted()
+                        let peak = samples.reduce(0) { $1.isFinite ? max($0, abs($1)) : $0 }
+                        found.withLock { $0.peak = max($0.peak, Double(peak)) }
+                        if peak > Self.highest { isLoud = true }
+                        guard !isLoud else { return }
                         for sample in samples {
                             now.energy += Double(sample * sample)
                             now.count += 1
-                            if abs(sample) > Self.highest { isLoud = true; return false }
                             guard now.count == MovieWriter.sampleRate else { continue }
-                            if before.count > 0, isLoudEnough() { isLoud = true; return false }
+                            if before.count > 0, isLoudEnough() { isLoud = true }
                             (before, now) = (now, (0, 0))
                         }
-                        return true
                     }
                     // The end of it, or all of a very short part.
                     if !isLoud, before.count + now.count > 0, isLoudEnough() { isLoud = true }
-                    found.withLock { [isLoud] in $0 = isLoud }
+                    found.withLock { [isLoud] in $0.isTalking = isLoud }
                 }
             }
         } catch is CancellationError {
-            return true // nobody wants to know any more
+            return found.withLock { $0 } // nobody wants to know any more
         } catch {}
-        let isHeard = found.withLock { $0 }
-        Self.known.withLock { $0[place] = isHeard }
-        return isHeard
+        let heard = found.withLock { $0 }
+        Self.known.withLock { $0[place] = heard }
+        return heard
     }
 }
 

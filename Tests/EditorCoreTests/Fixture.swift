@@ -19,6 +19,8 @@ struct Fixture: Sendable {
         var sampleRate = 48_000.0
         var channels = 2
         var isAAC = true
+        /// Without AAC: stores numbers that may be higher than 1.
+        var isFloat = false
         /// When a tone is heard, in seconds on the clip's clock. Everything else is silent.
         var tones: [ClosedRange<Double>] = []
         var length: Double?
@@ -106,7 +108,7 @@ struct Fixture: Sendable {
             var settings: [String: Any] = [AVFormatIDKey: sound.isAAC ? kAudioFormatMPEG4AAC : kAudioFormatLinearPCM,
                                            AVSampleRateKey: sound.sampleRate, AVNumberOfChannelsKey: sound.channels]
             if !sound.isAAC {
-                settings.merge([AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+                settings.merge([AVLinearPCMBitDepthKey: sound.isFloat ? 32 : 16, AVLinearPCMIsFloatKey: sound.isFloat, AVLinearPCMIsBigEndianKey: false,
                                 AVLinearPCMIsNonInterleaved: false, AVChannelLayoutKey: sound.layoutData]) { $1 }
             }
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
@@ -236,21 +238,22 @@ extension Fixture.Sound {
     }
 
     func buffer(from position: Int, count: Int) throws -> CMSampleBuffer {
-        let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, interleaved: true, channelLayout: layout)
-        var samples = [Int16](repeating: 0, count: count * channels)
+        let format = AVAudioFormat(commonFormat: isFloat ? .pcmFormatFloat32 : .pcmFormatInt16, sampleRate: sampleRate, interleaved: true, channelLayout: layout)
+        var samples = [Double](repeating: 0, count: count * channels)
         for index in 0..<count {
             let time = Double(position + index) / sampleRate
             guard tones.contains(where: { $0.contains(time) }) else { continue }
             for channel in 0..<channels {
-                samples[index * channels + channel] = Int16(sin(time * 2 * .pi * pitch * (1 + 0.5 * Double(channel))) * height * 32_767)
+                samples[index * channels + channel] = sin(time * 2 * .pi * pitch * (1 + 0.5 * Double(channel))) * height
             }
         }
         var block: CMBlockBuffer?
-        let length = samples.count * 2
+        let data = isFloat ? samples.map(Float.init).withUnsafeBytes { Data($0) } : samples.map { Int16($0 * 32_767) }.withUnsafeBytes { Data($0) }
+        let length = data.count
         CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: length, blockAllocator: nil,
                                            customBlockSource: nil, offsetToData: 0, dataLength: length, flags: 0,
                                            blockBufferOut: &block)
-        CMBlockBufferReplaceDataBytes(with: samples, blockBuffer: block!, offsetIntoDestination: 0, dataLength: length)
+        _ = data.withUnsafeBytes { CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block!, offsetIntoDestination: 0, dataLength: length) }
         var buffer: CMSampleBuffer?
         CMAudioSampleBufferCreateReadyWithPacketDescriptions(
             allocator: nil, dataBuffer: block!, formatDescription: format.formatDescription, sampleCount: count,

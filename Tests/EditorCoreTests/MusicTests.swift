@@ -207,8 +207,14 @@ extension Music {
         try #require(samples.count == 240 * 1600)
         // macOS sometimes begins a fade with the volume it should only have 512 samples later: here a step of 1 in 50, not of all of it.
         let step = Float(0.5 * 512 / 24_000 + 0.0005)
-        #expect(zip(samples, samples.dropFirst()).allSatisfy { abs($0 - $1) < step })
-        #expect(samples[24_100..<330_000].allSatisfy { abs($0 - 0.5) < step })
+        let fades = [(0, 15), (75, 15), (150, 15), (210, 30)].map { first, count in first * 1600 - 512..<(first + count) * 1600 + 512 }
+        for place in samples.indices.dropFirst() {
+            let isFading = fades.contains { $0.contains(place) }, change = abs(samples[place] - samples[place - 1])
+            // Everywhere else it stays exactly as it is.
+            guard change >= (isFading ? step : 0.0001) || !isFading && abs(samples[place] - 0.5) >= 0.001 else { continue }
+            Issue.record("\(samples[place - 1]), then \(samples[place]) at \(place)")
+        }
+        #expect(samples[24_600..<330_000].allSatisfy { abs($0 - 0.5) < step })
         // Neither where the whole video begins.
         #expect(abs(samples[0]) < 0.001 && abs(samples[12_000] - 0.25) < 0.001)
     }
@@ -239,7 +245,7 @@ extension Music {
         let assembly = try await Assembly(plan), sound = loudness(try await mixedSound(of: assembly))
         try #require(sound.count == 480)
         // Fully there from 8.0, and it begins to go at 13.0. Not where two rounds share a moment, each with its own wave.
-        let level = MusicBed.level(besideClips: 1), full = 0.2 * 0.5 * MusicBed.full * level, low = 0.2 * 0.5 * MusicBed.low * level
+        let level = MusicBed.level(for: 1, besideClips: 1), full = 0.2 * 0.5 * MusicBed.full * level, low = 0.2 * 0.5 * MusicBed.low * level
         let bed = MusicBed(under: 24 * second, songOf: 9 * second, gain: 0.5, talks: [8 * second..<13 * second])
         #expect(bed.rounds.map(\.start) == [0, 7 * second, 14 * second, 21 * second])
         #expect(sound[30..<139].allSatisfy { abs($0.song - full) < full * 0.02 }, "\(sound[30..<139])")
@@ -278,9 +284,12 @@ extension Music {
         }
         let music = try await Music(at: knocks)
         #expect(music.height > 0.98 && music.height <= 1.0001 && music.gain > 0.95)
-        let loud = try await Fixture(size: CGSize(width: 160, height: 90), frames: 330,
-                                     sound: .init(channels: 1, isAAC: false, tones: [0...20], pitch: 1000, height: 1)).clip(in: folder)
-        for (clips, wanted) in [([loud, try photo(3)], 0.9), ([try photo(14)], 2.0.squareRoot() * MusicBed.full * music.height)] {
+        func loud(_ height: Double) async throws -> Clip {
+            try await Fixture(size: CGSize(width: 160, height: 90), frames: 330,
+                              sound: .init(channels: 1, isAAC: false, isFloat: height > 1, tones: [0...20], pitch: 1000, height: height)).clip(in: folder)
+        }
+        // The second one is higher than a file with whole numbers could hold.
+        for (clips, wanted) in [([try await loud(1), try photo(3)], 0.9), ([try await loud(1.3), try photo(3)], 0.9), ([try photo(14)], 2.0.squareRoot() * MusicBed.full * music.height)] {
             let plan = EditPlan(clips: clips, look: .plain, music: music), mixed = try await mixedSound(of: Assembly(plan))
             let highest = Double(try #require(mixed.map(abs).max()))
             #expect(highest < wanted + 0.005 && highest > wanted - 0.04, "\(highest)")
@@ -288,9 +297,9 @@ extension Music {
             #expect(try #require(await DecodedVideo(saved.url).left.map(abs).max()) < 1)
         }
         // Every song that can be chosen, at every moment: the clip at its highest, or one that is too quiet for music to make room.
-        for height in stride(from: 0.0, through: 1, by: 0.1) {
-            let level = MusicBed.level(besideClips: height), seam = 2.0.squareRoot() * height
-            #expect(level * (1 + seam * MusicBed.low) < 0.9001 && level * (Double(SoundTrack.highest) + seam * MusicBed.full) < 0.9001)
+        for (height, peak) in stride(from: 0.0, through: 1, by: 0.1).flatMap({ height in [0, 1, 1.02, 1.5, 4].map { (height, $0) } }) {
+            let level = MusicBed.level(for: height, besideClips: peak), seam = 2.0.squareRoot() * height
+            #expect(level * (max(peak, 1) + seam * MusicBed.low) < 0.9001 && level * (Double(SoundTrack.highest) + seam * MusicBed.full) < 0.9001)
         }
     }
 
@@ -306,7 +315,7 @@ extension Music {
     @Test func aRoomThatHumsIsNotTalking() async throws {
         func isHeard(_ value: (Int) -> Double) async throws -> Bool {
             let url = try song(seconds: 8, value)
-            return await (try await SongFile(url: url)).sound.isHeard(in: url, stamp: nil)
+            return await (try await SongFile(url: url)).sound.heard(in: url, stamp: nil).isTalking
         }
         #expect(try await !isHeard { _ in 0 })
         #expect(try await !isHeard(tone(height: 0.005))) // -49 dB
@@ -321,7 +330,11 @@ extension Music {
         let url = try song(seconds: 8, tone()), all = try await SongFile(url: url).sound
         let start = CMTime(value: 48_000, timescale: 48_000), two = CMTime(value: 3200, timescale: 48_000)
         let part = SoundTrack(asset: all.asset, track: all.track, range: CMTimeRange(start: start, duration: two))
-        #expect(await part.isHeard(in: url, stamp: nil))
+        #expect(await part.heard(in: url, stamp: nil).isTalking)
+        // The highest sample counts wherever it is, also long after it is clear that somebody talks.
+        let late = try song(called: "late.caf", seconds: 8) { $0 == 380_000 ? -1.25 : 0.6 * sin(Double($0) / 20) }
+        let heard = try await SongFile(url: late).sound.heard(in: late, stamp: nil)
+        #expect(heard.isTalking && abs(heard.peak - 1.25) < 0.001)
     }
 
     // MARK: How loud it is
@@ -330,14 +343,14 @@ extension Music {
     @Test func loudnessIsMeasuredAsTheRuleSays() async throws {
         for (height, wanted) in [(1.0, 0.0), (0.1, -20.0)] {
             var loudness = Loudness()
-            try await SongFile(url: song(tone(997, height: height))).sound.read { loudness.add($0); return true }
+            try await SongFile(url: song(tone(997, height: height))).sound.readAll { loudness.add($0) }
             let level = try #require(loudness.level)
             #expect(abs(level - wanted) < 0.05)
         }
         // Deep sounds count for less, and a silent half not at all.
         var deep = Loudness(), half = Loudness()
-        try await SongFile(url: song(tone(40, height: 0.1))).sound.read { deep.add($0); return true }
-        try await SongFile(url: song { [second] in $0 < 6 * second ? 0.1 * sin(Double($0) * 2 * .pi * 997 / 48_000) : 0 }).sound.read { half.add($0); return true }
+        try await SongFile(url: song(tone(40, height: 0.1))).sound.readAll { deep.add($0) }
+        try await SongFile(url: song { [second] in $0 < 6 * second ? 0.1 * sin(Double($0) * 2 * .pi * 997 / 48_000) : 0 }).sound.readAll { half.add($0) }
         let low = try #require(deep.level), loud = try #require(half.level)
         #expect(low < -23 && abs(loud + 20) < 0.3)
     }
@@ -428,16 +441,45 @@ extension Music {
         #expect(count == 6 * second)
         let more = SoundTrack(asset: all.asset, track: all.track, range: CMTimeRange(start: .zero, duration: CMTime(value: 7, timescale: 1)))
         #expect(throws: SongProblem.unreadable) { try more.readAll { _ in } }
+        // A twentieth of a second is missing.
+        let little = SoundTrack(asset: all.asset, track: all.track, range: CMTimeRange(start: .zero, duration: CMTime(value: 605, timescale: 100)))
+        #expect(throws: SongProblem.unreadable) { try little.readAll { _ in } }
+        // From the middle, as for a song that does not begin at the start of its file.
+        let start = CMTime(value: 1, timescale: 1), rest = SoundTrack(asset: all.asset, track: all.track, range: CMTimeRange(start: start, duration: CMTime(value: 5, timescale: 1)))
+        count = 0
+        try rest.readAll { count += $0.count / 2 }
+        #expect(count == 5 * second)
         // The ends of compressed songs are counted in different ways, but never this much.
         for sampleRate in [44_100.0, 48_000] {
             let packed = try await SongFile(url: song(called: "\(sampleRate).m4a", seconds: 7.123, sampleRate: sampleRate, tone(at: sampleRate))).sound
             count = 0
             try packed.readAll { count += $0.count / 2 }
             #expect(abs(count - Int(packed.range.duration.value)) < 100)
+            #expect(packed.edge > 1024 && packed.edge < 1300 && all.edge == 64)
+            let longer = SoundTrack(asset: packed.asset, track: packed.track, range: CMTimeRange(start: .zero, duration: packed.range.duration + CMTime(value: 1, timescale: 10)))
+            #expect(throws: SongProblem.unreadable) { try longer.readAll { _ in } }
         }
         // Numbers that are none.
         #expect(await problem(with: try song(called: "x.caf") { _ in 0.1 }) == nil)
         #expect(await problem(with: try song(called: "y.caf") { $0 == 100_000 ? .nan : 0.1 }) == .unreadable)
+    }
+
+    /// The number of samples alone would not show it.
+    @Test func aHoleInASongIsNoticed() {
+        func isComplete(_ parts: [Range<Int>], pauses: [Range<Int>] = []) -> Bool {
+            var coverage = SoundTrack.Coverage(count: 10_000, edge: 100)
+            coverage.pauses = pauses
+            return parts.allSatisfy { coverage.add($0) } && coverage.isComplete
+        }
+        #expect(isComplete([0..<4000, 4000..<10_000]))
+        #expect(isComplete([0..<4000, 4001..<8000, 7999..<10_000])) // rounding
+        #expect(isComplete([90..<9910])) // the ends
+        #expect(!isComplete([200..<10_000]) && !isComplete([0..<9800]) && !isComplete([]))
+        #expect(!isComplete([0..<4000, 4050..<10_000])) // too late
+        #expect(!isComplete([0..<4000, 3950..<10_000])) // too early
+        #expect(!isComplete([0..<4000, 3000..<4000, 5000..<10_000])) // as many as there should be
+        #expect(isComplete([0..<4000, 6000..<10_000], pauses: [4000..<6000]) && !isComplete([0..<4000, 7000..<10_000], pauses: [4000..<6000]))
+        #expect(isComplete([0..<6000], pauses: [6000..<10_000]))
     }
 
     /// Watching and saving both say so, before anything is written.

@@ -34,10 +34,10 @@ public struct Assembly: @unchecked Sendable {
     }
 
     /// The clips by themselves, with nothing added. While parts are picked, every picture has to be where the clip has it.
-    public init(_ clips: [Clip], goingOn: () -> Void = {}) async throws { try await self.init(EditPlan(clips: clips, look: .plain), goingOn: goingOn) }
+    public init(_ clips: [Clip], goingOn: @escaping @Sendable () -> Void = {}) async throws { try await self.init(EditPlan(clips: clips, look: .plain), goingOn: goingOn) }
 
-    /// `goingOn` is called before every clip that is looked at, because each may take a while.
-    public init(_ plan: EditPlan, goingOn: () -> Void = {}) async throws {
+    /// `goingOn` is called before every clip that is looked at, and while its sound is listened to, because each may take a while.
+    public init(_ plan: EditPlan, goingOn: @escaping @Sendable () -> Void = {}) async throws {
         let clips = plan.clips, look = plan.look, schedule = Schedule(plan)
         let lanes = try Lanes()
 
@@ -55,6 +55,7 @@ public struct Assembly: @unchecked Sendable {
         let song = if let music = plan.music { try await music.sound() } else { SoundTrack?.none }
         /// The parts with sound that can be heard.
         var talking: Set<Int> = []
+        var peak = 0.0
         let pictureSize = Self.pictureSize(for: zip(clips, sources).map { clip, source in
             (source.pictureSize, clip.keptRanges.reduce(0) { $0 + Self.pictures(for: $1.duration) })
         })
@@ -101,9 +102,9 @@ public struct Assembly: @unchecked Sendable {
                         if audible.duration > .zero {
                             try await lanes.play(audible, of: sound.track, at: range.start + (audible.start - wanted.start))
                             if song != nil {
-                                goingOn()
-                                let sound = SoundTrack(asset: source.asset, track: sound.track, range: audible)
-                                if await sound.isHeard(in: clip.url, stamp: clip.file) { talking.insert(place) }
+                                let heard = await SoundTrack(asset: source.asset, track: sound.track, range: audible).heard(in: clip.url, stamp: clip.file, goingOn: goingOn)
+                                if heard.isTalking { talking.insert(place) }
+                                peak = max(peak, heard.peak)
                             }
                         }
                     }
@@ -121,7 +122,7 @@ public struct Assembly: @unchecked Sendable {
                 let entry = schedule.entries[index], next = index + 1 < schedule.entries.count ? schedule.entries[index + 1].first : schedule.pictureCount
                 return (entry.first + entry.fade) * MovieWriter.samplesPerPicture..<next * MovieWriter.samplesPerPicture
             }
-            if lanes.hasSound { lanes.level = MusicBed.level(besideClips: music.height) }
+            if lanes.hasSound { lanes.level = MusicBed.level(for: music.height, besideClips: peak) }
             try await lanes.play(MusicBed(under: schedule.pictureCount * MovieWriter.samplesPerPicture, songOf: Int(song.range.duration.value),
                                     gain: music.gain, talks: talks), of: song)
         }
