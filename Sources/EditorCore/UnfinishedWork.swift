@@ -20,7 +20,7 @@ public final class UnfinishedWork {
     /// What the user wants to call the video, if they said so. Found and kept together with the rest.
     public var name: String?
 
-    private let file: URL
+    private nonisolated let file: URL
     private var folder: URL { file.deletingLastPathComponent() }
     private var lock: Int32 = -1
     /// What was last read or written here. If there is anything else, it is not this one's to replace.
@@ -56,8 +56,8 @@ public final class UnfinishedWork {
         return .plan(contents.plan)
     }
 
-    /// The music of the work that is kept here, whoever has kept it. Changes nothing, and needs no lock.
-    public var music: Music? {
+    /// The music of the work that is kept here, whoever has kept it. Changes nothing, and needs no lock. The disk may not answer.
+    public nonisolated var music: Music? {
         struct Contents: Decodable { struct Plan: Decodable { let music: Music? }; let plan: Plan }
         return (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Contents.self, from: $0) }?.plan.music
     }

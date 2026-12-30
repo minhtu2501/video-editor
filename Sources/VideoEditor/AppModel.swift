@@ -350,6 +350,7 @@ final class AppModel {
             do throws(SongProblem) { return .success(try await work()) } catch { return .failure(error) }
         }
         opening = Opening(task: task, online: online, isForVideo: isForVideo)
+        if online != nil { announce(String(localized: "Getting the song…")) }
         let result = await task.value
         // Meanwhile the user may have decided something else, or begun another video.
         guard opening?.task == task else { return nil }
@@ -379,19 +380,20 @@ final class AppModel {
     }
 
     private func get(_ song: OnlineSong, isForVideo: Bool) async -> Music? {
-        await open(song, isForVideo: isForVideo) { [weak self] () throws(SongProblem) in
-            try await OnlineMusic.current.get(song, needed: { [weak self] in await self?.neededSongs ?? [] }) { [weak self] progress in
+        // Those that must stay on this Mac. The work that is kept may be of another copy of the app, or not opened again yet. It is
+        // read elsewhere, because the disk may not answer.
+        let needed = { @Sendable [weak self, unfinished] in (await self?.songsInUse ?? []) + [unfinished?.music] }
+        return await open(song, isForVideo: isForVideo) { [weak self] () throws(SongProblem) in
+            try await OnlineMusic.current.get(song, needed: needed) { [weak self] progress in
                 Task { @MainActor [weak self] in
                     guard let self, let opening = self.opening, opening.online == song, progress >= opening.progress + 0.01 else { return }
-                    if opening.progress == 0 { announce(String(localized: "Getting the song…")) }
                     self.opening?.progress = progress
                 }
             }
         }
     }
 
-    /// Those that must stay on this Mac. The work that is kept may be of another copy of the app, or not opened again yet.
-    private var neededSongs: [Music?] { [music, listening.song, unfinished?.music] }
+    private var songsInUse: [Music?] { [music, listening.song] }
 
     func use(_ song: OnlineSong) async {
         guard !updates.isBusy, !clips.isEmpty, let found = await get(song, isForVideo: true) else { return }

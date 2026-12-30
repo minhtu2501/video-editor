@@ -82,20 +82,20 @@ public struct ReleaseServer: Sendable {
     /// There is no such file, or no such release.
     struct NotThere: Error {}
 
-    /// A file of a release. `tell` hears again and again how much has arrived.
-    func file(_ url: URL, limit: Int, tell: (Int) throws -> Void = { _ in }) async throws -> Data {
-        try await data(from: url, limit: limit, mayMoveTo: Self.storage, tell: tell)
+    /// A file of a release, within so many seconds. `tell` hears again and again how much has arrived.
+    func file(_ url: URL, limit: Int, longest: Double = 900, tell: (Int) throws -> Void = { _ in }) async throws -> Data {
+        try await data(from: url, limit: limit, mayMoveTo: Self.storage, longest: longest, tell: tell)
     }
 
     /// The only place in the app that uses the network.
-    private func data(from url: URL, limit: Int, mayMoveTo hosts: Set<String>, tell: (Int) throws -> Void = { _ in }) async throws -> Data {
+    private func data(from url: URL, limit: Int, mayMoveTo hosts: Set<String>, longest: Double = 900, tell: (Int) throws -> Void = { _ in }) async throws -> Data {
         let configuration = URLSessionConfiguration.ephemeral
         // Nothing is remembered from one request to the next, and nothing is said about the user.
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 20
-        configuration.timeoutIntervalForResource = 900
+        configuration.timeoutIntervalForResource = longest
         if !protocols.isEmpty { configuration.protocolClasses = protocols }
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }

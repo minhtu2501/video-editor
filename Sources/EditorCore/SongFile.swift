@@ -3,13 +3,14 @@ import os
 
 extension Music {
     /// Opens a song the user has chosen and checks that a video can be made with it. All of it is listened to once, in the way
-    /// that saving will read it.
-    public init(at url: URL) async throws(SongProblem) {
+    /// that saving will read it. One that came from the internet has to be as long as was said, before all of it is read.
+    public init(at url: URL, as online: OnlineSong? = nil) async throws(SongProblem) {
         self = try await Self.timed { attempt in
             guard !url.isOnlyOnline else { throw SongProblem.notOnThisMac }
             let stamp = try FileStamp(of: url)
             attempt.isAlive()
-            let file = try await SongFile(url: url)
+            let file = try await SongFile(url: url, isClosed: online != nil)
+            if let online, !online.lasts(file.sound.range.duration) { throw SongProblem.damagedOnTheWay }
             attempt.isAlive()
             let loudness = try await MovieWriter.aside {
                 var loudness = Loudness()
@@ -23,16 +24,19 @@ extension Music {
             guard let level = loudness.level else { throw SongProblem.unreadable } // nothing to hear in it
             // What was heard has to be what the file still is.
             guard try stamp.isStillTrue(of: url) else { throw SongProblem.anotherSong }
-            return Music(song: .own(url, stamp), loudness: level, peak: loudness.peak)
+            return Music(song: online.map { .online($0) } ?? .own(url, stamp), loudness: level, peak: loudness.peak)
         }
     }
+
+    /// To be played by itself, from where `file()` says.
+    public func asset(at url: URL) -> AVAsset { SongFile.asset(url, isClosed: online != nil) }
 
     /// What is to be played, from a file that is still the chosen one.
     func sound() async throws(SongProblem) -> SoundTrack {
         try await Self.timed { attempt in
             let url = try self.place()
             attempt.isAlive()
-            return try await SongFile(url: url).sound
+            return try await SongFile(url: url, isClosed: online != nil).sound
         }
     }
 }
@@ -43,12 +47,25 @@ struct SongFile {
 
     let sound: SoundTrack
 
-    init(url: URL) async throws {
-        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+    /// A sound file can say that its sound is in another one. One that is `isClosed` may not: only this very file was checked. macOS
+    /// 27.3 plays a file next to it all the same, whatever these restrictions say, so `init` looks for itself.
+    static func asset(_ url: URL, isClosed: Bool) -> AVURLAsset {
+        var options: [String: Any] = [AVURLAssetPreferPreciseDurationAndTimingKey: true]
+        if isClosed { options[AVURLAssetReferenceRestrictionsKey] = AVAssetReferenceRestrictions.forbidAll.rawValue }
+        return AVURLAsset(url: url, options: options)
+    }
+
+    init(url: URL, isClosed: Bool = false) async throws {
+        let asset = Self.asset(url, isClosed: isClosed)
         // Should macOS not even get far enough to say so, the name does: music apps lend their songs as “m4p”.
         if (try? await asset.load(.hasProtectedContent)) ?? (url.pathExtension.lowercased() == "m4p") { throw SongProblem.protected }
         guard let track = try await SourceTracks.mainTrack(of: .audio, in: asset),
               let range = try await SourceTracks.presentedRange(of: track) else { throw SongProblem.unreadable }
+        if isClosed {
+            for track in try await asset.load(.tracks) {
+                guard try await track.load(.isSelfContained) else { throw SongProblem.unreadable }
+            }
+        }
         _ = try await track.load(.formatDescriptions) // for `SoundTrack.edge`
         sound = SoundTrack(asset: asset, track: track, range: Assembly.onSoundClock(range, isInside: true))
         guard sound.range.duration >= Self.shortest else { throw SongProblem.tooShort }
