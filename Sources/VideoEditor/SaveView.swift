@@ -28,17 +28,17 @@ struct SaveView: View {
 
     @ViewBuilder private func working(_ progress: MovieSaver.Progress) -> some View {
         Text("Saving your video…").textStyle(.title)
-        ProgressView(value: progress.fraction ?? 1)
-            .controlSize(.large)
-            .frame(maxWidth: 520)
-            .accessibilityLabel("Saving your video…")
         if let fraction = progress.fraction {
+            ProgressView(value: fraction)
+                .controlSize(.large)
+                .frame(maxWidth: 520)
+                .accessibilityLabel("Saving your video…")
             Text(AppModel.Milestone(reached: fraction, after: 0)?.text ?? "It has just begun.").textStyle(.heading)
         } else {
-            // Nobody knows how long the end takes, only that all of the video is written.
+            // Nobody knows how long the end takes, and a full bar would say that the video is ready.
             HStack(spacing: 12) {
                 ProgressView().controlSize(.small).accessibilityHidden(true)
-                Text("Finishing your video…").textStyle(.heading)
+                Text(AppModel.finishing).textStyle(.heading)
             }
         }
         if progress.hasStartedAgain { Text(AppModel.startedAgain).textStyle(.body) }

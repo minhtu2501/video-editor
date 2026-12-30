@@ -470,8 +470,11 @@ final class AppModel {
     /// What VoiceOver says when this follows that.
     static func news(in progress: MovieSaver.Progress, after before: MovieSaver.Progress) -> LocalizedStringResource? {
         if progress.hasStartedAgain, !before.hasStartedAgain { return startedAgain }
-        return Milestone(reached: progress.fraction ?? 1, after: before.fraction ?? 1)?.text
+        guard let fraction = progress.fraction else { return before.fraction == nil ? nil : finishing }
+        return Milestone(reached: fraction, after: before.fraction ?? 1)?.text
     }
+
+    static let finishing: LocalizedStringResource = "Finishing your video…"
 
     static let startedAgain: LocalizedStringResource =
         "Saving had stopped moving, so it has started again from the beginning. You do not need to do anything."

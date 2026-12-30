@@ -46,7 +46,7 @@ import Testing
         model.save(to: .init(folder: folder.url, name: "x"))
         var before = MovieSaver.Progress(), said: [String?] = []
         for step in [MovieSaver.Progress(fraction: 0.8), .init(hasStartedAgain: true), .init(fraction: 0.3, hasStartedAgain: true),
-                     .init(fraction: 1, hasStartedAgain: true), .init(fraction: nil, hasStartedAgain: true)] {
+                     .init(fraction: 0.98, hasStartedAgain: true), .init(fraction: nil, hasStartedAgain: true)] {
             tell.yield(step)
             while true {
                 guard case .working(let shown) = model.saving else { Issue.record("no longer saving"); return }
@@ -56,9 +56,9 @@ import Testing
             said.append(AppModel.news(in: step, after: before)?.key)
             before = step
         }
-        #expect(said == ["Three quarters are done.", AppModel.startedAgain.key, "A quarter is done.", "Almost done…", nil])
+        #expect(said == ["Three quarters are done.", AppModel.startedAgain.key, "A quarter is done.", "Almost done…", AppModel.finishing.key])
         // Whoever only hears about the end still hears that much.
-        #expect(AppModel.news(in: .init(fraction: nil), after: .init(fraction: 0.5))?.key == "Almost done…")
+        #expect(AppModel.news(in: .init(fraction: nil), after: .init(fraction: 0.5))?.key == AppModel.finishing.key)
         tell.finish()
         while model.isSaving { await Task.yield() }
         guard case .failed = model.saving else { Issue.record("\(model.saving as Any)"); return }
