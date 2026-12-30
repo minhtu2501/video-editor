@@ -168,6 +168,38 @@ import UniformTypeIdentifiers
         }
     }
 
+    /// Counted like the video from the web in `MovieWriterTests`, with its sound scattered between the pictures. The tone never stops.
+    private func oddTone(_ pitch: Double, at sampleRate: Double) async throws -> Clip {
+        try await Fixture(size: CGSize(width: 160, height: 90), frameDuration: CMTime(value: 7374, timescale: 220_999), frames: 45,
+                          sound: .init(sampleRate: sampleRate, channels: 1, tones: [0...3], pitch: pitch, isScattered: true)).clip(in: folder)
+    }
+
+    @Test(arguments: [44_100.0, 48_000]) func theSoundOfAnOddClockFadesToo(sampleRate: Double) async throws {
+        let plan = EditPlan(clips: [try await oddTone(400, at: sampleRate), try await oddTone(1000, at: sampleRate)])
+        #expect(Schedule(plan).entries.map(\.first) == [0, 30] && Schedule(plan).pictureCount == 75)
+        let sound = try await loudness(plan), whole = sound[15].low
+        // Of sound at 44,100, macOS leaves out the last 17 samples of the whole result. Saving fills them with silence.
+        #expect(whole > 0.2 && (49...50).contains(sound.count), "\(whole), \(sound.count)")
+        try #require(sound.count >= 49)
+        // The first by itself, half of each in the middle of what they share, and the second from right after it.
+        #expect(sound[11...18].allSatisfy { $0.low > whole * 0.9 && $0.high < whole * 0.1 }, "\(sound)")
+        #expect(abs(sound[24].low - whole / 2) < whole * 0.15 && abs(sound[24].high - whole / 2) < whole * 0.15, "\(sound[24])")
+        #expect(sound[31...38].allSatisfy { $0.high > whole * 0.9 && $0.low < whole * 0.1 }, "\(sound)")
+    }
+
+    /// Sound that begins after the picture and ends before it stays where it is in the clip, also behind a fade.
+    @Test func lateAndShortSoundStaysInItsPlace() async throws {
+        let late = try await Fixture(size: CGSize(width: 160, height: 90), frames: 60,
+                                     sound: .init(channels: 1, isAAC: false, tones: [0...3], length: 1.5, delay: 0.75, pitch: 1000)).clip(in: folder)
+        // It begins at 1.5, so its sound is heard from 2.25 to 3. The one before it is gone at 2.
+        let sound = try await loudness(EditPlan(clips: [try await tone(400), late]))
+        try #require(sound.count >= 60)
+        #expect(sound[41...44].allSatisfy { $0.low < 0.02 && $0.high < 0.02 }, "\(sound)")
+        #expect(sound[..<45].allSatisfy { $0.high < 0.02 }, "\(sound)")
+        #expect(sound[46...55].allSatisfy { $0.high > 0.2 && $0.low < 0.02 }, "\(sound)")
+        #expect(sound.dropFirst(60).allSatisfy { $0.high < 0.02 }, "\(sound)")
+    }
+
     private func tone(_ pitch: Double) async throws -> Clip {
         try await Fixture(size: CGSize(width: 160, height: 90), frames: 60,
                           sound: .init(channels: 1, isAAC: false, tones: [0...3], length: 2, pitch: pitch)).clip(in: folder)
@@ -202,7 +234,7 @@ import UniformTypeIdentifiers
         short.moments = [Moment(start: .zero, end: pictures(10))]
         let plan = EditPlan(clips: [low, high, low, short, high, low])
         let sound = try await loudness(plan), schedule = Schedule(plan)
-        for (index, entry) in schedule.entries.enumerated() where index != 3 {
+        for (index, entry) in schedule.entries.enumerated() { // the fourth is the short one, right after a fade
             let middle = sound[(entry.first + entry.count / 2) * 20 / 30], isLow = [0, 2, 5].contains(index)
             #expect((isLow ? middle.low : middle.high) > 0.2 && (isLow ? middle.high : middle.low) < 0.05, "\(index): \(middle)")
         }

@@ -20,8 +20,8 @@ import Testing
               Color(253, 0, 0), Color(1, 254, 0), Color(253, 139, 106)],
     ]
 
-    private func clip(_ light: Fixture.Light, size: CGSize = CGSize(width: 640, height: 360), turns: Int = 0) async throws -> Clip {
-        try await Clip(at: Fixture(size: size, turns: turns, frames: 12, codec: light == .ordinary ? .h264 : .hevc,
+    private func clip(_ light: Fixture.Light, size: CGSize = CGSize(width: 640, height: 360), turns: Int = 0, frames: Int = 12) async throws -> Clip {
+        try await Clip(at: Fixture(size: size, turns: turns, frames: frames, codec: light == .ordinary ? .h264 : .hevc,
                                         light: light, showsStripes: true).write(in: folder))
     }
 
@@ -154,6 +154,19 @@ import Testing
         (plan.look.title, plan.look.note) = ("Mừng thọ bà", "Hẹn gặp lại")
         // 105 of title, 12 and 12, then 60 and 150 that share 15, and 105 of note that share 15 more.
         try await compare(Assembly(plan), count: 414, at: [0, 7, 14, 15, 104, 105, 116, 117, 128, 129, 173, 174, 175, 181, 187, 188, 189, 250, 308, 309, 316, 323, 324, 383, 384, 400, 412, 413, 180])
+    }
+
+    /// While two videos turn into each other, each is converted by itself: one HDR into another, and that into ordinary colours.
+    @MainActor @Test func previewShowsWhatIsSavedWhereVideosOfAllKindsMeet() async throws {
+        let plan = EditPlan(clips: [try await clip(.hlg, frames: 45), try await clip(.pq, frames: 45), try await clip(.ordinary, frames: 45)])
+        let assembly = try await Assembly(plan)
+        #expect(assembly.scenes.map(\.shots.count) == [1, 2, 1, 2, 1])
+        try await compare(assembly, count: 105, at: [0, 15, 29, 30, 31, 37, 44, 45, 46, 59, 60, 61, 67, 74, 75, 76, 104])
+        // Alone, each has its own colours, so nothing of the fade is left in them.
+        let saved = try await pictures(of: folder.url.appending(path: "result.mp4"))
+        for (index, light) in [(29, Fixture.Light.hlg), (45, .pq), (59, .pq), (75, .ordinary)] {
+            #expect(zip(stripes(of: saved[index]), Self.expected[light]!).allSatisfy { distance($0, $1) <= 5 }, "\(light) at \(index)")
+        }
     }
 
     @MainActor private func compare(_ assembly: Assembly, count: Int, at indices: [Int]) async throws {
