@@ -95,6 +95,8 @@ final class AppModel {
         case .nothing, nil: break
         }
         if let unfinished { updates.handOver = unfinished.handOver }
+        // Deleting goes by the name of the file, and by then the new version may have written one of its own there.
+        updates.isHeldUp = { [weak self] in self?.isMakingRoom == true || self?.isOpeningFiles == true }
         listening.hasFailed = { [weak self] in self?.tellAboutListening(.unreadable) }
         copies?.tidy(whatIsNeeded)
     }
@@ -297,7 +299,7 @@ final class AppModel {
     /// Throws away what is offered, for good, and nothing else, and lets the user choose once more. If the disk does not answer in
     /// time, it does not happen at all. If it had begun by then, nobody can say, and the user hears what became of it later.
     func makeRoom() async {
-        guard let offer, let copies, let unfinished, unfinished.isMine, !isMakingRoom else { return }
+        guard let offer, let copies, let unfinished, unfinished.isMine, !isMakingRoom, !updates.isBusy else { return }
         isMakingRoom = true
         defer { isMakingRoom = false }
         isWorkGoing = !offer.work.isSetAside

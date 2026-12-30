@@ -19,6 +19,8 @@ final class UpdateModel {
     var canStop: Bool { isWorking && !isNewVersionOpen }
     /// Comes just before the new version is opened, which then finds everything as this one left it.
     @ObservationIgnored var handOver: @MainActor () -> Void = {}
+    /// Whether something is still under way that would reach into what the new version takes over. Until that is done there is no update.
+    @ObservationIgnored var isHeldUp: @MainActor () -> Bool = { false }
 
     var isOffering: Bool { if case .offered = state { true } else { false } }
     var isWorking: Bool { if case .working = state { true } else { false } }
@@ -52,12 +54,13 @@ final class UpdateModel {
         case .offered(let offered), .failed(let offered, _): release = offered
         default: return
         }
-        guard let updater else { return }
+        guard let updater, !isHeldUp() else { return }
         state = .working
         announce(String(localized: "Updating the app…"))
         let task = Task {
             do {
                 try await updater.install(release) { app in
+                    guard !isHeldUp() else { throw UpdateProblem.launch } // nothing begins during an update, but this must never go wrong
                     handOver()
                     let stop = try await relaunch(app)
                     isNewVersionOpen = true
@@ -108,7 +111,7 @@ struct UpdateOffer: View {
     let updates: UpdateModel
 
     var body: some View {
-        if updates.isOffering || updates.problem != nil {
+        if !updates.isHeldUp(), updates.isOffering || updates.problem != nil {
             let isProblem = updates.problem != nil
             HStack(spacing: 20) {
                 Image(systemName: isProblem ? "exclamationmark.triangle.fill" : "arrow.down.circle.fill")

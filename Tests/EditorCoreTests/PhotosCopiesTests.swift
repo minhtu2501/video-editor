@@ -11,13 +11,13 @@ import UniformTypeIdentifiers
     let folder = try! TemporaryFolder()
 
     private var place: URL { folder.url.appending(path: "support/From Photos") }
-    private var work: URL { folder.url.appending(path: "support/unfinished.json") }
+    var work: URL { folder.url.appending(path: "support/unfinished.json") }
 
-    private func copies(most: Int64 = 30_000_000_000, patience: Double = 20, longest: Double = 60, free: Int64 = 100_000_000_000) -> PhotosCopies {
+    func copies(most: Int64 = 30_000_000_000, patience: Double = 20, longest: Double = 60, free: Int64 = 100_000_000_000) -> PhotosCopies {
         PhotosCopies(folder: place, most: most, spare: 2_000_000_000, patience: patience, longest: longest) { _, _ in free }
     }
-    private func open(_ copies: PhotosCopies, beforeRemoving: @escaping @Sendable () -> Void = {}) -> AppModel {
-        AppModel(updates: UpdateModel(updater: nil), unfinished: UnfinishedWork(file: work, beforeRemoving: beforeRemoving), copies: copies, reducesMotion: { false })
+    private func open(_ copies: PhotosCopies, updates: UpdateModel = UpdateModel(updater: nil), beforeRemoving: @escaping @Sendable () -> Void = {}) -> AppModel {
+        AppModel(updates: updates, unfinished: UnfinishedWork(file: work, beforeRemoving: beforeRemoving), copies: copies, reducesMotion: { false })
     }
     /// As quitting does it. The app itself has to be gone as well before the next one gets its folder.
     private func quit(_ model: AppModel) {
@@ -68,7 +68,7 @@ import UniformTypeIdentifiers
         return PhotosItem(provider)
     }
 
-    private func photo(_ size: CGSize = CGSize(width: 640, height: 360)) throws -> URL { try Fixture(size: size).writePhoto(in: folder) }
+    func photo(_ size: CGSize = CGSize(width: 640, height: 360)) throws -> URL { try Fixture(size: size).writePhoto(in: folder) }
     private func picked(_ name: String) throws -> PhotosItem { item(name, [.jpeg], .file(try photo())) }
 
     /// All copies that there are, by the names that people know.
@@ -689,12 +689,12 @@ import UniformTypeIdentifiers
     }
 
     /// The last video takes all the room, and the user begins a new one and wants to choose something.
-    private func offered(_ copies: PhotosCopies, beforeRemoving: @escaping @Sendable () -> Void = {}) async throws -> AppModel {
+    func offered(_ copies: PhotosCopies, updates: UpdateModel = UpdateModel(updater: nil), beforeRemoving: @escaping @Sendable () -> Void = {}) async throws -> AppModel {
         var last: AppModel? = open(self.copies())
         await last?.take([try picked("A"), try picked("B")], for: .more)
         last.map(quit)
         last = nil
-        let model = open(copies, beforeRemoving: beforeRemoving)
+        let model = open(copies, updates: updates, beforeRemoving: beforeRemoving)
         model.startFresh()
         await model.take([try picked("C")], for: .more)
         #expect(model.offer?.count == 2 && there == ["A.jpeg", "B.jpeg"])

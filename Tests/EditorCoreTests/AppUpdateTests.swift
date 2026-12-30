@@ -549,6 +549,51 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
         #expect(!app.wouldLoseWork)
     }
 
+    /// The last video is being thrown away, and the disk does not answer. If the new version had the work by then, its own would go.
+    @MainActor @Test func nothingIsHandedOverWhileAVideoIsBeingThrownAway() async throws {
+        let photos = PhotosCopiesTests(), gate = PhotosCopiesTests.Gate(), photo = try photos.photo(), file = photos.work
+        let size = Int64(try Data(contentsOf: photo).count)
+        var next: AppModel?
+        let updates = model(try installed(), relaunch: { _ in
+            next = AppModel(updates: UpdateModel(updater: nil), unfinished: UnfinishedWork(file: file))
+            await next?.open([photo])
+            return {}
+        })
+        let old = try await photos.offered(photos.copies(most: size * 2 + 10), updates: updates, beforeRemoving: gate.pass)
+        StandInGitHub.play(StandInGitHub.release(try zipped()))
+        await updates.check()
+        let making = Task { await old.makeRoom() }
+        try await waitUntil(within: .seconds(20)) { old.throwingAway == .open }
+        old.rejections = []
+        await updates.update()
+        #expect(next == nil && updates.isOffering && !updates.isBusy && version(of: app) == "1.0")
+        #expect(throws: (any Error).self) { try UnfinishedWork(file: file).keep(EditPlan(clips: [Clip(photo: photo)])) }
+        // Quitting does not wait for good, but whoever is opened then does not get the work either.
+        old.close()
+        #expect(old.isMakingRoom)
+        #expect(throws: (any Error).self) { try UnfinishedWork(file: file).keep(EditPlan(clips: [Clip(photo: photo)])) }
+        gate.open()
+        await making.value
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        // Now it can be updated, and what the new version keeps stays.
+        await updates.update()
+        #expect(version(of: app) == "2.0" && next?.isEverythingChosenKept == true)
+        next?.updates.handOver()
+        #expect(AppModel(updates: UpdateModel(updater: nil), unfinished: UnfinishedWork(file: file)).workOfLastTime?.clips.count == 1)
+    }
+
+    /// Should something begin during an update after all, the new version is not opened.
+    @MainActor @Test func theLastMomentCountsAsWell() async throws {
+        var opened = 0, isHandedOver = false, asked = 0
+        let model = model(try installed(), relaunch: { _ in opened += 1; return {} })
+        model.handOver = { isHandedOver = true }
+        model.isHeldUp = { asked += 1; return asked > 1 }
+        StandInGitHub.play(StandInGitHub.release(try zipped()))
+        await model.check()
+        await model.update()
+        #expect(model.problem == .launch && opened == 0 && !isHandedOver && version(of: app) == "1.0")
+    }
+
     @MainActor @Test func quittingInTheMiddleOfAnUpdateLeavesTheOldVersion() async throws {
         var opened: [URL] = []
         let model = model(try installed(), relaunch: { opened.append($0); return {} })
