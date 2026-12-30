@@ -148,7 +148,7 @@ import Testing
         let bed = MusicBed(under: 27 * second, songOf: Int(sound.range.duration.value), gain: 1, talks: [12 * second..<15 * second])
         #expect(bed.rounds.map(\.start) == [0, 8 * second, 16 * second, 24 * second])
         let lanes = try Lanes(), nothing = CMTimeRange(start: .zero, duration: .zero)
-        try lanes.play(bed, of: sound)
+        try await lanes.play(bed, of: sound)
         let samples = try mixedSound(of: try lanes.finished(), with: lanes.audioMix(opening: nothing, closing: nothing))
         // Of sound at 44,100, macOS leaves out the last 17 samples of the whole result, where the music is gone already.
         try #require((27 * second - 17...27 * second).contains(samples.count))
@@ -167,7 +167,7 @@ import Testing
         let sound = try await SongFile(url: song(seconds: 10, sampleRate: sampleRate) { $0 % Int(sampleRate) == Int(sampleRate) / 2 ? 0.9 : 0 }).sound
         let bed = MusicBed(under: 60 * second, songOf: Int(sound.range.duration.value), gain: 1, talks: [])
         let lanes = try Lanes(), nothing = CMTimeRange(start: .zero, duration: .zero)
-        try lanes.play(bed, of: sound)
+        try await lanes.play(bed, of: sound)
         let samples = try mixedSound(of: try lanes.finished(), with: lanes.audioMix(opening: nothing, closing: nothing))
         try #require(samples.count > 59 * second)
         var found: Set<Int> = []
@@ -190,7 +190,7 @@ import Testing
         }
         for start in [0, 75, 150] {
             if start > 0 { lanes.change() }
-            try lanes.play(pictures(0, 90), of: sound.track, at: pictures(start, 0).start)
+            try await lanes.play(pictures(0, 90), of: sound.track, at: pictures(start, 0).start)
             if start > 0 { lanes.soften(pictures(start, 15)) }
         }
         let samples = try mixedSound(of: try lanes.finished(), with: lanes.audioMix(opening: pictures(0, 15), closing: pictures(210, 30)))

@@ -1,12 +1,13 @@
 @preconcurrency import AVFoundation
 
-/// The tracks of an assembly. Without music, one for pictures and one for sound are enough as long as each part ends where the next one
-/// begins. While one turns into the other, both are needed at once, so there the parts change to a second pair and back.
+/// The tracks of an assembly. Without music, one for pictures and one for sound are enough as long as each part ends
+/// where the next one begins. While one turns into the other, both are needed at once, so there the parts change to a second
+/// pair and back.
 final class Lanes {
     private let composition = AVMutableComposition()
     private var video: [AVMutableCompositionTrack?] = [nil, nil], audio: [AVMutableCompositionTrack?] = [nil, nil]
     private var lane = 0
-    private var blank: (asset: AVURLAsset, track: AVAssetTrack)?
+    private var blank: (asset: AVURLAsset, track: AVAssetTrack)?, silence: (asset: AVURLAsset, track: AVAssetTrack)?
     /// When the sound of a lane becomes louder or quieter, in the order it happens.
     private var ramps: [[(range: CMTimeRange, isRising: Bool)]] = [[], []]
     /// How loud the music is, on tracks of its own.
@@ -30,8 +31,22 @@ final class Lanes {
         return track
     }
 
-    func play(_ range: CMTimeRange, of source: AVAssetTrack, at time: CMTime) throws {
-        try track(.audio).insertTimeRange(range, of: source, at: time)
+    func play(_ range: CMTimeRange, of source: AVAssetTrack, at time: CMTime) async throws {
+        try await play(range, of: source, at: time, on: track(.audio))
+    }
+
+    /// With silence before it, if there is nothing yet for a while.
+    private func play(_ range: CMTimeRange, of source: AVAssetTrack, at time: CMTime, on track: AVMutableCompositionTrack) async throws {
+        var end = track.segments.last?.timeMapping.target.end ?? .zero
+        let isLong = time - end >= Silence.leastGap
+        while isLong, end < time {
+            let silence = if let silence { silence } else { try await Silence.track() }
+            self.silence = silence
+            let count = min(time - end, Silence.length)
+            try track.insertTimeRange(CMTimeRange(start: .zero, duration: count), of: silence.track, at: end)
+            end = end + count
+        }
+        try track.insertTimeRange(range, of: source, at: time)
     }
 
     /// Takes up the time for something that is not a video.
@@ -49,7 +64,7 @@ final class Lanes {
     }
 
     /// Puts a song under everything. Its rounds change between two tracks, because each begins before the last one is over.
-    func play(_ bed: MusicBed, of song: SoundTrack) throws {
+    func play(_ bed: MusicBed, of song: SoundTrack) async throws {
         func time(_ place: Int) -> CMTime { CMTime(value: CMTimeValue(place), timescale: CMTimeScale(MovieWriter.sampleRate)) }
         for lane in 0..<min(bed.rounds.count, 2) {
             guard let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw SongProblem.unreadable }
@@ -57,7 +72,7 @@ final class Lanes {
             volume.setVolume(0, at: .zero) // see `audioMix`
             for index in stride(from: lane, to: bed.rounds.count, by: 2) {
                 let round = bed.rounds[index], curve = bed.curve(of: index)
-                try track.insertTimeRange(CMTimeRange(start: song.range.start, duration: time(round.count)), of: song.track, at: time(round.start))
+                try await play(CMTimeRange(start: song.range.start, duration: time(round.count)), of: song.track, at: time(round.start), on: track)
                 for (one, other) in zip(curve, curve.dropFirst()) {
                     volume.setVolumeRamp(fromStartVolume: Float(one.volume), toEndVolume: Float(other.volume),
                                          timeRange: CMTimeRange(start: time(one.place), end: time(other.place)))

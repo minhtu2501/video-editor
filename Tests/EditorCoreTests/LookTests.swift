@@ -214,6 +214,22 @@ import UniformTypeIdentifiers
         #expect(try await loudness(plan).isEmpty)
     }
 
+    /// Most phones record 44,100 samples a second. After a stretch without any sound macOS used to put them up to 6 ms off, and
+    /// further with every such stretch.
+    @Test(arguments: [true, false]) func soundStaysWithItsPictureHoweverManyPhotosComeBefore(hasFades: Bool) async throws {
+        // A tone from half a second to a second and a half.
+        let clip = try await Fixture(size: CGSize(width: 160, height: 90), frames: 60,
+                                     sound: .init(sampleRate: 44_100, channels: 1, isAAC: false, tones: [0.5...1.5], pitch: 1000)).clip(in: folder)
+        let plan = EditPlan(clips: try (0..<16).flatMap { [try photo(0.5, shown: 67 + $0 * 7), clip] }, look: look { $0.hasFades = hasFades })
+        let sound = try await mixedSound(of: Assembly(plan))
+        for (index, entry) in Schedule(plan).entries.enumerated() where index % 2 == 1 {
+            let begins = entry.first * 1600 + 24_000
+            try #require(sound.count > begins + 48_000)
+            let first = try #require((begins - 4000...begins + 4000).first { abs(sound[$0]) > 0.1 })
+            #expect(abs(first - begins) < 100, "clip \(index / 2)")
+        }
+    }
+
     /// There and back again through both pairs of tracks, with a plain cut among the fades.
     @Test func everyPartIsHeardHoweverOftenTheyChange() async throws {
         let low = try await tone(400), high = try await tone(1000)

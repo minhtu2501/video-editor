@@ -95,11 +95,11 @@ public struct Assembly: @unchecked Sendable {
                 case .video(let source):
                     let sourceRange = CMTimeRange(start: source.origin + kept.start, duration: min(kept.duration, range.duration))
                     let track = try lanes.show(sourceRange, of: source.video, at: range.start)
-                    // Wherever the clip has no sound, nothing is inserted and that stretch stays silent.
+                    // Wherever the clip has no sound, it stays silent.
                     if !clip.isMuted, let sound = source.audio {
                         let wanted = Self.onSoundClock(sourceRange), audible = wanted.intersection(Self.onSoundClock(sound.range, isInside: true))
                         if audible.duration > .zero {
-                            try lanes.play(audible, of: sound.track, at: range.start + (audible.start - wanted.start))
+                            try await lanes.play(audible, of: sound.track, at: range.start + (audible.start - wanted.start))
                             if song != nil {
                                 goingOn()
                                 let sound = SoundTrack(asset: source.asset, track: sound.track, range: audible)
@@ -121,7 +121,7 @@ public struct Assembly: @unchecked Sendable {
                 let entry = schedule.entries[index], next = index + 1 < schedule.entries.count ? schedule.entries[index + 1].first : schedule.pictureCount
                 return (entry.first + entry.fade) * MovieWriter.samplesPerPicture..<next * MovieWriter.samplesPerPicture
             }
-            try lanes.play(MusicBed(under: schedule.pictureCount * MovieWriter.samplesPerPicture, songOf: Int(song.range.duration.value),
+            try await lanes.play(MusicBed(under: schedule.pictureCount * MovieWriter.samplesPerPicture, songOf: Int(song.range.duration.value),
                                     gain: music.gain, talks: talks), of: song)
         }
 
