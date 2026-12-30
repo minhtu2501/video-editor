@@ -99,6 +99,13 @@ struct MusicSheet: View {
                 tab(.builtIn, "Built-in Music", systemImage: "music.note.list")
                 tab(.own, "From This Mac", systemImage: "folder")
             }
+            if model.isOpeningSong {
+                HStack(spacing: 14) {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                    Text("Listening to the song first…").textStyle(.body)
+                    Button("Stop") { model.stopOpeningSong() }.buttonStyle(.big())
+                }
+            }
             if let problem = model.songProblem { Warning(text: Text(problem.message)) }
             switch place {
             case .builtIn: builtIn
@@ -115,7 +122,7 @@ struct MusicSheet: View {
             Button("Done") { dismiss() }
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)
-                // Whoever has just picked out a song would lose it. The way out is next to it.
+                // Whoever has just picked out a song would lose it. The way out is above, whichever songs are shown.
                 .disabled(model.isOpeningSong)
         }
         .task {
@@ -152,18 +159,11 @@ struct MusicSheet: View {
         if let song = model.ownSong { SongRow(song: song, detail: nil) }
         Text("Choose a song saved on your Mac. Songs from Apple Music and similar apps usually cannot be added.").textStyle(.body)
             .fixedSize(horizontal: false, vertical: true)
-        HStack(spacing: 14) {
-            Button { model.chooseSong() } label: {
-                Label(model.ownSong == nil ? "Choose a Song…" : "Choose Another Song…", systemImage: "folder")
-            }
-            .buttonStyle(.big(model.ownSong == nil ? .primary : .plain))
-            .disabled(model.isOpeningSong)
-            if model.isOpeningSong {
-                ProgressView().controlSize(.small).accessibilityHidden(true)
-                Text("Listening to the song first…").textStyle(.body)
-                Button("Stop") { model.stopOpeningSong() }.buttonStyle(.big())
-            }
+        Button { model.chooseSong() } label: {
+            Label(model.ownSong == nil ? "Choose a Song…" : "Choose Another Song…", systemImage: "folder")
         }
+        .buttonStyle(.big(model.ownSong == nil ? .primary : .plain))
+        .disabled(model.isOpeningSong)
         Text("Please use a song that you are allowed to share. If you post the video on Facebook or YouTube, they may turn off its sound or not show it.")
             .textStyle(.body)
             .fixedSize(horizontal: false, vertical: true)
@@ -177,13 +177,12 @@ private struct SongRow: View {
     let detail: Text?
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { title.frame(minWidth: 220, maxWidth: .infinity, alignment: .leading); buttons }
-            VStack(alignment: .leading, spacing: 10) { title; buttons }.frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(14)
-        .card()
-        .accessibilityElement(children: .contain)
+        // The buttons of every song are in the same place, however long the words are.
+        VStack(alignment: .leading, spacing: 10) { title; buttons }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .card()
+            .accessibilityElement(children: .contain)
     }
 
     private var title: some View {
