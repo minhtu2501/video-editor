@@ -17,9 +17,19 @@ final class AppModel {
     }
     struct Rejection: Identifiable {
         let id = UUID()
-        let url: URL
+        let name: String
+        /// Nil if there is no file that the user could look at.
+        let url: URL?
         let problem: ClipProblem
-        var name: String { url.friendlyName }
+        let isFromPhotos: Bool
+
+        init(url: URL, problem: ClipProblem, isFromPhotos: Bool = false) {
+            (name, self.url, self.problem, self.isFromPhotos) = (url.friendlyName, isFromPhotos ? nil : url, problem, isFromPhotos)
+        }
+        /// One that never arrived.
+        init(name: String?, problem: ClipProblem) {
+            (self.name, url, self.problem, isFromPhotos) = (name ?? String(localized: "Photo or video"), nil, problem, true)
+        }
     }
 
     private(set) var step = Step.choose
@@ -54,6 +64,7 @@ final class AppModel {
     /// That video, to tell it from anything else that gets its name later.
     private(set) var savedVideo: SavedVideo?
     @ObservationIgnored private let unfinished: UnfinishedWork?
+    @ObservationIgnored private let copies: PhotosCopies?
     /// Whether everything the user has decided would survive closing the app.
     private var isWorkKept = false
     @ObservationIgnored private(set) var isLookingForFiles = false
@@ -65,10 +76,11 @@ final class AppModel {
     /// from then on, so that nothing is ever saved differently from how it was watched.
     private var newLook: Look { Look(hasPhotoMotion: !reducesMotion()) }
 
-    init(updates: UpdateModel = UpdateModel(), unfinished: UnfinishedWork? = nil,
+    init(updates: UpdateModel = UpdateModel(), unfinished: UnfinishedWork? = nil, copies: PhotosCopies? = nil,
          reducesMotion: @escaping @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) {
         self.updates = updates
         self.unfinished = unfinished
+        self.copies = copies
         self.reducesMotion = reducesMotion
         switch unfinished?.find(newLook: newLook) {
         case .plan(let plan): workOfLastTime = plan
@@ -77,6 +89,7 @@ final class AppModel {
         }
         if let unfinished { updates.handOver = unfinished.handOver }
         listening.hasFailed = { [weak self] in self?.tellAboutListening(.unreadable) }
+        tidyCopies()
     }
 
     var clips: [Clip] { session.plan.clips }
@@ -120,16 +133,21 @@ final class AppModel {
         guard !updates.isBusy else { return }
         isOpeningFiles = true
         defer { isOpeningFiles = false }
-        var added: [Clip] = []
-        var turnedDown: [Rejection] = []
         // The window for choosing files returns them in whatever order it likes.
-        for url in urls.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
+        await add(urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending })
+    }
+
+    private func add(_ urls: [URL], missing: [Rejection] = []) async {
+        var added: [Clip] = []
+        var turnedDown = missing
+        for url in urls {
             do {
                 added.append(try await Clip(at: url))
             } catch {
-                turnedDown.append(Rejection(url: url, problem: error))
+                turnedDown.append(Rejection(url: url, problem: error, isFromPhotos: isCopy(url)))
             }
         }
+        defer { tidyCopies() }
         isAboutLastTime = false
         rejections = turnedDown
         guard !added.isEmpty else { return }
@@ -139,6 +157,103 @@ final class AppModel {
         session = next
         show(.choose)
     }
+
+    // MARK: From the Photos app
+
+    enum PhotosRequest: Identifiable {
+        case more, again(Clip)
+        var id: UUID? { if case .again(let clip) = self { clip.id } else { nil } }
+        var isForMore: Bool { id == nil }
+    }
+    /// Why the window of the Photos app is open.
+    var photosRequest: PhotosRequest?
+
+    struct Fetching {
+        let count: Int
+        var number = 1
+        /// Of this one, from 0 to 1.
+        var progress = 0.0
+        var fraction: Double { (Double(number - 1) + progress) / Double(count) }
+    }
+    /// What was picked there and is on its way.
+    private(set) var fetching: Fetching?
+    @ObservationIgnored private var fetchTask: Task<(files: [URL], missing: [Rejection]), Never>?
+
+    /// Nothing if the user has closed the window without picking any.
+    func take(_ items: [PhotosItem], for request: PhotosRequest) async {
+        guard !items.isEmpty, !updates.isBusy, !isOpeningFiles else { return }
+        // There it can be seen how far it is, and stopped.
+        if step != .choose { show(.choose) }
+        isOpeningFiles = true
+        defer { isOpeningFiles = false }
+        let (files, missing) = await fetch(items)
+        switch request {
+        case .more: await add(files, missing: missing)
+        case .again(let clip):
+            isAboutLastTime = false
+            rejections = missing
+            if let file = files.first, session.plan[clip.id] != nil { await reopenChosen(file, for: clip.id) }
+            tidyCopies()
+        }
+    }
+
+    /// One after the other, so that only one at a time needs room of its own.
+    private func fetch(_ items: [PhotosItem]) async -> (files: [URL], missing: [Rejection]) {
+        guard let copies else { return ([], items.map { Rejection(name: $0.name, problem: .notHandedOver) }) }
+        fetching = Fetching(count: items.count)
+        announce(String(localized: "Getting your photos and videos…"))
+        let task = Task { () -> (files: [URL], missing: [Rejection]) in
+            var files: [URL] = [], missing: [Rejection] = [], unanswered = 0
+            for (index, item) in items.enumerated() where !Task.isCancelled {
+                fetching?.number = index + 1
+                fetching?.progress = 0
+                // Whoever does not answer twice will not do so for a hundred others.
+                guard unanswered < 2 else { missing.append(Rejection(name: item.name, problem: .noAnswer)); continue }
+                do {
+                    files.append(try await copies.fetch(item) { progress in
+                        Task { @MainActor in
+                            guard let fetching = self.fetching, fetching.number == index + 1, progress > fetching.progress else { return }
+                            self.fetching?.progress = progress
+                        }
+                    })
+                    unanswered = 0
+                } catch is CancellationError {
+                    break
+                } catch {
+                    let problem = error as? ClipProblem ?? .notHandedOver
+                    unanswered = problem == .noAnswer ? unanswered + 1 : 0
+                    missing.append(Rejection(name: item.name, problem: problem))
+                }
+            }
+            return (files, missing)
+        }
+        fetchTask = task
+        defer { (fetchTask, fetching) = (nil, nil) }
+        return await task.value
+    }
+
+    /// What has arrived already is used.
+    func stopFetching() { fetchTask?.cancel() }
+
+    private func isCopy(_ url: URL) -> Bool { copies?.holds(url) == true }
+    func isCopy(_ clip: Clip) -> Bool { isCopy(clip.url) }
+
+    /// Only copies that nobody will need any more. Those of a clip that was removed are still there for Undo. That ends with the
+    /// video, or with the app.
+    private func tidyCopies(isClosing: Bool = false) {
+        guard let copies, fetching == nil || isClosing else { return }
+        var used = isClosing ? [] : session.files
+        used.formUnion(workOfLastTime?.clips.map(\.url) ?? [])
+        copies.tidy { [unfinished] in (try? unfinished?.text() ?? "").map { .init(here: used, work: $0) } }
+    }
+
+    /// Nothing can be undone after this.
+    func close() {
+        stopFetching()
+        tidyCopies(isClosing: true)
+    }
+
+    // MARK: Arranging
 
     func move(_ clip: Clip, by offset: Int) {
         session.change { $0.move(clip.id, by: offset) }
@@ -494,6 +609,7 @@ final class AppModel {
         folder = .moviesDirectory
         typedName = nil
         ownSong = nil
+        tidyCopies()
         show(.choose)
     }
 
@@ -561,6 +677,8 @@ final class AppModel {
     /// For a file that was moved, or that macOS does not let the app open. Choosing it allows that, and nothing else about
     /// the clip changes.
     func chooseAgain(_ clip: Clip) {
+        // It came from the Photos app, and nobody has ever seen its file.
+        guard !isCopy(clip) else { return photosRequest = .again(clip) }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [clip.isPhoto ? .image : .movie]
         panel.message = String(localized: "Choose “\(clip.url.friendlyName)” again.")
@@ -573,12 +691,18 @@ final class AppModel {
     }
 
     func use(_ url: URL, for id: Clip.ID) async {
-        guard !updates.isBusy, let clip = session.plan[id] else { return }
+        guard !updates.isBusy, session.plan[id] != nil else { return }
         isOpeningFiles = true
         defer { isOpeningFiles = false }
+        await reopenChosen(url, for: id)
+        tidyCopies()
+    }
+
+    private func reopenChosen(_ url: URL, for id: Clip.ID) async {
+        guard let clip = session.plan[id] else { return }
         let problem = await reopen(clip, at: url, isChosen: true)
         isAboutLastTime = problem == .anotherVideo
-        rejections = problem.map { [Rejection(url: url, problem: $0)] } ?? []
+        rejections = problem.map { [Rejection(url: url, problem: $0, isFromPhotos: isCopy(url))] } ?? []
     }
 
     /// Returns what the user should know about and has not been told yet.
@@ -588,7 +712,7 @@ final class AppModel {
             guard let problem = await reopen(clip, at: clip.url, isChosen: false), troubles[clip.id] != problem else { continue }
             // Another video is already in use, as a whole.
             if problem != .anotherVideo { troubles[clip.id] = problem }
-            news.append(Rejection(url: clip.url, problem: problem))
+            news.append(Rejection(url: clip.url, problem: problem, isFromPhotos: isCopy(clip)))
         }
         return news
     }

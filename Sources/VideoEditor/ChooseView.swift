@@ -17,6 +17,8 @@ struct ChooseView: View {
     @ViewBuilder private var screen: some View {
         if model.updates.isBusy {
             Fitting { UpdateProgress(updates: model.updates).frame(maxWidth: .infinity, maxHeight: .infinity) }
+        } else if let fetching = model.fetching {
+            Fitting { FetchingView(fetching: fetching).frame(maxWidth: .infinity, maxHeight: .infinity) }
         } else if model.isOpeningFiles {
             VStack(spacing: 16) {
                 ProgressView().controlSize(.large)
@@ -45,6 +47,8 @@ struct ChooseView: View {
                 .buttonStyle(.big(.primary))
                 .accessibilityFocused($spoken, equals: .start)
                 .keyboardShortcut(.defaultAction)
+                Button { model.photosRequest = .more } label: { Label("Choose from the Photos App", systemImage: "photo.on.rectangle.angled").padding(6) }
+                    .buttonStyle(.big())
             }
         } else {
             VStack(spacing: 0) {
@@ -58,6 +62,9 @@ struct ChooseView: View {
                 BottomBar {
                     Button { model.chooseFiles() } label: { Label("Add More Photos and Videos", systemImage: "plus") }
                         .buttonStyle(.big())
+                    Button { model.photosRequest = .more } label: { Label("From the Photos App", systemImage: "photo.on.rectangle.angled") }
+                        .buttonStyle(.big())
+                        .accessibilityLabel("Add more from the Photos app")
                     Group {
                         if model.videos.isEmpty {
                             Button { model.show(.preview) } label: { Label("Watch Preview", systemImage: "play.rectangle") }
@@ -342,12 +349,12 @@ private struct ClipCard: View {
     }
 
     @ViewBuilder private func problemButtons(_ problem: ClipProblem) -> some View {
-        if [.missing, .noAccess, .anotherPhoto].contains(problem) {
-            Button { model.chooseAgain(clip) } label: { Label("Choose It Again", systemImage: "folder") }
+        if [.missing, .noAccess, .anotherPhoto].contains(problem) || model.isCopy(clip) {
+            Button { model.chooseAgain(clip) } label: { Label("Choose It Again", systemImage: model.isCopy(clip) ? "photo.on.rectangle.angled" : "folder") }
                 .buttonStyle(.big())
                 .accessibilityLabel(clip.isPhoto ? "Choose again, photo \(number)" : "Choose again, video \(number)")
         }
-        if [.notOnThisMac, .unreadable, .unsupported].contains(problem) {
+        if [.notOnThisMac, .unreadable, .unsupported].contains(problem), !model.isCopy(clip) {
             Button { NSWorkspace.shared.activateFileViewerSelecting([clip.url]) } label: {
                 Label(clip.isPhoto ? "Show the Photo in Finder" : "Show the Video in Finder", systemImage: "folder")
             }

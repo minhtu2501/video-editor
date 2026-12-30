@@ -63,6 +63,9 @@ public final class UnfinishedWork {
         return try read().map { try JSONDecoder().decode(Contents.self, from: $0) }?.plan.music
     }
 
+    /// All of it as it is, to look for names in it even if nobody can make sense of the rest. Like `music` in everything else.
+    public nonisolated func text() throws -> String { try read().map { String(decoding: $0, as: UTF8.self) } ?? "" }
+
     public func keep(_ plan: EditPlan) throws {
         try claim()
         if isUnreadable { try setAside() }

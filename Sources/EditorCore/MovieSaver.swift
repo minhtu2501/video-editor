@@ -177,12 +177,6 @@ public enum MovieSaver {
 
     private static func problem(for error: any Error) -> any Error {
         if error is SaveProblem || error is ClipProblem || error is SongProblem || error is CancellationError { return error }
-        var next: NSError? = error as NSError
-        while let current = next {
-            if current.domain == NSPOSIXErrorDomain, [ENOSPC, EDQUOT].contains(Int32(current.code)) { return SaveProblem.noSpace }
-            if current.domain == AVFoundationErrorDomain, current.code == AVError.diskFull.rawValue { return SaveProblem.noSpace }
-            next = current.userInfo[NSUnderlyingErrorKey] as? NSError
-        }
-        return SaveProblem.failed
+        return error.saysDiskIsFull ? SaveProblem.noSpace : SaveProblem.failed
     }
 }

@@ -345,6 +345,9 @@ public struct EditSession: Sendable {
 
     public var canUndo: Bool { !past.isEmpty }
 
+    /// Every file that is used, or would be again after an undo.
+    public var files: Set<URL> { Set(([plan] + past).flatMap(\.clips).map(\.url)) }
+
     public mutating func change(_ body: (inout EditPlan) -> Void) {
         let before = plan
         body(&plan)

@@ -28,6 +28,7 @@ struct ContentView: View {
         .sheet(isPresented: Binding { !model.rejections.isEmpty } set: { if !$0 { model.rejections = [] } }) {
             RejectionSheet(room: size.height)
         }
+        .sheet(item: $model.photosRequest) { PhotosSheet(request: $0, room: size) }
         .sheet(isPresented: $model.isAskingToClose) {
             // macOS refuses to quit while the sheet is still up.
             if model.mayClose { NSApp.terminate(nil) }
@@ -183,8 +184,8 @@ private struct RejectionSheet: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .accessibilityElement(children: .combine)
-                            if rejection.problem != .missing {
-                                Button { NSWorkspace.shared.activateFileViewerSelecting([rejection.url]) } label: {
+                            if let url = rejection.url, rejection.problem != .missing {
+                                Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
                                     Label("Show It in Finder", systemImage: "folder")
                                 }
                                 .buttonStyle(.big())
@@ -219,9 +220,10 @@ private struct RejectionSheet: View {
                 Text("What you already added is still here.").textStyle(.body)
                 Flow(ends: .apart) {
                     Button("Choose Another Photo or Video") {
+                        let isFromPhotos = model.rejections.contains { $0.isFromPhotos }
                         model.rejections = []
                         // Let the sheet go away before the file window appears.
-                        Task { model.chooseFiles() }
+                        Task { if isFromPhotos { model.photosRequest = .more } else { model.chooseFiles() } }
                     }
                     .buttonStyle(.big(.primary))
                     .focused($leadsOn)

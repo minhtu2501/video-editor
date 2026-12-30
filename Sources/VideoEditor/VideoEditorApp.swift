@@ -16,7 +16,7 @@ enum Main {
 
 struct VideoEditorApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    @State private var model = AppModel(unfinished: .standard)
+    @State private var model = AppModel(unfinished: .standard, copies: .standard)
     @State private var textScale = TextScale.current
 
     var body: some Scene {
@@ -45,6 +45,9 @@ struct VideoEditorApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Choose Photos and Videos…") { model.chooseFiles() }
                     .keyboardShortcut("o")
+                    .disabled(!model.canEdit)
+                Button("Choose from the Photos App…") { model.photosRequest = .more }
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
                     .disabled(!model.canEdit)
             }
             CommandGroup(replacing: .saveItem) {
@@ -103,6 +106,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window?.makeKeyAndOrderFront(nil)
         return .terminateCancel
     }
+
+    func applicationWillTerminate(_ notification: Notification) { model?.close() }
 }
 
 extension Locale {

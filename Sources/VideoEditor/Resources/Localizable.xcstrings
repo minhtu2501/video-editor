@@ -155,6 +155,23 @@
         }
       }
     },
+    "Add more from the Photos app" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add more from the Photos app"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thêm ảnh và video từ ứng dụng Ảnh"
+          }
+        }
+      }
+    },
     "Adjust Start and End" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -614,6 +631,40 @@
         }
       }
     },
+    "Choose from the Photos App" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose from the Photos App"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn từ ứng dụng Ảnh"
+          }
+        }
+      }
+    },
+    "Choose from the Photos App…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose from the Photos App…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn từ ứng dụng Ảnh…"
+          }
+        }
+      }
+    },
     "Choose photos and videos" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -699,6 +750,40 @@
         }
       }
     },
+    "Click each photo and video you want. When you have them all, press Add." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click each photo and video you want. When you have them all, press Add."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bấm vào từng ảnh và video bạn muốn. Chọn đủ rồi thì bấm nút Thêm (Add)."
+          }
+        }
+      }
+    },
+    "Click the right one, then press Add." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click the right one, then press Add."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bấm vào đúng ảnh hoặc video đó, rồi bấm nút Thêm (Add)."
+          }
+        }
+      }
+    },
     "Close" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -729,6 +814,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vẫn đóng"
+          }
+        }
+      }
+    },
+    "Close Without Choosing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close Without Choosing"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đóng, không chọn nữa"
           }
         }
       }
@@ -1158,6 +1260,23 @@
         }
       }
     },
+    "From the Photos App" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From the Photos App"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Từ ứng dụng Ảnh"
+          }
+        }
+      }
+    },
     "Gentle" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1205,6 +1324,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Đang tải bài nhạc…"
+          }
+        }
+      }
+    },
+    "Getting your photos and videos…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting your photos and videos…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang lấy ảnh và video của bạn…"
           }
         }
       }
@@ -2093,6 +2229,23 @@
         }
       }
     },
+    "Number %lld of %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Number %1$lld of %2$lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mục %1$lld trên tổng số %2$lld"
+          }
+        }
+      }
+    },
     "Number %lld of %lld in your list: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2378,6 +2531,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ảnh"
+          }
+        }
+      }
+    },
+    "Photo or video" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo or video"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ảnh hoặc video"
           }
         }
       }
@@ -3096,6 +3266,23 @@
         }
       }
     },
+    "Some of them may only be stored in iCloud. Then they come from the internet first, which can take a while." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some of them may only be stored in iCloud. Then they come from the internet first, which can take a while."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Có thể một số ảnh và video chỉ được lưu trên iCloud. Khi đó, máy phải tải về từ mạng trước, nên có thể hơi lâu."
+          }
+        }
+      }
+    },
     "Some of your photos or videos need a look" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3436,6 +3623,23 @@
         }
       }
     },
+    "The Photos app could not hand over this photo or video. It may only be stored in iCloud. Open it once in the Photos app, wait until it is clear, then choose it here again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Photos app could not hand over this photo or video. It may only be stored in iCloud. Open it once in the Photos app, wait until it is clear, then choose it here again."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không lấy được ảnh hoặc video này từ ứng dụng Ảnh. Có thể nó chỉ được lưu trên iCloud. Hãy mở nó một lần trong ứng dụng Ảnh, đợi đến khi hình rõ nét, rồi chọn lại ở đây."
+          }
+        }
+      }
+    },
     "The app could not be updated" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3725,6 +3929,23 @@
         }
       }
     },
+    "There is not enough free space on this Mac for this photo or video. Empty the Trash, then choose it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is not enough free space on this Mac for this photo or video. Empty the Trash, then choose it again."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy không còn đủ chỗ trống cho ảnh hoặc video này. Hãy dọn sạch Thùng rác rồi chọn lại."
+          }
+        }
+      }
+    },
     "There is not enough free space. Empty the Trash or choose another folder." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3823,6 +4044,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Máy Mac này được đặt để bớt chuyển động nên mục này tắt sẵn. Bạn vẫn có thể bật lên."
+          }
+        }
+      }
+    },
+    "This is more than the app can keep at once. Save this video first, then make another one with the rest." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is more than the app can keep at once. Save this video first, then make another one with the rest."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ứng dụng không giữ được nhiều như vậy cùng lúc. Hãy lưu video này trước, rồi làm video khác với phần còn lại."
           }
         }
       }
@@ -3959,6 +4197,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ảnh hoặc video này chưa có trên máy Mac, vẫn còn ở trên mạng. Hãy mở thư mục chứa ảnh hoặc video đó, rồi bấm vào hình đám mây cạnh tên để tải về."
+          }
+        }
+      }
+    },
+    "This photo or video is only stored in iCloud, and there is no internet connection right now. Choose it again when you are back online." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This photo or video is only stored in iCloud, and there is no internet connection right now. Choose it again when you are back online."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ảnh hoặc video này chỉ được lưu trên iCloud, mà hiện không có mạng. Khi có mạng trở lại, hãy chọn lại."
+          }
+        }
+      }
+    },
+    "This photo or video took too long to arrive. The internet may be slow. Try again later, or open it in the Photos app first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This photo or video took too long to arrive. The internet may be slow. Try again later, or open it in the Photos app first."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đợi lâu quá mà chưa lấy được ảnh hoặc video này. Có thể mạng đang chậm. Hãy thử lại sau, hoặc mở nó trong ứng dụng Ảnh trước."
           }
         }
       }
@@ -4435,6 +4707,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Xem, đoạn %lld"
+          }
+        }
+      }
+    },
+    "What is here already stays." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What is here already stays."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Những gì đã lấy xong vẫn được giữ lại."
           }
         }
       }

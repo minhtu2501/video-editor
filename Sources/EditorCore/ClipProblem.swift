@@ -17,6 +17,18 @@ public enum ClipProblem: Error, Equatable, Sendable {
     /// Another photo has the name by now. It is not used unless the user chooses it.
     case anotherPhoto
 
+    // The rest only happens on the way from the Photos app.
+    /// The Photos app gave nothing, whatever the reason. Most often it is only stored online.
+    case notHandedOver
+    /// It would have to be fetched, and there is no connection.
+    case offline
+    /// Nothing moved on for a long time.
+    case noAnswer
+    /// The disk is almost full.
+    case noRoom
+    /// The app keeps as many copies as it may.
+    case tooMuch
+
     init(opening error: Int32) {
         self = switch error {
         case ENOENT, ENOTDIR: .missing
