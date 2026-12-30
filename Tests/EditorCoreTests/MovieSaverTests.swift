@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import EditorCore
 
-@Suite(.serialized) struct MovieSaverTests {
+@Suite(.serialized, .timeLimit(.minutes(5))) struct MovieSaverTests {
     let folder = try! TemporaryFolder()
 
     private func clip(frames: Int = 10) async throws -> Clip { try await Fixture(frames: frames, sound: .init()).clip(in: folder) }
@@ -132,7 +132,7 @@ import Testing
         case .givingUp:
             await #expect(throws: SaveProblem.failed) { try await save.value }
         case .stopping:
-            while macOS.waiting == 0 { try await Task.sleep(for: .milliseconds(10)) }
+            try await waitUntil(pause: .milliseconds(10)) { macOS.waiting != 0 }
             save.cancel()
             let stopped = ContinuousClock.now
             await #expect(throws: CancellationError.self) { try await save.value }
@@ -235,7 +235,8 @@ import Testing
         #expect(heard.firstIndex(where: \.hasStartedAgain) == written.count)
     }
 
-    /// In place of a macOS that never comes back, as often as wanted, until it is told to go on.
+    /// In place of a macOS that never comes back, as often as wanted, until it is told to go on. After two minutes it does so by
+    /// itself, so that a test that went wrong comes to an end.
     final class StandsStill: @unchecked Sendable {
         private let lock = NSCondition(), stage: MovieSaver.Stage
         private var tries: Int, mayGoOn = false, count = 0
@@ -249,7 +250,8 @@ import Testing
                 guard reached == stage, tries > 0 else { return }
                 tries -= 1
                 count += 1
-                while !mayGoOn { lock.wait() }
+                let end = Date.now + 120
+                while !mayGoOn, lock.wait(until: end) {}
             }
         }
 
@@ -281,7 +283,8 @@ import Testing
 
         func stop() {
             lock.withLock {
-                while save == nil { lock.wait() }
+                let end = Date.now + 60
+                while save == nil, lock.wait(until: end) {}
                 save?.cancel()
             }
         }
@@ -310,7 +313,7 @@ import Testing
 
     private func run(_ tool: String, _ arguments: String...) throws {
         let process = try Process.run(URL(filePath: tool), arguments: arguments)
-        process.waitUntilExit()
+        process.waitUntilOver()
         try #require(process.terminationStatus == 0)
     }
 
@@ -357,7 +360,10 @@ import Testing
     @Test func stoppingASaveLeavesNothingBehind() async throws {
         let clip = try await clip(frames: 300), destination = try destination()
         let (steps, continuation) = AsyncStream.makeStream(of: MovieSaver.Progress.self)
-        let task = Task { try await MovieSaver.save([clip, clip, clip], to: destination) { continuation.yield($0) } }
+        let task = Task {
+            defer { continuation.finish() } // or nobody would hear that it failed
+            return try await MovieSaver.save([clip, clip, clip], to: destination) { continuation.yield($0) }
+        }
         for await step in steps where step.fraction != 0 { break }
         #expect(try saved.count == 1) // the unfinished work, hidden from the user
         #expect(try saved[0].hasPrefix("."))
@@ -378,7 +384,7 @@ import Testing
     }
 
     /// macOS sometimes never says that a file it was finishing has been given up.
-    @Test(.timeLimit(.minutes(5))) func stoppingWhileTheFileIsFinishedNeverGetsStuck() async throws {
+    @Test func stoppingWhileTheFileIsFinishedNeverGetsStuck() async throws {
         let clip = try await clip(frames: 3), destination = try destination()
         for _ in 0..<60 {
             let remote = Remote()
@@ -392,7 +398,7 @@ import Testing
     }
 
     /// The first moments matter most: that is when stopping once got stuck forever.
-    @Test(.timeLimit(.minutes(5))) func stoppingAtAnyMomentIsQuick() async throws {
+    @Test func stoppingAtAnyMomentIsQuick() async throws {
         let clip = try await clip(frames: 300), destination = try destination()
         for milliseconds in 0..<60 {
             let task = Task { try await MovieSaver.save([clip], to: destination) }

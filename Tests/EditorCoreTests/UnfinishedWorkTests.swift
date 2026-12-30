@@ -5,7 +5,7 @@ import Testing
 @testable import VideoEditor
 
 /// Closing the app and opening it again, with files that may have changed in between.
-@MainActor @Suite(.serialized) struct UnfinishedWorkTests {
+@MainActor @Suite(.serialized, .timeLimit(.minutes(5))) struct UnfinishedWorkTests {
     let folder = try! TemporaryFolder()
 
     private var file: URL { folder.url.appending(path: "support/unfinished.json") }
@@ -134,7 +134,7 @@ import Testing
         if isMissingFirst {
             model.show(.choose)
             await model.lookForFiles()
-            while model.troubles.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+            try await waitUntil { !model.troubles.isEmpty }
             #expect(model.troubles == [marked.id: .missing])
             #expect(model.rejections.isEmpty) // the list says it
         }
@@ -163,7 +163,7 @@ import Testing
         #expect(!model.clips[0].isFileUntouched)
         _ = try await Assembly(model.clips)
         model.show(.choose)
-        while !model.clips[0].isFileUntouched { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { model.clips[0].isFileUntouched }
         #expect(model.clips[0].moments == marks)
         // Nor is a copy of a photo another photo.
         let picture = try Data(contentsOf: photo)
@@ -277,7 +277,7 @@ import Testing
         let films = folder.url.appending(path: "films")
         try FileManager.default.createDirectory(at: films, withIntermediateDirectories: false)
         model.save(to: .init(folder: films, name: "My Video"))
-        while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !model.isSaving }
         guard case .failed(ClipProblem.anotherPhoto) = model.saving else { Issue.record("\(model.saving as Any)"); return }
         #expect(try FileManager.default.contentsOfDirectory(atPath: films.path).isEmpty)
         // Going back leads to where it can be put right.
@@ -324,10 +324,10 @@ import Testing
                 await #expect(throws: ClipProblem.notOnThisMac) { _ = try await clip.thumbnail() }
                 if clip.isPhoto { #expect(throws: ClipProblem.notOnThisMac) { _ = try loaded.picture() } }
                 model.show(.preview)
-                while model.player.state == .loading { try await Task.sleep(for: .milliseconds(5)) }
+                try await waitUntil { model.player.state != .loading }
                 #expect(model.player.state == .failed(.notOnThisMac))
                 model.save(to: .init(folder: folder.url, name: "My Video"))
-                while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+                try await waitUntil { !model.isSaving }
                 guard case .failed(ClipProblem.notOnThisMac) = model.saving else { Issue.record("\(model.saving as Any)"); return }
                 model.goBackAndChange()
                 #expect(model.step == .choose)
@@ -338,7 +338,7 @@ import Testing
             // Downloaded.
             try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
             // Going back has started a look at every file. To that one the file stays online, as the stand-ins belong to its task.
-            while model.isLookingForFiles { try await Task.sleep(for: .milliseconds(5)) }
+            try await waitUntil { !model.isLookingForFiles }
             await model.lookForFiles()
             #expect(model.troubles.isEmpty)
             _ = try await Assembly(model.clips)
@@ -421,15 +421,15 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: video.path)
         if isSaving {
             model.save(to: .init(folder: folder.url, name: "My Video"))
-            while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+            try await waitUntil { !model.isSaving }
             guard case .failed(ClipProblem.noAccess) = model.saving else { Issue.record("\(model.saving as Any)"); return }
         } else {
             model.show(.preview)
-            while model.player.state == .loading { try await Task.sleep(for: .milliseconds(5)) }
+            try await waitUntil { model.player.state != .loading }
             #expect(model.player.state == .failed(.noAccess))
         }
         model.show(.choose)
-        while model.troubles.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !model.troubles.isEmpty }
         #expect(model.troubles == [model.clips[0].id: .noAccess])
         #expect(!model.clips[0].isKeptInFull)
     }
@@ -449,7 +449,7 @@ import Testing
         second.remove(second.clips[0])
         second.undo()
         second.save(to: .init(folder: folder.url, name: "Second"))
-        while second.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !second.isSaving }
         #expect(!second.wouldLoseWork)
         #expect(offer(after: first)?.clips.map(\.duration.seconds) == [6])
         // Even once the first one is closed, its work waits for the next start.
@@ -572,7 +572,7 @@ import Testing
 
         model.save(to: .init(folder: folder.url, name: "My Video"))
         #expect(model.wouldLoseWork) // the video that is being saved
-        while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !model.isSaving }
         guard case .done = model.saving else { Issue.record("not saved"); return }
         #expect(!model.wouldLoseWork)
         #expect(offer(after: model) == nil)
@@ -619,7 +619,7 @@ import Testing
         try FileManager.default.createDirectory(at: movies, withIntermediateDirectories: true)
         first.save(to: .init(folder: movies, name: "Tết"))
         first.name = "Tết ở quê" // even while the other one is being saved
-        while first.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !first.isSaving }
         guard case .done(let url) = first.saving else { Issue.record("not saved"); return }
         #expect(!first.wouldLoseWork && FileManager.default.fileExists(atPath: file.path))
         first.goBack(to: .preview)
@@ -630,7 +630,7 @@ import Testing
         let second = try await carryOnInNewApp()
         #expect(second.name == "Tết ở quê")
         second.save(to: .init(folder: movies, name: "Tết ở quê"))
-        while second.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !second.isSaving }
         #expect(offer(after: second) == nil)
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
@@ -640,7 +640,7 @@ import Testing
         let first = openApp(), model = openApp() // the second one may not write
         _ = try await workOnSomething(in: model)
         model.save(to: .init(folder: folder.url, name: "Tết"))
-        while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !model.isSaving }
         #expect(!model.wouldLoseWork)
         model.name = "Tết ở quê"
         #expect(model.wouldLoseWork)

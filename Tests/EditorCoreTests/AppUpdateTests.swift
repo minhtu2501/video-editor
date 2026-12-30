@@ -68,7 +68,7 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
     }
 }
 
-@Suite(.serialized) struct AppUpdateTests {
+@Suite(.serialized, .timeLimit(.minutes(5))) struct AppUpdateTests {
     let folder = try! TemporaryFolder()
     var applications: URL { folder.url.appending(path: "Applications") }
     var app: URL { applications.appending(path: "My Video.app") }
@@ -79,7 +79,7 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
         process.arguments = arguments
         process.standardError = nil
         try process.run()
-        process.waitUntilExit()
+        process.waitUntilOver()
         try #require(process.terminationStatus == 0)
     }
 
@@ -487,7 +487,7 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
         StandInGitHub.play([StandInGitHub.latest: .never])
         let app = AppModel(updates: updates)
         let asking = Task { await updates.check() }
-        while StandInGitHub.requests.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !StandInGitHub.requests.isEmpty }
         #expect(app.canEdit && !updates.isBusy && !updates.isOffering)
         await app.open([try Fixture().writePhoto(in: folder)])
         #expect(app.clips.count == 1 && StandInGitHub.requests.count == 1)
@@ -555,7 +555,7 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
         StandInGitHub.play(StandInGitHub.release(try zipped()))
         await model.check()
         async let updating: Void = model.update()
-        while !model.isWorking { await Task.yield() }
+        try await waitUntil(pause: nil) { model.isWorking }
         await model.stop()
         await updating
         #expect(version(of: app) == "1.0" && opened.isEmpty)
@@ -616,7 +616,7 @@ final class StandInGitHub: URLProtocol, @unchecked Sendable {
         StandInGitHub.play(StandInGitHub.release(try zipped()))
         await model.check()
         async let updating: Void = model.update()
-        while !isOpening { await Task.yield() }
+        try await waitUntil(pause: nil) { isOpening }
         await model.stop()
         await updating
         #expect(version(of: app) == "1.0" && quits == 0)

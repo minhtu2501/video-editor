@@ -5,7 +5,7 @@ import Testing
 @testable import VideoEditor
 
 /// What the user sees when a save is stopped, by the button or by closing the window.
-@MainActor @Suite(.serialized) struct AppModelTests {
+@MainActor @Suite(.serialized, .timeLimit(.minutes(5))) struct AppModelTests {
     let folder = try! TemporaryFolder()
 
     private func modelWithOneVideo(frames: Int) async throws -> AppModel {
@@ -28,7 +28,7 @@ import Testing
     @Test func stopSavingGoesBackToThePreviewAndLeavesNoFile() async throws {
         let model = try await modelWithOneVideo(frames: 300)
         let movies = try startSaving(model)
-        while try names(in: movies).isEmpty { await Task.yield() }
+        try await waitUntil(pause: nil) { try !names(in: movies).isEmpty }
         await model.stopSaving()
         #expect(!model.isSaving)
         #expect(model.step == .preview)
@@ -48,11 +48,8 @@ import Testing
         for step in [MovieSaver.Progress(fraction: 0.8), .init(hasStartedAgain: true), .init(fraction: 0.3, hasStartedAgain: true),
                      .init(fraction: 0.98, hasStartedAgain: true), .init(fraction: nil, hasStartedAgain: true)] {
             tell.yield(step)
-            while true {
-                guard case .working(let shown) = model.saving else { Issue.record("no longer saving"); return }
-                if shown == step { break }
-                await Task.yield()
-            }
+            try await waitUntil(pause: nil) { if case .working(let shown) = model.saving { shown == step } else { true } }
+            guard case .working = model.saving else { Issue.record("no longer saving"); return }
             said.append(AppModel.news(in: step, after: before)?.key)
             before = step
         }
@@ -61,7 +58,7 @@ import Testing
         #expect(AppModel.news(in: .init(fraction: nil), after: .init(fraction: 0.5))?.key == AppModel.finishing.key)
         #expect(AppModel.news(in: .init(fraction: nil, hasStartedAgain: true), after: .init(fraction: 0.5))?.key == AppModel.finishing.key)
         tell.finish()
-        while model.isSaving { await Task.yield() }
+        try await waitUntil(pause: nil) { !model.isSaving }
         guard case .failed = model.saving else { Issue.record("\(model.saving as Any)"); return }
     }
 
@@ -73,7 +70,7 @@ import Testing
             throw SaveProblem.failed
         }
         model.save(to: .init(folder: folder.url, name: "x"))
-        while model.isSaving { await Task.yield() }
+        try await waitUntil(pause: nil) { !model.isSaving }
         model.saver = { _, _, _ in
             try await Task.sleep(for: .seconds(100))
             throw SaveProblem.failed
@@ -91,7 +88,7 @@ import Testing
     @Test func closingWhileSavingStopsFirst() async throws {
         let model = try await modelWithOneVideo(frames: 300)
         let movies = try startSaving(model)
-        while try names(in: movies).isEmpty { await Task.yield() }
+        try await waitUntil(pause: nil) { try !names(in: movies).isEmpty }
         await model.closeAnyway()
         #expect(model.mayClose)
         #expect(!model.isSaving)
@@ -102,7 +99,7 @@ import Testing
         let model = try await modelWithOneVideo(frames: 10)
         let movies = try startSaving(model)
         // Named files are saved files, even if the window has not heard about it yet.
-        while try !names(in: movies).contains("My Video.mp4") { await Task.yield() }
+        try await waitUntil(pause: nil) { try names(in: movies).contains("My Video.mp4") }
         await model.stopSaving()
         guard case .done(let url) = model.saving else { Issue.record("the saved video is not shown"); return }
         #expect(url.lastPathComponent == "My Video.mp4")
@@ -266,7 +263,7 @@ import Testing
     @Test func nothingIsSavedElsewhereBeforeThePlaceIsShown() async throws {
         let model = try await modelWithOneVideo(frames: 10)
         let movies = folder.url.appending(path: "Movies")
-        func finish() async throws { while model.isSaving { try await Task.sleep(for: .milliseconds(5)) } }
+        func finish() async throws { try await waitUntil { !model.isSaving } }
         model.use(folder: folder.url.appending(path: "gone"))
         model.save()
         try await finish()
@@ -332,7 +329,7 @@ import Testing
         #expect(AppModel.Step.allCases.filter(model.canGoBack) == [])
         model.goBack(to: .choose)
         #expect(model.step == .save)
-        while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !model.isSaving }
         #expect(AppModel.Step.allCases.filter(model.canGoBack) == [.choose, .pick, .preview])
     }
 
@@ -466,14 +463,14 @@ import Testing
         }
         _ = try startSaving(model)
         #expect(!model.canUndo)
-        while model.isSaving { await Task.yield() }
+        try await waitUntil(pause: nil) { !model.isSaving }
     }
 
     @Test func afterAFileStoppedSavingOnlyTheListIsLeft() async throws {
         let model = try await modelWithOneVideo(frames: 30)
         try FileManager.default.removeItem(at: model.clips[0].url)
         _ = try startSaving(model)
-        while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !model.isSaving }
         guard case .failed(ClipProblem.missing) = model.saving else { Issue.record("\(model.saving as Any)"); return }
         #expect(AppModel.Step.allCases.filter(model.canGoBack) == [.choose])
         #expect(AppModel.Step.allCases.filter(model.isDone) == [.choose, .pick, .preview]) // it says so all the same
@@ -489,7 +486,7 @@ import Testing
     @Test(arguments: ["tagged", "moved and put back", "deleted", "renamed", "replaced", "replaced by a copy", "replaced by a link", "changed"]) func onlyTheSavedVideoItselfIsSent(fate: String) async throws {
         let model = try await modelWithOneVideo(frames: 30), files = FileManager.default
         _ = try startSaving(model)
-        while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !model.isSaving }
         guard case .done(let url) = model.saving, let video = model.savedVideo else { Issue.record("not saved"); return }
         #expect(model.isSavedVideoThere() && video.url == url)
         _ = try await video.poster()
@@ -540,7 +537,7 @@ import Testing
         try Data("mine".utf8).write(to: movies.appending(path: "Tết 2026- ông-bà.mp4"))
         #expect(model.destination.name == "Tết 2026- ông-bà 2")
         model.save()
-        while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !model.isSaving }
         guard case .done(let url) = model.saving else { Issue.record("not saved"); return }
         #expect(url.lastPathComponent == "Tết 2026- ông-bà 2.mp4")
         #expect(try Data(contentsOf: movies.appending(path: "Tết 2026- ông-bà.mp4")) == Data("mine".utf8))

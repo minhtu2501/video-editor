@@ -1,10 +1,11 @@
 @preconcurrency import AVFoundation
+import os
 import Testing
 @testable import EditorCore
 
 /// Saves real files and checks what a player would decode from them. One at a time, like the app itself:
 /// dozens of saves at once can use up every thread macOS has for reading video, and then none of them moves on.
-@Suite(.serialized) struct MovieWriterTests {
+@Suite(.serialized, .timeLimit(.minutes(5))) struct MovieWriterTests {
     let folder = try! TemporaryFolder()
 
     private func save(_ clips: [Clip], areas: [Int: CGRect] = [:]) async throws -> DecodedVideo {
@@ -480,10 +481,10 @@ import Testing
     /// The other side goes on writing all the time, and nothing that is called ever fails to come back.
     @Test(arguments: [AVMediaType.video, .audio]) func aSideThatNeverHasRoomAgainIsStuck(side: AVMediaType) async throws {
         let assembly = try await Assembly([try await Fixture(frames: 300, sound: .init()).clip(in: folder)])
-        let url = folder.url.appending(path: "result.mp4"), ended = AsyncStream.makeStream(of: Void.self), other = LastTime()
+        let url = folder.url.appending(path: "result.mp4"), hasEnded = OSAllocatedUnfairLock(initialState: false), other = LastTime()
         await #expect(throws: Attempt.Stuck.self) {
             try await Attempt.run(patience: 3) { attempt in
-                defer { ended.continuation.finish() }
+                defer { hasEnded.withLock { $0 = true } }
                 try await MovieWriter.write(assembly, to: url, for: attempt, hasRoom: {
                     guard $0.mediaType != side, $0.isReadyForMoreMediaData else { return false }
                     usleep(250_000) // slowly enough that there is more to write all the time
@@ -493,7 +494,7 @@ import Testing
             }
         }
         #expect(other.age < .seconds(1.5)) // so it was not everything that had stopped
-        for await _ in ended.stream {} // until it has let go of the file
+        try await waitUntil { hasEnded.withLock { $0 } } // until it has let go of the file
     }
 
     private final class LastTime: @unchecked Sendable {
@@ -547,7 +548,7 @@ import Testing
                 }
             }
             CVPixelBufferUnlockBaseAddress(picture, [])
-            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
+            try await waitUntil(pause: .milliseconds(1)) { input.isReadyForMoreMediaData }
             #expect(adaptor.append(picture, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 30)))
         }
         input.markAsFinished()

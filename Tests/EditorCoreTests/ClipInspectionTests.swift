@@ -3,7 +3,7 @@ import Testing
 import UniformTypeIdentifiers
 @testable import EditorCore
 
-@Suite(.serialized) struct ClipInspectionTests {
+@Suite(.serialized, .timeLimit(.minutes(5))) struct ClipInspectionTests {
     let folder = try! TemporaryFolder()
 
     private func problem(with url: URL) async -> ClipProblem? {

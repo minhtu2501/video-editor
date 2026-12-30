@@ -3,7 +3,7 @@ import Testing
 @testable import EditorCore
 
 /// None of these makes or reads a video.
-@Suite struct AttemptTests {
+@Suite(.timeLimit(.minutes(5))) struct AttemptTests {
     struct Broken: Error {}
 
     @Test func theEndOfTheWorkIsTheEndOfTheAttempt() async throws {
@@ -26,7 +26,7 @@ import Testing
     @Test func aStopDoesNotWaitForTheWork() async throws {
         let late = Late()
         let attempt = Task { try await Attempt.run { _ in await late.wait() } }
-        while !late.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { late.isWaiting }
         attempt.cancel()
         let stopped = ContinuousClock.now
         await #expect(throws: CancellationError.self) { try await attempt.value }
@@ -121,20 +121,24 @@ import Testing
                 late.saw(isLeftBehind: attempt.isLeftBehind, isCancelled: Task.isCancelled)
             }
         }
-        while !late.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { late.isWaiting }
         stopped.cancel()
         await #expect(throws: CancellationError.self) { try await stopped.value }
         #expect(await late.goOn() == [true, true])
     }
 
-    /// Work that waits until it is let go, whatever happens around it.
+    /// Work that waits until it is let go, whatever happens around it. After a minute it goes on by itself, so that a test that
+    /// went wrong comes to an end.
     private final class Late: @unchecked Sendable {
         private let lock = NSLock()
         private var waiting: CheckedContinuation<Void, Never>?
         private var seen: CheckedContinuation<[Bool], Never>?
         var isWaiting: Bool { lock.withLock { waiting != nil } }
 
-        func wait() async { await withCheckedContinuation { continuation in lock.withLock { waiting = continuation } } }
+        func wait() async {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 60) { self.letGo() }
+            await withCheckedContinuation { continuation in lock.withLock { waiting = continuation } }
+        }
 
         func letGo() { lock.withLock { waiting?.resume(); waiting = nil } }
 
@@ -145,6 +149,7 @@ import Testing
             try? await Task.sleep(for: .milliseconds(300)) // the word that nobody wants it any more travels by itself
             return await withCheckedContinuation { continuation in
                 lock.withLock { seen = continuation }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 60) { self.lock.withLock { self.seen?.resume(returning: []); self.seen = nil } }
                 letGo()
             }
         }

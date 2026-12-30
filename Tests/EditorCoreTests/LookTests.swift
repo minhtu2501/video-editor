@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 @testable import EditorCore
 
 /// What the app adds to the photos and videos. Nearly all of it is drawn here picture by picture, without saving a video.
-@Suite(.serialized) struct LookTests {
+@Suite(.serialized, .timeLimit(.minutes(5))) struct LookTests {
     let folder = try! TemporaryFolder()
 
     private func pictures(_ count: Int) -> CMTime { CMTime(value: CMTimeValue(count), timescale: 30) }

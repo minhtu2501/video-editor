@@ -3,7 +3,7 @@ import Testing
 @testable import EditorCore
 
 /// The colours and shapes of the result, and whether the preview shows the same as the saved file.
-@Suite(.serialized) struct ComposerTests {
+@Suite(.serialized, .timeLimit(.minutes(5))) struct ComposerTests {
     let folder = try! TemporaryFolder()
 
     typealias Color = SIMD3<Int>

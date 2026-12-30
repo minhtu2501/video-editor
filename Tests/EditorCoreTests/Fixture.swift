@@ -2,6 +2,7 @@
 import CoreImage
 import Foundation
 import ImageIO
+import Testing
 import UniformTypeIdentifiers
 import VideoToolbox
 @testable import EditorCore
@@ -126,7 +127,7 @@ struct Fixture: Sendable {
         let end = pictureDelay + pictureEdges.last!
         let pictureTask = Task { [id, showsStripes, light] in
             for (index, time) in pictureTimes.enumerated() {
-                while !pictures.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
+                try await waitUntil(pause: .milliseconds(1)) { pictures.isReadyForMoreMediaData }
                 let picture = showsStripes ? Self.drawStripes(size: storedSize, shownBy: transform)
                     : Marker(clip: id, frame: index).draw(size: storedSize, shownBy: transform, deep: isHDR)
                 // The picture says what the file says, so that nothing is converted on the way in.
@@ -147,7 +148,7 @@ struct Fixture: Sendable {
             let total = Int((sound.length ?? end.seconds) * sound.sampleRate)
             var position = Int(sound.delay * sound.sampleRate)
             while position < total {
-                while !audioInput.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
+                try await waitUntil(pause: .milliseconds(1)) { audioInput.isReadyForMoreMediaData }
                 let count = min(4096, total - position)
                 audioInput.append(try sound.buffer(from: position, count: count))
                 position += count
@@ -415,6 +416,33 @@ func brightness(of buffer: CVPixelBuffer, x: Int, y: Int) -> Int {
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
     let base = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self)
     return Int(base[y * CVPixelBufferGetBytesPerRow(buffer) + x * 4 + 1])
+}
+
+/// Something that a test waits for did not happen.
+struct NothingHappened: Error {}
+
+/// No wait may go on for ever, because then none of the tests ever ends. Whoever wants to see something that is soon over looks
+/// again at once, without a `pause`.
+func waitUntil(within limit: Duration = .seconds(60), pause: Duration? = .milliseconds(5), isolation: isolated (any Actor)? = #isolation,
+               sourceLocation: SourceLocation = #_sourceLocation, _ isTrue: () throws -> Bool) async throws {
+    let deadline = ContinuousClock.now + limit
+    while try !isTrue() {
+        guard .now < deadline else {
+            Issue.record("waited in vain", sourceLocation: sourceLocation)
+            throw NothingHappened()
+        }
+        if let pause { try await Task.sleep(for: pause) } else { await Task.yield() }
+    }
+}
+
+extension Process {
+    /// Ends it if it does not end by itself.
+    func waitUntilOver(within seconds: Double = 120) {
+        let end = DispatchWorkItem { [self] in terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: end)
+        waitUntilExit()
+        end.cancel()
+    }
 }
 
 /// A folder that disappears with the test that made it.
