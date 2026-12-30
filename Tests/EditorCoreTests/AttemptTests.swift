@@ -1,0 +1,119 @@
+import Foundation
+import Testing
+@testable import EditorCore
+
+/// None of these makes or reads a video.
+@Suite struct AttemptTests {
+    struct Broken: Error {}
+
+    @Test func theEndOfTheWorkIsTheEndOfTheAttempt() async throws {
+        try await Attempt.run { _ in }
+        await #expect(throws: Broken.self) { try await Attempt.run { _ in throw Broken() } }
+    }
+
+    @Test func workWithoutAnySignOfLifeIsLeftBehind() async throws {
+        let late = Late()
+        await #expect(throws: Attempt.Stuck.self) {
+            try await Attempt.run(patience: 1) { attempt in
+                await late.wait()
+                attempt.tell { Issue.record("told something after it was left behind") }
+                late.saw(isLeftBehind: attempt.isLeftBehind, isCancelled: Task.isCancelled)
+            }
+        }
+        #expect(await late.goOn() == [true, true])
+    }
+
+    @Test func aStopDoesNotWaitForTheWork() async throws {
+        let late = Late()
+        let attempt = Task { try await Attempt.run { _ in await late.wait() } }
+        while !late.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
+        attempt.cancel()
+        let stopped = ContinuousClock.now
+        await #expect(throws: CancellationError.self) { try await attempt.value }
+        #expect(.now - stopped < .seconds(8))
+        late.letGo()
+    }
+
+    @Test func aStopBeforeTheBeginningStartsNothing() async {
+        let attempt = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await Attempt.run { _ in Issue.record("started all the same") }
+        }
+        await #expect(throws: CancellationError.self) { try await attempt.value }
+    }
+
+    /// Slow is not stuck.
+    @Test func signsOfLifeKeepItGoing() async throws {
+        try await Attempt.run(patience: 3) { attempt in
+            for _ in 0..<50 {
+                try await Task.sleep(for: .milliseconds(100))
+                attempt.isAlive()
+            }
+        }
+    }
+
+    @Test func oneSideCannotHideThatTheOtherIsStuck() async {
+        await #expect(throws: Attempt.Stuck.self) {
+            try await Attempt.run(patience: 2) { attempt in
+                attempt.isAlive(.pictures)
+                while true { // the sound goes on
+                    try await Task.sleep(for: .milliseconds(50))
+                    attempt.isAlive(.sound)
+                    attempt.isAlive()
+                }
+            }
+        }
+    }
+
+    @Test func aSideThatIsDoneIsNotMissed() async throws {
+        try await Attempt.run(patience: 2) { attempt in
+            attempt.isAlive(.pictures)
+            attempt.isOver(.pictures)
+            for _ in 0..<40 {
+                try await Task.sleep(for: .milliseconds(100))
+                attempt.isAlive()
+            }
+        }
+    }
+
+    /// Finishing a long video on a slow disk.
+    @Test func aFileThatGrowsIsASignOfLifeAndOneThatDoesNotIsNone() async throws {
+        let folder = try TemporaryFolder(), file = folder.url.appending(path: "video.mp4")
+        try await Attempt.run(patience: 3) { attempt in
+            attempt.watchGrowth(in: folder.url)
+            for size in 1...50 {
+                try Data(count: size * 1000).write(to: file)
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        await #expect(throws: Attempt.Stuck.self) {
+            try await Attempt.run(patience: 3) { attempt in
+                attempt.watchGrowth(in: folder.url)
+                try await Task.sleep(for: .seconds(100))
+            }
+        }
+    }
+
+    /// Work that waits until it is let go, whatever happens around it.
+    private final class Late: @unchecked Sendable {
+        private let lock = NSLock()
+        private var waiting: CheckedContinuation<Void, Never>?
+        private var seen: CheckedContinuation<[Bool], Never>?
+        var isWaiting: Bool { lock.withLock { waiting != nil } }
+
+        func wait() async { await withCheckedContinuation { continuation in lock.withLock { waiting = continuation } } }
+
+        func letGo() { lock.withLock { waiting?.resume(); waiting = nil } }
+
+        func saw(isLeftBehind: Bool, isCancelled: Bool) { lock.withLock { seen?.resume(returning: [isLeftBehind, isCancelled]); seen = nil } }
+
+        /// What the work sees when it does go on.
+        func goOn() async -> [Bool] {
+            try? await Task.sleep(for: .milliseconds(300)) // the word that nobody wants it any more travels by itself
+            return await withCheckedContinuation { continuation in
+                lock.withLock { seen = continuation }
+                letGo()
+            }
+        }
+    }
+}
