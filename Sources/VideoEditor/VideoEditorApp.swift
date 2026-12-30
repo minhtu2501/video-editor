@@ -35,7 +35,7 @@ struct VideoEditorApp: App {
                     textScale = TextScale.current // may have been changed meanwhile
                     Task {
                         await model.lookForFiles()
-                        model.lookForSong()
+                        await model.lookForSong()
                     }
                 }
                 .task { await model.updates.check() }

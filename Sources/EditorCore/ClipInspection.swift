@@ -37,12 +37,15 @@ extension Clip {
 extension URL {
     /// Online-only files look normal in Finder, but opening one would wait for a download.
     var isOnlyOnline: Bool {
+        Self.beforeLooking(self)
         var info = stat()
         return stat(path, &info) == 0 && info.st_flags & UInt32(SF_DATALESS) != 0 || Self.standInsForOnlineFiles.contains(self)
     }
 
     /// Only macOS can make such a file, so the tests name ordinary ones that are to be taken for one.
     @TaskLocal static var standInsForOnlineFiles: Set<URL> = []
+    /// The tests let it take as long as a disk that does not answer.
+    @TaskLocal static var beforeLooking: @Sendable (URL) -> Void = { _ in }
 }
 
 extension SourceTracks {

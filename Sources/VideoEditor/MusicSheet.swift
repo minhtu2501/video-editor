@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import EditorCore
 import Observation
 import SwiftUI
@@ -8,27 +9,45 @@ import SwiftUI
 final class ListeningModel {
     private(set) var song: Music?
     @ObservationIgnored let player = AVPlayer()
-    @ObservationIgnored private var watcher: (any NSObjectProtocol)?
+    @ObservationIgnored private var watchers: Set<AnyCancellable> = []
+    /// Goes up with everything that is started or stopped, so that a file that is slow to open cannot start to play later.
+    @ObservationIgnored private var turn = 0
+    /// Told if a song breaks off, or never begins.
+    @ObservationIgnored var hasFailed: () -> Void = {}
 
     /// Stops it if it is playing already.
-    func toggle(_ next: Music) throws(SongProblem) {
+    func toggle(_ next: Music) async throws(SongProblem) {
         let wasPlaying = song == next
         stop()
         guard !wasPlaying else { return }
-        let item = AVPlayerItem(url: try next.file())
-        watcher = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.stop() }
+        song = next
+        let mine = turn, url: URL
+        do { url = try await next.file() } catch {
+            guard mine == turn else { return }
+            stop()
+            throw error
         }
+        guard mine == turn else { return }
+        let item = AVPlayerItem(url: url), center = NotificationCenter.default
+        center.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item).map { _ in true }
+            .merge(with: center.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item).map { _ in false },
+                   item.publisher(for: \.status).filter { $0 == .failed }.map { _ in false })
+            .receive(on: DispatchQueue.main).sink { [weak self] isOver in
+                MainActor.assumeIsolated {
+                    guard let self, mine == self.turn else { return }
+                    self.stop()
+                    if !isOver { self.hasFailed() }
+                }
+            }.store(in: &watchers)
         // About as loud as any other song.
         player.volume = Float(min(next.gain, 1))
         player.replaceCurrentItem(with: item)
         player.play()
-        song = next
     }
 
     func stop() {
-        if let watcher { NotificationCenter.default.removeObserver(watcher) }
-        watcher = nil
+        turn += 1
+        watchers = []
         player.pause()
         player.replaceCurrentItem(with: nil)
         song = nil
@@ -80,6 +99,7 @@ struct MusicSheet: View {
                 tab(.builtIn, "Built-in Music", systemImage: "music.note.list")
                 tab(.own, "From This Mac", systemImage: "folder")
             }
+            if let problem = model.songProblem { Warning(text: Text(problem.message)) }
             switch place {
             case .builtIn: builtIn
             case .own: own
@@ -95,6 +115,8 @@ struct MusicSheet: View {
             Button("Done") { dismiss() }
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)
+                // Whoever has just picked out a song would lose it. The way out is next to it.
+                .disabled(model.isOpeningSong)
         }
         .task {
             if model.music?.isOwn ?? SongCatalog.current.songs.isEmpty { place = .own }
@@ -127,7 +149,6 @@ struct MusicSheet: View {
     }
 
     @ViewBuilder private var own: some View {
-        if let problem = model.songProblem { Warning(text: Text(problem.message)) }
         if let song = model.ownSong { SongRow(song: song, detail: nil) }
         Text("Choose a song saved on your Mac. Songs from Apple Music and similar apps usually cannot be added.").textStyle(.body)
             .fixedSize(horizontal: false, vertical: true)
@@ -140,9 +161,10 @@ struct MusicSheet: View {
             if model.isOpeningSong {
                 ProgressView().controlSize(.small).accessibilityHidden(true)
                 Text("Listening to the song first…").textStyle(.body)
+                Button("Stop") { model.stopOpeningSong() }.buttonStyle(.big())
             }
         }
-        Text("Your own songs are fine for sending to family. If you post the video on Facebook or YouTube, they may turn off the sound of well-known songs.")
+        Text("Please use a song that you are allowed to share. If you post the video on Facebook or YouTube, they may turn off its sound or not show it.")
             .textStyle(.body)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -175,7 +197,7 @@ private struct SongRow: View {
     private var buttons: some View {
         let isPlaying = model.listening.song == song, isUsed = model.music?.isSame(as: song) == true
         return HStack(spacing: 14) {
-            Button { model.listen(to: song) } label: {
+            Button { Task { await model.listen(to: song) } } label: {
                 // Both labels are laid out so the button keeps its size.
                 ZStack {
                     Label("Stop", systemImage: "stop.fill").opacity(isPlaying ? 1 : 0)

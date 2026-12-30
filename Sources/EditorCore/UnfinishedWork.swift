@@ -120,7 +120,7 @@ extension EditPlan {
     /// Whether all of it makes sense. A damaged file could say anything.
     fileprivate var isSound: Bool {
         if case .own(let url, _) = music?.song, !url.isFileURL { return false }
-        if let music, !Music.gains.contains(music.gain) { return false }
+        if let music, !(0...Music.gains.upperBound).contains(music.gain) || music.gain == 0 || !(0...1.001).contains(music.height) { return false }
         return !clips.isEmpty && Set(clips.map(\.id)).count == clips.count && clips.allSatisfy { clip in
             func isTime(_ time: CMTime) -> Bool { time.isNumeric && time >= .zero && time <= clip.duration }
             guard clip.url.isFileURL, isTime(clip.duration), clip.duration > .zero else { return false }

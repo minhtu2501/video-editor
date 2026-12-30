@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// One try at work that is handed over to macOS and may never come back: reading, writing and finishing a video can all stop
 /// for good, without an error, and nobody waiting inside such a call can be woken.
@@ -38,6 +39,17 @@ final class Attempt: @unchecked Sendable {
         } onCancel: {
             attempt.stop()
         }
+    }
+
+    /// The same for work that brings something back.
+    static func result<Result: Sendable>(patience: Double = patience, _ work: @escaping @Sendable (Attempt) async throws -> Result) async throws -> Result {
+        let found = OSAllocatedUnfairLock<Result?>(initialState: nil)
+        try await run(patience: patience) { attempt in
+            let result = try await work(attempt)
+            found.withLock { $0 = result }
+        }
+        guard let result = found.withLock({ $0 }) else { throw Stuck() }
+        return result
     }
 
     private func start(_ work: @escaping @Sendable (Attempt) async throws -> Void, patience: Double,

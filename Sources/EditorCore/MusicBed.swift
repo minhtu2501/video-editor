@@ -24,6 +24,13 @@ struct MusicBed {
     static let fall = second * 6 / 10, rise = second, leastStay = second
     static let longestOverlap = 2 * second
 
+    /// What everything together may reach. The rest is for the saved file: compressing moves every peak a little.
+    static let mostHeight = 0.9
+    /// How far a video with music and with clips that have sound is turned down, all of it alike, for a song that reaches
+    /// `height`. A clip can be as high as a file can hold, and at the same moment two rounds of the song can share one peak,
+    /// which makes √2 of it. The quieter clips under the music at its full level have even more room, see `SoundTrack.highest`.
+    static func level(besideClips height: Double) -> Double { mostHeight / (1 + low * 2.0.squareRoot() * height) }
+
     let count: Int
     let rounds: [Round]
     private let gain: Double

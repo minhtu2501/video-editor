@@ -26,6 +26,8 @@ struct Fixture: Sendable {
         var delay = 0.0
         /// Of the left channel. The right one is half as high again, so the two cannot be mixed up.
         var pitch = 1000.0
+        /// How high the tone is, where 1 is the most a file can hold.
+        var height = 16_000.0 / 32_768
         /// Stores every fiftieth of a second by itself, far from the next one. Many files from the web have it that way,
         /// between large pictures, while phones store half a second or more together.
         var isScattered = false
@@ -240,7 +242,7 @@ extension Fixture.Sound {
             let time = Double(position + index) / sampleRate
             guard tones.contains(where: { $0.contains(time) }) else { continue }
             for channel in 0..<channels {
-                samples[index * channels + channel] = Int16(sin(time * 2 * .pi * pitch * (1 + 0.5 * Double(channel))) * 16_000)
+                samples[index * channels + channel] = Int16(sin(time * 2 * .pi * pitch * (1 + 0.5 * Double(channel))) * height * 32_767)
             }
         }
         var block: CMBlockBuffer?

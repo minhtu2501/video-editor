@@ -121,6 +121,7 @@ public struct Assembly: @unchecked Sendable {
                 let entry = schedule.entries[index], next = index + 1 < schedule.entries.count ? schedule.entries[index + 1].first : schedule.pictureCount
                 return (entry.first + entry.fade) * MovieWriter.samplesPerPicture..<next * MovieWriter.samplesPerPicture
             }
+            if lanes.hasSound { lanes.level = MusicBed.level(besideClips: music.height) }
             try await lanes.play(MusicBed(under: schedule.pictureCount * MovieWriter.samplesPerPicture, songOf: Int(song.range.duration.value),
                                     gain: music.gain, talks: talks), of: song)
         }

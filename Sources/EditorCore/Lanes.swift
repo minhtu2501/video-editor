@@ -10,6 +10,10 @@ final class Lanes {
     private var blank: (asset: AVURLAsset, track: AVAssetTrack)?, silence: (asset: AVURLAsset, track: AVAssetTrack)?
     /// When the sound of a lane becomes louder or quieter, in the order it happens.
     private var ramps: [[(range: CMTimeRange, isRising: Bool)]] = [[], []]
+    /// What clips and music are both turned down to, so that they fit into the file together.
+    var level = 1.0
+    /// Whether there is any sound of clips.
+    var hasSound: Bool { audio.contains { $0 != nil } }
     /// How loud the music is, on tracks of its own.
     private var music: [AVMutableAudioMixInputParameters] = []
 
@@ -74,7 +78,7 @@ final class Lanes {
                 let round = bed.rounds[index], curve = bed.curve(of: index)
                 try await play(CMTimeRange(start: song.range.start, duration: time(round.count)), of: song.track, at: time(round.start), on: track)
                 for (one, other) in zip(curve, curve.dropFirst()) {
-                    volume.setVolumeRamp(fromStartVolume: Float(one.volume), toEndVolume: Float(other.volume),
+                    volume.setVolumeRamp(fromStartVolume: Float(one.volume * level), toEndVolume: Float(other.volume * level),
                                          timeRange: CMTimeRange(start: time(one.place), end: time(other.place)))
                 }
             }
@@ -93,12 +97,13 @@ final class Lanes {
             var ramps = ramps[index]
             if opening.duration > .zero, index == 0 { ramps.insert((opening, true), at: 0) }
             if closing.duration > .zero { ramps.append((closing, false)) }
-            guard let track, !ramps.isEmpty else { return nil }
+            guard let track, !ramps.isEmpty || level < 1 else { return nil }
             let volume = AVMutableAudioMixInputParameters(track: track)
             // A ramp only takes hold after the first sample. Without this, that one would be heard as loud as ever: a click.
-            if index > 0 { volume.setVolume(0, at: .zero) }
+            let full = Float(level), beginsSoftly = index > 0 || opening.duration > .zero
+            volume.setVolume(beginsSoftly ? 0 : full, at: .zero)
             for ramp in ramps {
-                volume.setVolumeRamp(fromStartVolume: ramp.isRising ? 0 : 1, toEndVolume: ramp.isRising ? 1 : 0, timeRange: ramp.range)
+                volume.setVolumeRamp(fromStartVolume: ramp.isRising ? 0 : full, toEndVolume: ramp.isRising ? full : 0, timeRange: ramp.range)
             }
             return volume
         } + music

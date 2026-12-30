@@ -12,20 +12,28 @@ public struct Music: Codable, Equatable, Sendable {
     public internal(set) var song: Song
     /// Songs are recorded at very different levels. This brings all of them to the same one.
     public internal(set) var gain: Double
+    /// The highest the song ever gets with it. 1 is the most a file can hold, and more it never is.
+    public internal(set) var height: Double
 
     /// How far a song is made louder or quieter at most. A recording that is almost silent would otherwise turn into hiss.
     static let gains = 0.15...2.0
 
-    /// For a song that is this loud, in LUFS.
-    static func gain(for loudness: Double) -> Double {
-        min(max(pow(10, (Loudness.wanted - loudness) / 20), gains.lowerBound), gains.upperBound)
+    /// For a song that is this loud, in LUFS, and whose highest sample is `peak`.
+    static func gain(for loudness: Double, peak: Double) -> Double {
+        min(max(pow(10, (Loudness.wanted - loudness) / 20), gains.lowerBound), gains.upperBound, 1 / max(peak, 0.001))
     }
 
-    public init(_ song: SongCatalog.Song) { self.init(song: .builtIn(song.id), gain: Self.gain(for: song.loudness)) }
+    public init(_ song: SongCatalog.Song) { self.init(song: .builtIn(song.id), loudness: song.loudness, peak: song.peak) }
 
-    init(song: Song, gain: Double) {
+    init(song: Song, loudness: Double, peak: Double) {
+        let gain = Self.gain(for: loudness, peak: peak)
+        self.init(song: song, gain: gain, height: gain * peak)
+    }
+
+    init(song: Song, gain: Double, height: Double) {
         self.song = song
         self.gain = gain
+        self.height = height
     }
 
     public var isOwn: Bool { if case .own = song { true } else { false } }
@@ -39,17 +47,30 @@ public struct Music: Codable, Equatable, Sendable {
     }
 
     /// Where the song is, once it is certain that it is still the chosen one. Comes before anything is read.
-    public func file() throws(SongProblem) -> URL {
+    public func file() async throws(SongProblem) -> URL { try await Self.timed { _ in try self.place() } }
+
+    /// The disk may not answer, so this is only for work that is timed.
+    func place() throws -> URL {
         switch song {
         case .builtIn(let id):
-            guard let url = SongCatalog.current.file(of: id) else { throw .missing }
+            guard let url = SongCatalog.current.file(of: id) else { throw SongProblem.missing }
             return url
         case .own(let url, let stamp):
-            guard !url.isOnlyOnline else { throw .notOnThisMac }
-            let isSame: Bool
-            do { isSame = try stamp.isStillTrue(of: url) } catch { throw SongProblem(error) }
-            guard isSame else { throw .anotherSong }
+            guard !url.isOnlyOnline else { throw SongProblem.notOnThisMac }
+            guard try stamp.isStillTrue(of: url) else { throw SongProblem.anotherSong }
             return url
+        }
+    }
+
+    /// How long a song may go without any sign of life, in seconds. The tests do not wait that long.
+    @TaskLocal static var patience = 15.0
+
+    /// Whatever is wrong with a file or its disk, nobody waits for it for good, and the screen never does.
+    static func timed<Result: Sendable>(_ work: @escaping @Sendable (Attempt) async throws -> Result) async throws(SongProblem) -> Result {
+        do {
+            return try await Attempt.result(patience: patience, work)
+        } catch {
+            throw error as? SongProblem ?? (error as? ClipProblem).map { SongProblem($0) } ?? .unreadable
         }
     }
 }
@@ -90,6 +111,8 @@ public struct SongCatalog: Sendable {
         private let mood: [String: String]
         /// In LUFS, as `scripts/prepare-music.sh` has measured it.
         let loudness: Double
+        /// Its highest sample, measured together with that.
+        let peak: Double
 
         public func title(in language: String) -> String { title[language] ?? title["en"] ?? id }
         public func mood(in language: String) -> String { mood[language] ?? mood["en"] ?? "" }

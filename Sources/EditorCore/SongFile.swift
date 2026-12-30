@@ -2,40 +2,38 @@
 import os
 
 extension Music {
-    /// Opens a song the user has chosen and checks that a video can be made with it. All of it is listened to once, which
-    /// also shows that saving will be able to read it.
+    /// Opens a song the user has chosen and checks that a video can be made with it. All of it is listened to once, in the way
+    /// that saving will read it.
     public init(at url: URL) async throws(SongProblem) {
-        guard !url.isOnlyOnline else { throw .notOnThisMac }
-        let stamp: FileStamp
-        do { stamp = try FileStamp(of: url) } catch { throw SongProblem(error) }
-        do {
-            let found = OSAllocatedUnfairLock(initialState: 1.0)
-            // Whatever is wrong with a file, nobody waits for it for good.
-            try await Attempt.run(patience: 15) { attempt in
-                let file = try await SongFile(url: url)
-                attempt.isAlive()
-                try await MovieWriter.aside {
-                    var loudness = Loudness()
-                    try file.sound.read {
-                        attempt.isAlive()
-                        try attempt.checkIsWanted()
-                        loudness.add($0)
-                        return true
-                    }
-                    guard let level = loudness.level else { throw SongProblem.unreadable } // nothing to hear in it
-                    found.withLock { $0 = Self.gain(for: level) }
+        self = try await Self.timed { attempt in
+            guard !url.isOnlyOnline else { throw SongProblem.notOnThisMac }
+            let stamp = try FileStamp(of: url)
+            attempt.isAlive()
+            let file = try await SongFile(url: url)
+            attempt.isAlive()
+            let loudness = try await MovieWriter.aside {
+                var loudness = Loudness()
+                try file.sound.readAll {
+                    attempt.isAlive()
+                    try attempt.checkIsWanted()
+                    loudness.add($0)
                 }
+                return loudness
             }
-            self.init(song: .own(url, stamp), gain: found.withLock { $0 })
-        } catch {
-            throw error as? SongProblem ?? .unreadable
+            guard let level = loudness.level else { throw SongProblem.unreadable } // nothing to hear in it
+            // What was heard has to be what the file still is.
+            guard try stamp.isStillTrue(of: url) else { throw SongProblem.anotherSong }
+            return Music(song: .own(url, stamp), loudness: level, peak: loudness.peak)
         }
     }
 
     /// What is to be played, from a file that is still the chosen one.
     func sound() async throws(SongProblem) -> SoundTrack {
-        let url = try file()
-        do { return try await SongFile(url: url).sound } catch { throw error as? SongProblem ?? .unreadable }
+        try await Self.timed { attempt in
+            let url = try self.place()
+            attempt.isAlive()
+            return try await SongFile(url: url).sound
+        }
     }
 }
 
@@ -80,6 +78,21 @@ struct SoundTrack: @unchecked Sendable {
         if reader.status == .failed { throw reader.error ?? SaveProblem.failed }
     }
 
+    /// macOS may stop early without calling it an error. This little is just how the ends of compressed songs are counted.
+    static let slack = MovieWriter.sampleRate / 5
+
+    /// All of it, or an error.
+    func readAll(_ body: ([Float]) throws -> Void) throws {
+        var count = 0
+        try read { samples in
+            guard samples.allSatisfy(\.isFinite) else { throw SongProblem.unreadable }
+            count += samples.count / 2
+            try body(samples)
+            return true
+        }
+        guard count + Self.slack >= Int(range.duration.convertScale(CMTimeScale(MovieWriter.sampleRate), method: .default).value) else { throw SongProblem.unreadable }
+    }
+
     // MARK: Whether anybody talks
 
     private struct Place: Hashable { let url: URL, stamp: FileStamp?, start: CMTime, duration: CMTime }
@@ -88,6 +101,9 @@ struct SoundTrack: @unchecked Sendable {
 
     /// Quieter than this, in the loudest second of a clip, is only the hum of a room.
     static let quietest = -42.0
+    /// But a single sample that is higher than this always counts, however short it is. So a clip that music plays over at its
+    /// full level leaves enough room for it, see `MusicBed.level`.
+    static let highest: Float = 0.5
 
     /// Whether there is something in it that music should make room for. One loud second is enough, or music would cover the
     /// one sentence of a long quiet clip. If macOS cannot say, there is.
@@ -98,21 +114,23 @@ struct SoundTrack: @unchecked Sendable {
         do {
             try await Attempt.run(patience: 5) { attempt in
                 try await MovieWriter.aside {
-                    var energy = 0.0, count = 0, isLoud = false
-                    let limit = pow(10, Self.quietest / 10)
+                    // Half a second at a time, together with the half before, so that no word falls between two seconds.
+                    var before = (energy: 0.0, count: 0), now = before, isLoud = false
+                    func isLoudEnough() -> Bool { (before.energy + now.energy) / Double(before.count + now.count) > pow(10, Self.quietest / 10) }
                     try read { samples in
                         attempt.isAlive()
                         for sample in samples {
-                            energy += Double(sample * sample)
-                            count += 1
-                            guard count == MovieWriter.sampleRate * 2 else { continue }
-                            if energy / Double(count) > limit { isLoud = true; return false }
-                            (energy, count) = (0, 0)
+                            now.energy += Double(sample * sample)
+                            now.count += 1
+                            if abs(sample) > Self.highest { isLoud = true; return false }
+                            guard now.count == MovieWriter.sampleRate else { continue }
+                            if before.count > 0, isLoudEnough() { isLoud = true; return false }
+                            (before, now) = (now, (0, 0))
                         }
                         return true
                     }
-                    // What is left over at the end, or all of a very short part.
-                    if count > MovieWriter.sampleRate / 5, energy / Double(count) > limit { isLoud = true }
+                    // The end of it, or all of a very short part.
+                    if !isLoud, before.count + now.count > 0, isLoudEnough() { isLoud = true }
                     found.withLock { [isLoud] in $0 = isLoud }
                 }
             }
@@ -148,9 +166,12 @@ struct Loudness {
     /// Of each tenth of a second.
     private var energies: [Double] = []
     private var energy = 0.0, count = 0
+    /// The highest sample.
+    private(set) var peak = 0.0
 
     /// Left and right in turn.
     mutating func add(_ samples: [Float]) {
+        for sample in samples { peak = max(peak, Double(abs(sample))) }
         for index in stride(from: 0, to: samples.count - 1, by: 2) {
             let one = left.1.pass(left.0.pass(Double(samples[index]))), other = right.1.pass(right.0.pass(Double(samples[index + 1])))
             energy += one * one + other * other

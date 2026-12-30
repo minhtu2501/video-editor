@@ -3,6 +3,11 @@ import Testing
 @testable import EditorCore
 @testable import VideoEditor
 
+extension Music {
+    /// Not measured, so it may be as high as a song can be.
+    init(song: Song, gain: Double) { self.init(song: song, gain: gain, height: 1) }
+}
+
 /// The song under the video. The songs are made here and are nothing but tones.
 @Suite(.serialized) struct MusicTests {
     let folder = try! TemporaryFolder()
@@ -11,8 +16,9 @@ import Testing
     /// `value` gives every sample, the same for both sides.
     private func song(called name: String = "\(UUID()).wav", seconds: Double = 12, sampleRate: Double = 48_000, _ value: (Int) -> Double) throws -> URL {
         let url = folder.url.appending(path: name), isAAC = url.pathExtension == "m4a"
-        let file = try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: isAAC ? kAudioFormatMPEG4AAC : kAudioFormatLinearPCM, AVSampleRateKey: sampleRate,
-                                                               AVNumberOfChannelsKey: 2], commonFormat: .pcmFormatFloat32, interleaved: false)
+        var settings: [String: Any] = [AVFormatIDKey: isAAC ? kAudioFormatMPEG4AAC : kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2]
+        if url.pathExtension == "caf" { settings.merge([AVLinearPCMIsFloatKey: true, AVLinearPCMBitDepthKey: 32]) { $1 } }
+        let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
         let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(seconds * sampleRate))!
         buffer.frameLength = buffer.frameCapacity
         for index in 0..<Int(buffer.frameLength) {
@@ -74,12 +80,12 @@ import Testing
     /// Work that says something impossible about the music is not opened, like any other damaged one.
     @MainActor @Test func damagedMusicIsNoticed() throws {
         let file = folder.url.appending(path: "support/unfinished.json")
-        for (gain, isFine) in [(1.0, true), (0.0, false), (90.0, false)] {
+        for (gain, height, isFine) in [(1.0, 0.7, true), (0.0, 0.7, false), (90.0, 0.7, false), (1, 3, false), (1, -1, false)] {
             let work = UnfinishedWork(file: file)
-            try work.keep(EditPlan(clips: [try photo(3)], music: Music(song: .builtIn("a"), gain: gain)))
+            try work.keep(EditPlan(clips: [try photo(3)], music: Music(song: .builtIn("a"), gain: gain, height: height)))
             work.handOver()
             let found = UnfinishedWork(file: file).find()
-            #expect((found == .unreadable) == !isFine, "\(gain)")
+            #expect((found == .unreadable) == !isFine, "\(gain), \(height)")
             try FileManager.default.removeItem(at: file)
         }
     }
@@ -195,8 +201,12 @@ import Testing
         }
         let samples = try mixedSound(of: try lanes.finished(), with: lanes.audioMix(opening: pictures(0, 15), closing: pictures(210, 30)))
         try #require(samples.count == 240 * 1600)
-        #expect(zip(samples, samples.dropFirst()).allSatisfy { abs($0 - $1) < 0.001 })
-        #expect(samples[24_100..<330_000].allSatisfy { abs($0 - 0.5) < 0.001 })
+        // macOS sometimes begins a fade with the volume it should only have 512 samples later: here a step of 1 in 50, not of all of it.
+        let step = Float(0.5 * 512 / 24_000 + 0.0005)
+        #expect(zip(samples, samples.dropFirst()).allSatisfy { abs($0 - $1) < step })
+        #expect(samples[24_100..<330_000].allSatisfy { abs($0 - 0.5) < step })
+        // Neither where the whole video begins.
+        #expect(abs(samples[0]) < 0.001 && abs(samples[12_000] - 0.25) < 0.001)
     }
 
     // MARK: In a video
@@ -225,19 +235,19 @@ import Testing
         let assembly = try await Assembly(plan), sound = loudness(try await mixedSound(of: assembly))
         try #require(sound.count == 480)
         // Fully there from 8.0, and it begins to go at 13.0. Not where two rounds share a moment, each with its own wave.
-        let full = 0.2 * 0.5 * MusicBed.full, low = 0.2 * 0.5 * MusicBed.low
+        let level = MusicBed.level(besideClips: 1), full = 0.2 * 0.5 * MusicBed.full * level, low = 0.2 * 0.5 * MusicBed.low * level
         let bed = MusicBed(under: 24 * second, songOf: 9 * second, gain: 0.5, talks: [8 * second..<13 * second])
         #expect(bed.rounds.map(\.start) == [0, 7 * second, 14 * second, 21 * second])
         #expect(sound[30..<139].allSatisfy { abs($0.song - full) < full * 0.02 }, "\(sound[30..<139])")
-        #expect(sound[181..<259].allSatisfy { abs($0.song - low) < low * 0.05 && $0.clip > 0.4 }, "\(sound[181..<259])")
+        #expect(sound[181..<259].allSatisfy { abs($0.song - low) < low * 0.05 && $0.clip > 0.35 }, "\(sound[181..<259])")
         #expect(sound[321..<419].allSatisfy { abs($0.song - full) < full * 0.02 && $0.clip < 0.01 }, "\(sound[321..<419])")
         #expect(sound[479].song < full * 0.05)
         #expect(zip(sound[261..<279], sound[262..<280]).allSatisfy { $0.song < $1.song })
-        // Without the music, everything else is the same.
+        // Without the music, everything else is the same, only turned down with it so that both fit in.
         var quiet = plan
         quiet.music = nil
         let before = loudness(try await mixedSound(of: Assembly(quiet)))
-        #expect(zip(before, sound).allSatisfy { abs($0.clip - $1.clip) < 0.005 })
+        #expect(zip(before, sound).allSatisfy { abs($0.clip * level - $1.clip) < 0.005 })
         #expect(assembly.pictureCount == schedule.pictureCount)
     }
 
@@ -251,6 +261,32 @@ import Testing
         try #require(watched.count == 480 && heard.count == 480)
         for (index, (one, other)) in zip(watched, heard).enumerated() {
             #expect(abs(one.song - other.song) < 0.006 && abs(one.clip - other.clip) < 0.03, "\(Double(index) / 20) s: \(one), \(other)")
+        }
+    }
+
+    /// The worst there is: a clip as loud as a file can be, under it a quiet song with single high moments, and two rounds of it
+    /// that have theirs at the same time. Nothing is cut off, neither in the mix nor in the file.
+    @Test func everythingTogetherFitsIntoTheFile() async throws {
+        // A soft knock after one second and one second before the end, which come together in the middle of what two rounds share.
+        let knocks = try song(seconds: 10) { [second] in
+            let away = Double(min(abs($0 - second), abs($0 - 9 * second)))
+            return 0.004 * sin(Double($0) / 8) + 0.99 * exp(-away * away / 800)
+        }
+        let music = try await Music(at: knocks)
+        #expect(music.height > 0.98 && music.height <= 1.0001 && music.gain > 0.95)
+        let loud = try await Fixture(size: CGSize(width: 160, height: 90), frames: 330,
+                                     sound: .init(channels: 1, isAAC: false, tones: [0...20], pitch: 1000, height: 1)).clip(in: folder)
+        for (clips, wanted) in [([loud, try photo(3)], 0.9), ([try photo(14)], 2.0.squareRoot() * MusicBed.full * music.height)] {
+            let plan = EditPlan(clips: clips, look: .plain, music: music), mixed = try await mixedSound(of: Assembly(plan))
+            let highest = Double(try #require(mixed.map(abs).max()))
+            #expect(highest < wanted + 0.005 && highest > wanted - 0.04, "\(highest)")
+            let saved = try await MovieSaver.save(plan, to: .init(folder: folder.url, name: "x"))
+            #expect(try #require(await DecodedVideo(saved.url).left.map(abs).max()) < 1)
+        }
+        // Every song that can be chosen, at every moment: the clip at its highest, or one that is too quiet for music to make room.
+        for height in stride(from: 0.0, through: 1, by: 0.1) {
+            let level = MusicBed.level(besideClips: height), seam = 2.0.squareRoot() * height
+            #expect(level * (1 + seam * MusicBed.low) < 0.9001 && level * (Double(SoundTrack.highest) + seam * MusicBed.full) < 0.9001)
         }
     }
 
@@ -273,6 +309,15 @@ import Testing
         #expect(try await isHeard(tone(height: 0.02))) // -37 dB, a quiet voice
         let word = try await isHeard { [second] in $0 / second == 6 ? 0.2 * sin(Double($0) / 20) : 0 }
         #expect(word) // the only one, near the end
+        // Half of it in one second, half in the next.
+        let across = try await isHeard { [second] in abs($0 - 3 * second) < second / 2 ? 0.0135 * sin(Double($0) / 20) : 0 }
+        #expect(across)
+        #expect(try await isHeard { abs($0 - 100_000) < 20 ? 0.7 : 0 }) // a crack, for which there would be no room
+        // Of a very short part all of it counts: here two pictures.
+        let url = try song(seconds: 8, tone()), all = try await SongFile(url: url).sound
+        let start = CMTime(value: 48_000, timescale: 48_000), two = CMTime(value: 3200, timescale: 48_000)
+        let part = SoundTrack(asset: all.asset, track: all.track, range: CMTimeRange(start: start, duration: two))
+        #expect(await part.isHeard(in: url, stamp: nil))
     }
 
     // MARK: How loud it is
@@ -300,9 +345,10 @@ import Testing
         #expect(abs(loud - 0.317) < 0.01)
         let least = try await Music(at: song(tone(997, height: 0.005))).gain
         #expect(least == 2)
-        #expect(Music.gain(for: 10) == 0.15)
-        // Even the loudest song never goes beyond what a file can hold.
-        #expect(Music.gains.upperBound * MusicBed.full <= 1)
+        #expect(Music.gain(for: 10, peak: 1) == 0.15)
+        // A quiet song with a single high moment is not made louder than a file can hold.
+        let sparse = try await Music(at: song { $0 == 100_000 ? 0.8 : 0.005 * sin(Double($0) / 8) })
+        #expect(abs(sparse.gain - 1.25) < 0.01 && abs(sparse.height - 1) < 0.001)
     }
 
     // MARK: Songs that cannot be used
@@ -352,6 +398,44 @@ import Testing
         #expect(await problem(with: fine) == .noAccess)
     }
 
+    /// A disk that is still there but does not answer. Neither choosing nor watching waits for it, and the screen goes on.
+    @MainActor @Test func aDiskThatDoesNotAnswerHoldsNobodyUp() async throws {
+        let url = try song(tone()), plan = EditPlan(clips: [try photo(3)], music: try untested(url)), model = AppModel(), clock = ContinuousClock()
+        await model.open([try Fixture().writePhoto(in: folder)])
+        try await Music.$patience.withValue(1) {
+            try await URL.$beforeLooking.withValue({ if $0 == url { Thread.sleep(forTimeInterval: 6) } }) {
+                let begin = clock.now
+                let choosing = Task { await model.openSong(url) }
+                var turns = 0
+                while model.songProblem == nil, clock.now - begin < .seconds(5) { try await Task.sleep(for: .milliseconds(20)); turns += 1 }
+                await choosing.value
+                #expect(model.songProblem == .unreadable && model.music == nil && turns > 20 && clock.now - begin < .seconds(4))
+                await #expect(throws: SongProblem.unreadable) { try await Assembly(plan) }
+                #expect(clock.now - begin < .seconds(8))
+            }
+        }
+    }
+
+    /// macOS may stop early and call it the end.
+    @Test func aSongIsOnlyTakenIfAllOfItCanBeRead() async throws {
+        let all = try await SongFile(url: song(seconds: 6, tone())).sound
+        var count = 0
+        try all.readAll { count += $0.count / 2 }
+        #expect(count == 6 * second)
+        let more = SoundTrack(asset: all.asset, track: all.track, range: CMTimeRange(start: .zero, duration: CMTime(value: 7, timescale: 1)))
+        #expect(throws: SongProblem.unreadable) { try more.readAll { _ in } }
+        // The ends of compressed songs are counted in different ways, but never this much.
+        for sampleRate in [44_100.0, 48_000] {
+            let packed = try await SongFile(url: song(called: "\(sampleRate).m4a", seconds: 7.123, sampleRate: sampleRate, tone(at: sampleRate))).sound
+            count = 0
+            try packed.readAll { count += $0.count / 2 }
+            #expect(abs(count - Int(packed.range.duration.value)) < 100)
+        }
+        // Numbers that are none.
+        #expect(await problem(with: try song(called: "x.caf") { _ in 0.1 }) == nil)
+        #expect(await problem(with: try song(called: "y.caf") { $0 == 100_000 ? .nan : 0.1 }) == .unreadable)
+    }
+
     /// Watching and saving both say so, before anything is written.
     @Test func aSongThatIsGoneOrAnotherOneIsNeverPlayed() async throws {
         let url = try song(tone()), plan = EditPlan(clips: [try photo(3)], music: try untested(url)), movies = folder.url.appending(path: "Movies")
@@ -381,8 +465,8 @@ import Testing
         try FileManager.default.createDirectory(at: music, withIntermediateDirectories: true)
         try FileManager.default.moveItem(at: try song(called: "a.m4a", tone(997, height: 0.4)), to: music.appending(path: "sea.m4a"))
         let list = #"""
-        {"songs":[{"id":"sea","title":{"en":"Sea","vi":"Biển"},"mood":{"en":"Calm","vi":"Êm đềm"},"loudness":-8,"author":"me"},
-        {"id":"lost","title":{"en":"Lost","vi":"Mất"},"mood":{"en":"Calm","vi":"Êm đềm"},"loudness":-16}]}
+        {"songs":[{"id":"sea","title":{"en":"Sea","vi":"Biển"},"mood":{"en":"Calm","vi":"Êm đềm"},"loudness":-8,"peak":0.4,"author":"me"},
+        {"id":"lost","title":{"en":"Lost","vi":"Mất"},"mood":{"en":"Calm","vi":"Êm đềm"},"loudness":-16,"peak":1}]}
         """#
         try Data(list.utf8).write(to: music.appending(path: "catalog.json"))
         let catalog = SongCatalog(folder: music), sea = try #require(catalog.songs.first)
@@ -392,7 +476,7 @@ import Testing
             let samples = try await mixedSound(of: Assembly(EditPlan(clips: [photo(4)], look: .plain, music: Music(sea))))
             try #require(samples.count > 100_000)
             #expect(abs(strength(of: 997, in: samples[60_000..<84_000]) - 0.4 * 0.398 * MusicBed.full) < 0.004)
-            #expect(throws: SongProblem.missing) { try Music(catalog.songs[1]).file() }
+            await #expect(throws: SongProblem.missing) { try await Music(catalog.songs[1]).file() }
         }
         #expect(SongCatalog(folder: folder.url).songs.isEmpty)
     }
@@ -406,9 +490,9 @@ import Testing
         #expect(catalog.songs.map(\.id) == listed)
         for song in catalog.songs {
             var loudness = Loudness()
-            try await SongFile(url: try #require(catalog.file(of: song.id))).sound.read { loudness.add($0); return true }
+            try await SongFile(url: try #require(catalog.file(of: song.id))).sound.readAll { loudness.add($0) }
             let level = try #require(loudness.level)
-            #expect(abs(level - song.loudness) < 0.2, "\(song.id)")
+            #expect(abs(level - song.loudness) < 0.2 && abs(loudness.peak - song.peak) < 0.02, "\(song.id)")
         }
     }
 
@@ -451,12 +535,12 @@ import Testing
         model.show(.preview)
         try await waitUntilReady(model.player)
         #expect(model.player.state == .needsSong(.missing) && model.player.hasFailed)
-        model.lookForSong()
+        await model.lookForSong()
         try await waitUntilReady(model.player)
         #expect(model.player.state == .needsSong(.missing))
         // Back again.
         try FileManager.default.moveItem(at: away, to: url)
-        model.lookForSong()
+        await model.lookForSong()
         try await waitUntilReady(model.player)
         #expect(model.player.state == .ready)
         // Chosen again in another place: nothing to undo, and going back never leads to the old place.
@@ -477,6 +561,72 @@ import Testing
         #expect(next.music == model.music && next.ownSong == next.music && next.music?.name == "Elsewhere")
         next.startNewVideo()
         #expect(next.music == nil && next.ownSong == nil)
+    }
+
+    /// Lets a song be opened only when the test says so, and then even if nobody wants it any more.
+    private final class Gate: @unchecked Sendable {
+        private let (stream, open) = AsyncStream.makeStream(of: Void.self)
+        func wait() async { await Task.detached { [stream] in for await _ in stream { return } }.value }
+        func pass() { open.yield() }
+    }
+
+    /// A slow file, and meanwhile the user decides something else. That is what counts.
+    @MainActor @Test func aSongThatComesTooLateChangesNothing() async throws {
+        let slow = try untested(song(tone())), other = try untested(song(tone(700))), picture = try Fixture().writePhoto(in: folder)
+        let decisions: [(String, Music?, @MainActor (AppModel) async -> Void)] = [
+            ("no music", nil, { $0.use(nil) }), ("another song", other, { $0.use(other) }), ("done", other, { $0.finishing = nil }),
+            ("stop", other, { $0.stopOpeningSong() }), ("save", other, { $0.show(.save) }),
+            ("another video", nil, { $0.startNewVideo(); await $0.open([picture]) }),
+        ]
+        for (name, wanted, decide) in decisions {
+            for problem in [nil, SongProblem.protected] {
+                let model = AppModel(), gate = Gate()
+                await model.open([picture])
+                model.use(other)
+                model.finishing = .music
+                model.songOpener = { _ throws(SongProblem) in
+                    await gate.wait()
+                    if let problem { throw problem }
+                    return slow
+                }
+                let choosing = Task { await model.openSong(self.folder.url) }
+                while !model.isOpeningSong { await Task.yield() }
+                await decide(model)
+                #expect(!model.isOpeningSong, "\(name)")
+                gate.pass()
+                await choosing.value
+                #expect(model.music == wanted && model.ownSong == nil && model.songProblem == nil, "\(name), \(problem as Any)")
+            }
+        }
+        // Of two that were chosen, the later one counts, whichever is quicker.
+        let model = AppModel(), gate = Gate(), quick = folder.url.appending(path: "quick")
+        await model.open([picture])
+        model.songOpener = { url throws(SongProblem) in
+            if url == quick { return other }
+            await gate.wait()
+            return slow
+        }
+        let choosing = Task { await model.openSong(self.folder.url) }
+        while !model.isOpeningSong { await Task.yield() }
+        await model.openSong(quick)
+        gate.pass()
+        await choosing.value
+        #expect(model.music == other && model.ownSong == other)
+    }
+
+    /// It goes while the video is being watched, and is missed as soon as the user comes back to the app.
+    @MainActor @Test func aSongThatGoesAwayIsMissedBeforeSaving() async throws {
+        let model = AppModel(), url = try song(tone())
+        await model.open([try Fixture().writePhoto(in: folder)])
+        await model.openSong(url)
+        model.show(.preview)
+        try await waitUntilReady(model.player)
+        await model.lookForSong()
+        #expect(model.player.state == .ready)
+        try FileManager.default.removeItem(at: url)
+        await model.lookForSong()
+        try await waitUntilReady(model.player)
+        #expect(model.player.state == .needsSong(.missing) && model.music != nil)
     }
 
     /// The file goes away between watching and saving.
@@ -507,15 +657,29 @@ import Testing
         model.show(.preview)
         try await waitUntilReady(model.player)
         model.player.togglePlaying()
-        model.listen(to: one)
+        await model.listen(to: one)
         #expect(model.player.player.rate == 0 && model.listening.song == one && model.listening.player.rate > 0)
-        model.listen(to: other)
+        await model.listen(to: other)
         #expect(model.listening.song == other && abs(model.listening.player.volume - 0.4) < 0.001)
-        model.listen(to: other)
+        await model.listen(to: other)
         #expect(model.listening.song == nil && model.listening.player.rate == 0)
         guard case .own(let url, _) = one.song else { return }
         try FileManager.default.removeItem(at: url)
-        model.listen(to: one)
+        await model.listen(to: one)
         #expect(model.songProblem == .missing && model.listening.song == nil)
+        // One that cannot be played after all, which only shows once it should begin.
+        let text = folder.url.appending(path: "text.mp3")
+        try Data("This is not a song.".utf8).write(to: text)
+        await model.listen(to: try untested(text))
+        #expect(model.songProblem == nil)
+        let deadline = ContinuousClock.now + .seconds(20)
+        while model.songProblem == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(model.songProblem == .unreadable && model.listening.song == nil)
+        // Stopped before the file was even open: nothing starts later.
+        async let started: Void = model.listen(to: other)
+        while model.listening.song == nil { await Task.yield() }
+        model.listening.stop()
+        await started
+        #expect(model.listening.song == nil && model.listening.player.currentItem == nil)
     }
 }

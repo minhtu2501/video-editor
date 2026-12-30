@@ -76,6 +76,7 @@ final class AppModel {
         case .nothing, nil: break
         }
         if let unfinished { updates.handOver = unfinished.handOver }
+        listening.hasFailed = { [weak self] in self?.tellAboutListening(.unreadable) }
     }
 
     var clips: [Clip] { session.plan.clips }
@@ -231,6 +232,7 @@ final class AppModel {
     // MARK: Moving between screens
 
     func show(_ next: Step) {
+        stopOpeningSong()
         player.stop()
         guard !clips.isEmpty || next == .choose, !videos.isEmpty || next != .pick else { return }
         step = next
@@ -248,7 +250,7 @@ final class AppModel {
 
     enum Finishing: Identifiable { case music, look, words; var id: Self { self } }
     /// Which of the sheets for it is open. The menus have to wait for that.
-    var finishing: Finishing?
+    var finishing: Finishing? { didSet { if finishing != .music { stopOpeningSong() } } }
     var isFinishing: Bool { finishing != nil }
 
     /// The preview shows it as soon as it is seen again, see `watchAgain`.
@@ -265,20 +267,43 @@ final class AppModel {
     var music: Music? { session.plan.music }
     /// The last song of the user's own, so that they can come back to it.
     private(set) var ownSong: Music?
-    private(set) var isOpeningSong = false
+    /// The song that is being listened to right now, as long as it is still wanted: until another decision about the music, the
+    /// end of the sheet, or another video.
+    private var opening: Task<Result<Music, SongProblem>, Never>?
+    var isOpeningSong: Bool { opening != nil }
+    @ObservationIgnored private var songPanel: NSOpenPanel?
+    /// The tests put one in its place that takes long.
+    @ObservationIgnored var songOpener: @Sendable (URL) async throws(SongProblem) -> Music = { url throws(SongProblem) in try await Music(at: url) }
     /// Why the song that was chosen just now cannot be used.
     var songProblem: SongProblem?
     let listening = ListeningModel()
 
     /// Nil for no music.
-    func use(_ music: Music?) { session.change { $0.music = music } }
+    func use(_ music: Music?) {
+        stopOpeningSong()
+        songProblem = nil
+        session.change { $0.music = music }
+    }
+
+    /// Whatever comes of it now, nobody hears of it.
+    func stopOpeningSong() {
+        opening?.cancel()
+        opening = nil
+        let panel = songPanel
+        songPanel = nil
+        panel?.cancel(nil)
+    }
 
     func chooseSong() {
+        stopOpeningSong()
         let panel = NSOpenPanel()
+        songPanel = panel
         panel.allowedContentTypes = [.audio]
         panel.message = String(localized: "Choose a song.")
         panel.prompt = String(localized: "Choose")
         panel.begin { response in
+            guard self.songPanel === panel else { return }
+            self.songPanel = nil
             guard response == .OK, let url = panel.url else { return }
             Task { await self.openSong(url) }
         }
@@ -286,15 +311,20 @@ final class AppModel {
 
     /// Whoever has just picked out a song wants it, so it is used at once.
     func openSong(_ url: URL) async {
-        guard !updates.isBusy, !isOpeningSong else { return }
+        guard !updates.isBusy, !clips.isEmpty else { return }
+        stopOpeningSong()
         listening.stop()
         songProblem = nil
-        isOpeningSong = true
-        defer { isOpeningSong = false }
+        let task = Task { [songOpener] () -> Result<Music, SongProblem> in
+            do throws(SongProblem) { return .success(try await songOpener(url)) } catch { return .failure(error) }
+        }
+        opening = task
+        let result = await task.value
+        // Meanwhile the user may have decided something else, or begun another video.
+        guard opening == task else { return }
+        opening = nil
         do throws(SongProblem) {
-            let found = try await Music(at: url)
-            // Meanwhile the user may have begun another video.
-            guard !clips.isEmpty else { return }
+            let found = try result.get()
             ownSong = found
             if music?.isSame(as: found) == true { session.update(found) } else { use(found) }
             announce(String(localized: "“\(url.friendlyName)” is the music of your video now."))
@@ -305,15 +335,26 @@ final class AppModel {
         if !isFinishing { watchAgain() }
     }
 
-    func listen(to song: Music) {
+    func listen(to song: Music) async {
         player.pause()
-        do { try listening.toggle(song) } catch { songProblem = error }
+        songProblem = nil
+        do { try await listening.toggle(song) } catch { tellAboutListening(error) }
     }
 
-    /// The file may be back in its place.
-    func lookForSong() {
-        guard step == .preview, !isFinishing, case .needsSong = player.state else { return }
-        watchAgain()
+    private func tellAboutListening(_ problem: SongProblem) {
+        songProblem = problem
+        announce(String(localized: problem.message))
+    }
+
+    /// The file may be back in its place, or gone from it. Better to hear of that now than when the video is saved.
+    func lookForSong() async {
+        func canLook() -> Bool { step == .preview && !isFinishing }
+        guard canLook(), let music else { return }
+        if case .needsSong = player.state { return watchAgain() }
+        do { _ = try await music.file() } catch {
+            guard canLook(), self.music == music, player.state == .ready else { return }
+            player.load(session.plan, at: player.time)
+        }
     }
 
     /// Only back to what is done already. Going on is what the large button of each screen is for.

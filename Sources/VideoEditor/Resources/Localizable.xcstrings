@@ -2365,6 +2365,23 @@
         }
       }
     },
+    "Please use a song that you are allowed to share. If you post the video on Facebook or YouTube, they may turn off its sound or not show it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please use a song that you are allowed to share. If you post the video on Facebook or YouTube, they may turn off its sound or not show it."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy dùng bài hát mà bạn được phép chia sẻ. Nếu đăng video lên Facebook hoặc YouTube, video có thể bị tắt tiếng hoặc bị chặn."
+          }
+        }
+      }
+    },
     "Press Space to play or pause" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4146,23 +4163,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ảnh và video gốc của bạn vẫn an toàn. Những gì đã chọn lần trước không bị xóa, nên có thể vẫn nhờ người khác giúp được."
-          }
-        }
-      }
-    },
-    "Your own songs are fine for sending to family. If you post the video on Facebook or YouTube, they may turn off the sound of well-known songs." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your own songs are fine for sending to family. If you post the video on Facebook or YouTube, they may turn off the sound of well-known songs."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nhạc của bạn dùng để gửi cho người nhà thì không sao. Nếu đăng video lên Facebook hoặc YouTube, những bài nổi tiếng có thể bị tắt tiếng."
           }
         }
       }
