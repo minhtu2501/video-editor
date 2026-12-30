@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.3</string>
+	<string>1.4</string>
 	<key>CFBundleVersion</key>
-	<string>5</string>
+	<string>6</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.video</string>
 	<key>LSMinimumSystemVersion</key>
@@ -29,14 +29,14 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>This lets the app open photos and videos and save your video on your Desktop.</string>
+	<string>This lets the app open photos, videos and songs and save your video on your Desktop.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>This lets the app open photos and videos and save your video in your Documents.</string>
+	<string>This lets the app open photos, videos and songs and save your video in your Documents.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>This lets the app open photos and videos and save your video in your Downloads.</string>
+	<string>This lets the app open photos, videos and songs and save your video in your Downloads.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>This lets the app open photos and videos and save your video on this shared folder.</string>
+	<string>This lets the app open photos, videos and songs and save your video on this shared folder.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>This lets the app open photos and videos and save your video on this drive.</string>
+	<string>This lets the app open photos, videos and songs and save your video on this drive.</string>
 </dict>
 </plist>

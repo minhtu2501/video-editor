@@ -1,6 +1,6 @@
 # My Video
 
-A small Mac app for people who are not comfortable with computers. Choose some photos and videos, mark the parts of the videos worth keeping while watching them, and save one finished video. It works offline, apart from looking for a new version of itself, and never changes the original files. Unfinished work is kept when the app is closed. The app speaks Vietnamese; English is included for development.
+A small Mac app for people who are not comfortable with computers. Choose some photos and videos, mark the parts of the videos worth keeping while watching them, add music if you like, and save one finished video. It works offline, apart from looking for a new version of itself, and never changes the original files. Unfinished work is kept when the app is closed. The app speaks Vietnamese; English is included for development.
 
 Works on Macs with Apple silicon and macOS 14 or newer. See [docs/plan.md](docs/plan.md) for the product plan.
 
@@ -35,7 +35,7 @@ Both the installer and the app
 
 ## Publish a release
 
-1. Raise `CFBundleShortVersionString` in `Sources/VideoEditor/Resources/Info.plist`, for example to `1.3`, add one to `CFBundleVersion`, and commit. Installed apps only offer a release with a higher number.
+1. Raise `CFBundleShortVersionString` in `Sources/VideoEditor/Resources/Info.plist`, for example to `1.4`, add one to `CFBundleVersion`, and commit. Installed apps only offer a release with a higher number.
 2. Run the tests (see below), then `scripts/release.sh`. It builds the app, checks the zip by the same rules as the installer, and writes the folder `build/release-<version>` with `My-Video.zip` and `My-Video.zip.sha256`. It publishes nothing.
 3. Push the commit, then publish. The tag has to be `v` and the same version number, and the two files have to keep their names.
 
@@ -55,6 +55,7 @@ Needs Xcode (tested with 27.3). There is nothing else to install.
 swift build                  # build
 swift test                   # run the tests; they make their own small videos and photos
 scripts/test-scripts.sh      # check installing and packing, in a temporary home folder and without the internet
+scripts/check-music.py       # check the songs that come with the app
 scripts/install.sh           # build the app and put it in ~/Applications
 scripts/build-app.sh         # make build/My Video.app
 open "build/My Video.app"    # run it
@@ -65,7 +66,7 @@ swift scripts/draw-icon.swift Sources/VideoEditor/Resources/AppIcon.icns   # dra
 
 - `Sources/EditorCore`: the engine, without any screens. The edit plan, checking chosen files, joining the kept parts, writing the `.mp4` and saving it safely, keeping unfinished work, and replacing the app with a newer release.
 - `Sources/VideoEditor`: the SwiftUI app. Its texts are in `Resources/Localizable.xcstrings`.
-- In the engine, `Schedule` says when everything is on screen, `Assembly` turns that into tracks (`Lanes`) and `Scene`s, and `Composer` draws every picture of them. `Card` lays out the words.
+- In the engine, `Schedule` says when everything is on screen, `Assembly` turns that into tracks (`Lanes`) and `Scene`s, and `Composer` draws every picture of them. `Card` lays out the words. `MusicBed` says when the song plays and how loud it is, and `SongFile` opens songs and listens to how loud they are.
 - `Tests/EditorCoreTests`: save real files and check every decoded picture and the timing of the sound; stop and fail saves on purpose.
 
 ### Larger text
@@ -75,6 +76,28 @@ macOS lets people choose a larger text size (System Settings > Accessibility > D
 ### Colours
 
 All of them are in `Palette` in `Style.swift`, each for light and dark appearance. `StyleTests` measures them and prints the numbers: at least 7:1 for text, 4.5:1 for the label of a button that cannot be pressed, and 3:1 for the edges of things that can be used.
+
+### Music that comes with the app
+
+It is in `Sources/VideoEditor/Resources/Music`: one `.m4a` file per song, and `catalog.json` with all there is to know about each. There are no songs yet. Only songs under [CC0](https://creativecommons.org/publicdomain/zero/1.0/) may get in, because those ask for nothing, not even for a name in the video. To add one:
+
+1. `scripts/prepare-music.sh <song> <id>` makes the `.m4a` and prints its record, with its checksum and how loud it is.
+2. Complete the record (titles and mood in English and Vietnamese, author, page it comes from, day on which the licence was verified) and add it to `catalog.json`.
+3. `scripts/check-music.py --write` writes `LICENSES.md` and checks everything.
+
+`scripts/build-app.sh` runs the same check and builds nothing if a record is incomplete, a file is not the one that was verified, or there is a file nobody knows about. A test measures the songs once more.
+
+### How the music is mixed
+
+The song lies on up to two sound tracks of its own under everything else, and the levels are part of the same assembly that preview and saving use.
+
+- It comes within 1.5 seconds and goes within the last 2.5, less in very short videos. If the video is longer than the song, the song begins again 2 seconds before its end, and the two are mixed so that together they stay equally strong. Every round begins at a whole one of the 48,000 samples a second, counted from the start of the video, so nothing slides.
+- Songs are recorded at very different levels. How loud one seems (ITU-R BS.1770, as radio stations measure it) is measured once, when it is chosen, and it is played at -16 LUFS, but never made more than twice as loud or quieter than about a seventh. In the video it is then at 0.45 of that, and at 0.14 under clips that can be heard.
+- A clip can be heard if the loudest second of what is kept of it is above -42 dB. The mean would not do: music would cover the one sentence of a long quiet clip. Reading stops at the first loud second, so this hardly takes any time. Photos, words, silent and muted clips do not count.
+- The music is low by the time a clip is fully there (0.6 seconds) and begins to come back when the clip begins to go (1 second). Between two clips it only comes back if it can stay for at least a second.
+- A volume ramp of macOS only takes hold after the first sample. Sound that comes in with a fade was therefore heard at full volume for one sample, a faint click, which in 1.3 also happened at the first change between two clips. Every track that begins with a fade is now silent from the start.
+
+A song is listened to from beginning to end when it is chosen, by the same way that saving reads it, and is turned down if anything goes wrong or if it takes too long. Songs that are locked by a music app, that are only stored online, or that last less than five seconds are turned down before that.
 
 ### How large a saved video is
 
@@ -92,11 +115,12 @@ Side by side at twice the size, the saved trial video only differs from the larg
 
 ### Where unfinished work is kept
 
-In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: which files were chosen, in which order, which parts are kept, which clips are silent, how the video looks with its words, and the name of the video if the user typed one. What version 1.2 or earlier has written says nothing about the look, so that work goes on with what a new video would have. In both, the movement in photos is off at first if the Mac is set to reduce motion. It never holds a photo or video. The file is written after every change and goes away once the video is saved.
+In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: which files were chosen, in which order, which parts are kept, which clips are silent, how the video looks with its words, which music it has, and the name of the video if the user typed one. What version 1.2 or earlier has written says nothing about the look, so that work goes on with what a new video would have. In both, the movement in photos is off at first if the Mac is set to reduce motion. It never holds a photo, video or song. The file is written after every change and goes away once the video is saved.
 
 - Only one open copy of the app uses it, the first one. A second one says in its list that the choices cannot be kept, and asks before it closes. Before an update opens the new version, the old one lets go of the file.
 - A file that cannot be read, for example because it is damaged or from a later version of the app, is never replaced. The app says so, and renames it to `unfinished-unreadable-….json` once something new is chosen.
 - For each photo and video it also notes a checksum, for large files of parts of the file. Only that decides whether it is still the same one, wherever it is and whatever its date. If another video has the name by now, its marks are dropped, the whole video is kept, and the app says so. If it is another photo, the app names it and neither shows nor saves it until the user has chosen a photo again.
+- The same goes for a song of the user's own. If it is gone or another one by now, the app says so where the video is watched, and does not play or save it until the user has chosen a song again, or none.
 - A file that is only stored online is refused before anything is read, because reading it would wait for a download. The app names it and shows how to get it.
 - To avoid reading every file each time, the app first looks at what the disk says about it: which file it is, its size, its date, and when anything about it last changed. Only if one of these is different does it compare the checksum.
 
