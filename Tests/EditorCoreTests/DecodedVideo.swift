@@ -93,3 +93,38 @@ struct DecodedVideo {
         return Double(crossings) / 2 / (Double(samples.count) / 48_000)
     }
 }
+
+/// The left side of an assembly's sound, as preview and saving get it. Empty without any.
+func mixedSound(of assembly: Assembly) async throws -> [Float] { try mixedSound(of: assembly.composition, with: assembly.audioMix) }
+
+func mixedSound(of composition: AVComposition, with mix: AVAudioMix?) throws -> [Float] {
+    let tracks = composition.tracks(withMediaType: .audio)
+    guard !tracks.isEmpty else { return [] }
+    let reader = try AVAssetReader(asset: composition)
+    let output = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: [
+        AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 32,
+        AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false])
+    output.audioMix = mix
+    reader.add(output)
+    #expect(reader.startReading())
+    var samples: [Float] = []
+    while let sample = output.copyNextSampleBuffer() {
+        #expect(Int((sample.presentationTimeStamp.seconds * 48_000).rounded()) == samples.count, "the sound has a hole or an overlap")
+        try sample.dataBuffer!.dataBytes().withUnsafeBytes { bytes in
+            let values = bytes.bindMemory(to: Float.self)
+            samples += stride(from: 0, to: values.count, by: 2).map { values[$0] }
+        }
+    }
+    if let error = reader.error { throw error }
+    return samples
+}
+
+/// How strong a tone of this pitch is in some sound: its height, if there is nothing else.
+func strength(of pitch: Double, in part: ArraySlice<Float>) -> Double {
+    var sine = 0.0, cosine = 0.0
+    for (index, value) in part.enumerated() {
+        let angle = Double(index) * 2 * .pi * pitch / 48_000
+        sine += Double(value) * sin(angle); cosine += Double(value) * cos(angle)
+    }
+    return 2 * (sine * sine + cosine * cosine).squareRoot() / Double(part.count)
+}

@@ -149,27 +149,7 @@ import UniformTypeIdentifiers
 
     /// How loud each of the two tones is, twenty times a second. They are told apart by their pitch.
     private func loudness(_ plan: EditPlan) async throws -> [(low: Double, high: Double)] {
-        let assembly = try await Assembly(plan), tracks = try await assembly.composition.loadTracks(withMediaType: .audio)
-        guard !tracks.isEmpty else { return [] }
-        let reader = try AVAssetReader(asset: assembly.composition)
-        let output = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: [
-            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32,
-            AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false])
-        output.audioMix = assembly.audioMix
-        reader.add(output)
-        #expect(reader.startReading())
-        var samples: [Float] = []
-        while let sample = output.copyNextSampleBuffer() {
-            try sample.dataBuffer!.dataBytes().withUnsafeBytes { samples += $0.bindMemory(to: Float.self) }
-        }
-        func strength(of pitch: Double, in part: ArraySlice<Float>) -> Double {
-            var sine = 0.0, cosine = 0.0
-            for (index, value) in part.enumerated() {
-                let angle = Double(index) * 2 * .pi * pitch / 48_000
-                sine += Double(value) * sin(angle); cosine += Double(value) * cos(angle)
-            }
-            return 2 * (sine * sine + cosine * cosine).squareRoot() / Double(part.count)
-        }
+        let samples = try await mixedSound(of: Assembly(plan))
         return stride(from: 0, to: samples.count - 2399, by: 2400).map {
             (strength(of: 400, in: samples[$0..<$0 + 2400]), strength(of: 1000, in: samples[$0..<$0 + 2400]))
         }
