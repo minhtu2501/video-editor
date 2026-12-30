@@ -80,6 +80,7 @@ extension SongProblem {
         case .noAccess: "This Mac does not let the app open this song."
         case .notOnThisMac: "This song is not on this Mac yet. It is still stored online. Open its folder in Finder, then click the cloud next to its name to download it."
         case .anotherSong: "This is not the same song as before. It is only used if you choose it again."
+        case .clipNotHeard: "The app could not listen to one of your videos to the end, so the music cannot be fitted to it."
         }
     }
 }

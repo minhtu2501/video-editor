@@ -315,7 +315,7 @@ extension Music {
     @Test func aRoomThatHumsIsNotTalking() async throws {
         func isHeard(_ value: (Int) -> Double) async throws -> Bool {
             let url = try song(seconds: 8, value)
-            return await (try await SongFile(url: url)).sound.heard(in: url, stamp: nil).isTalking
+            return try await SongFile(url: url).sound.heard(in: url, stamp: nil).isTalking
         }
         #expect(try await !isHeard { _ in 0 })
         #expect(try await !isHeard(tone(height: 0.005))) // -49 dB
@@ -330,11 +330,40 @@ extension Music {
         let url = try song(seconds: 8, tone()), all = try await SongFile(url: url).sound
         let start = CMTime(value: 48_000, timescale: 48_000), two = CMTime(value: 3200, timescale: 48_000)
         let part = SoundTrack(asset: all.asset, track: all.track, range: CMTimeRange(start: start, duration: two))
-        #expect(await part.heard(in: url, stamp: nil).isTalking)
+        #expect(try await part.heard(in: url, stamp: nil).isTalking)
         // The highest sample counts wherever it is, also long after it is clear that somebody talks.
         let late = try song(called: "late.caf", seconds: 8) { $0 == 380_000 ? -1.25 : 0.6 * sin(Double($0) / 20) }
         let heard = try await SongFile(url: late).sound.heard(in: late, stamp: nil)
         #expect(heard.isTalking && abs(heard.peak - 1.25) < 0.001)
+    }
+
+    /// A disk that fails or stops for a while, just before the highest moment of a clip. Nothing is made of what was heard until
+    /// then, and it is not remembered either.
+    @Test func aClipThatWasHeardInPartIsHeardAgain() async throws {
+        let clip = try await Fixture(size: CGSize(width: 160, height: 90), frames: 150,
+                                     sound: .init(channels: 1, isAAC: false, isFloat: true, tones: [3...4], pitch: 1000, height: 1.3)).clip(in: folder)
+        let url = try song(tone()), music = Music(song: .own(url, try FileStamp(of: url)), gain: 1, height: 1)
+        let plan = EditPlan(clips: [clip], look: .plain, music: music)
+        let movies = folder.url.appending(path: "Movies")
+        try FileManager.default.createDirectory(at: movies, withIntermediateDirectories: true)
+        let fails: @Sendable (Int) throws -> Void = { if $0 > 48_000 { throw CocoaError(.fileReadUnknown) } }
+        let stops: @Sendable (Int) throws -> Void = { if $0 > 48_000 { Thread.sleep(forTimeInterval: 4) } }
+        for trouble in [fails, stops] {
+            try await Music.$patience.withValue(1) {
+                try await SoundTrack.$whileHearing.withValue(trouble) {
+                    await #expect(throws: SongProblem.clipNotHeard) { try await Assembly(plan) }
+                    await #expect(throws: SongProblem.clipNotHeard) { try await MovieSaver.save(plan, to: .init(folder: movies, name: "x")) }
+                    // Without music nobody needs to know.
+                    _ = try await Assembly(EditPlan(clips: [clip], look: .plain))
+                }
+            }
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: movies.path).isEmpty)
+        // The disk answers again.
+        let highest = Double(try #require(try await mixedSound(of: Assembly(plan)).map(abs).max()))
+        #expect(highest < 0.905 && highest > 0.75, "\(highest)")
+        let saved = try await MovieSaver.save(plan, to: .init(folder: movies, name: "x"))
+        #expect(try #require(await DecodedVideo(saved.url).left.map(abs).max()) < 1)
     }
 
     // MARK: How loud it is

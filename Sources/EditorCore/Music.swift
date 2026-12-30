@@ -91,6 +91,9 @@ public enum SongProblem: Error, Equatable, Sendable {
     case notOnThisMac
     /// Another song has the name by now. It is not used unless the user chooses it.
     case anotherSong
+    /// Not the song: one of the clips could not be listened to, so nobody knows how loud the music may be. Without music the
+    /// clip may still be fine.
+    case clipNotHeard
 
     init(_ problem: ClipProblem) {
         self = switch problem {

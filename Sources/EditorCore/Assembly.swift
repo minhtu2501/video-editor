@@ -102,7 +102,7 @@ public struct Assembly: @unchecked Sendable {
                         if audible.duration > .zero {
                             try await lanes.play(audible, of: sound.track, at: range.start + (audible.start - wanted.start))
                             if song != nil {
-                                let heard = await SoundTrack(asset: source.asset, track: sound.track, range: audible).heard(in: clip.url, stamp: clip.file, goingOn: goingOn)
+                                let heard = try await SoundTrack(asset: source.asset, track: sound.track, range: audible).heard(in: clip.url, stamp: clip.file, goingOn: goingOn)
                                 if heard.isTalking { talking.insert(place) }
                                 peak = max(peak, heard.peak)
                             }

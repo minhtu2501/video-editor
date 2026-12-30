@@ -318,10 +318,14 @@ struct PlayerScreen: View {
             case .needsSong(let problem):
                 VStack(spacing: 16) {
                     Warning(text: Text(problem.message))
-                    Text("Choose the song again, choose another one, or go on without music. Everything else is as you left it.")
+                    // Another song would not help there.
+                    let isClip = problem == .clipNotHeard
+                    Text(isClip ? "Try again, or go on without music. Everything else is as you left it."
+                        : "Choose the song again, choose another one, or go on without music. Everything else is as you left it.")
                         .textStyle(.body).multilineTextAlignment(.center)
                     Flow {
-                        Button("Choose Music") { model.finishing = .music }.buttonStyle(.big(.primary))
+                        Button(isClip ? "Try Again" : "Choose Music") { if isClip { model.watchAgain() } else { model.finishing = .music } }
+                            .buttonStyle(.big(.primary))
                         Button("No Music") {
                             model.use(nil)
                             model.watchAgain()

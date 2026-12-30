@@ -150,25 +150,31 @@ struct SoundTrack: @unchecked Sendable {
     /// full level leaves enough room for it, see `MusicBed.level`.
     static let highest: Float = 0.5
 
+    /// The tests let macOS fail, or take too long, at some place of a clip.
+    @TaskLocal static var whileHearing: @Sendable (Int) throws -> Void = { _ in }
+
     /// All of it is listened to. One loud second is enough to make room for, or music would cover the one sentence of a long
-    /// quiet clip. If macOS cannot say, there is something. `goingOn` is called all the while.
-    func heard(in url: URL, stamp: FileStamp?, goingOn: @escaping @Sendable () -> Void = {}) async -> Heard {
+    /// quiet clip. `goingOn` is called all the while.
+    ///
+    /// What was only heard in part says nothing about how high the rest gets. So then there is no answer, and nothing is
+    /// remembered: the next time may go well.
+    func heard(in url: URL, stamp: FileStamp?, goingOn: @escaping @Sendable () -> Void = {}) async throws -> Heard {
         let place = Place(url: url, stamp: stamp, start: range.start, duration: range.duration)
         if let known = Self.known.withLock({ $0[place] }) { return known }
-        let found = OSAllocatedUnfairLock(initialState: Heard(isTalking: true, peak: 0))
+        let heard: Heard
         do {
-            try await Attempt.run(patience: 5) { attempt in
+            heard = try await Attempt.result(patience: Music.patience) { [whileHearing = Self.whileHearing] attempt in
                 try await MovieWriter.aside {
                     // Half a second at a time, together with the half before, so that no word falls between two seconds.
-                    var before = (energy: 0.0, count: 0), now = before, isLoud = false
+                    var before = (energy: 0.0, count: 0), now = before, isLoud = false, highest: Float = 0
                     func isLoudEnough() -> Bool { (before.energy + now.energy) / Double(before.count + now.count) > pow(10, Self.quietest / 10) }
-                    try read { samples, _ in
+                    try read { samples, place in
                         attempt.isAlive()
                         goingOn()
+                        try whileHearing(place)
                         try attempt.checkIsWanted()
-                        let peak = samples.reduce(0) { $1.isFinite ? max($0, abs($1)) : $0 }
-                        found.withLock { $0.peak = max($0.peak, Double(peak)) }
-                        if peak > Self.highest { isLoud = true }
+                        highest = samples.reduce(highest) { $1.isFinite ? max($0, abs($1)) : $0 }
+                        if highest > Self.highest { isLoud = true }
                         guard !isLoud else { return }
                         for sample in samples {
                             now.energy += Double(sample * sample)
@@ -180,13 +186,14 @@ struct SoundTrack: @unchecked Sendable {
                     }
                     // The end of it, or all of a very short part.
                     if !isLoud, before.count + now.count > 0, isLoudEnough() { isLoud = true }
-                    found.withLock { [isLoud] in $0.isTalking = isLoud }
+                    return Heard(isTalking: isLoud, peak: Double(highest))
                 }
             }
         } catch is CancellationError {
-            return found.withLock { $0 } // nobody wants to know any more
-        } catch {}
-        let heard = found.withLock { $0 }
+            throw CancellationError() // nobody wants to know any more
+        } catch {
+            throw SongProblem.clipNotHeard
+        }
         Self.known.withLock { $0[place] = heard }
         return heard
     }

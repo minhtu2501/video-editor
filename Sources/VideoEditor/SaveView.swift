@@ -117,7 +117,7 @@ struct SaveView: View {
             Button { model.goBackAndChange() } label: { Label("Back to the List", systemImage: "square.grid.2x2") }
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)
-        } else if error is SongProblem {
+        } else if let problem = error as? SongProblem, problem != .clipNotHeard {
             Button { model.goBackAndChange() } label: { Label("Go Back and Change the Music", systemImage: "music.note") }
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)

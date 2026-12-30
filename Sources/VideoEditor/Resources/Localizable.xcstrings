@@ -3181,6 +3181,23 @@
         }
       }
     },
+    "The app could not listen to one of your videos to the end, so the music cannot be fitted to it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app could not listen to one of your videos to the end, so the music cannot be fitted to it."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không nghe được hết tiếng của một video, nên chưa ghép nhạc được."
+          }
+        }
+      }
+    },
     "The change is undone." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3755,6 +3772,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Thử lại"
+          }
+        }
+      }
+    },
+    "Try again, or go on without music. Everything else is as you left it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again, or go on without music. Everything else is as you left it."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy thử lại, hoặc làm tiếp mà không có nhạc. Những thứ khác vẫn còn nguyên."
           }
         }
       }
