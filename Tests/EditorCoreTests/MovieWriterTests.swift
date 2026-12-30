@@ -385,6 +385,19 @@ import Testing
     }
 
     /// Pictures as busy as they get, so that nothing but the settings keeps the file small.
+    /// The other side has all the room it wants, and nothing that is called ever fails to come back.
+    @Test(arguments: [AVMediaType.video, .audio]) func aSideThatNeverHasRoomAgainIsStuck(side: AVMediaType) async throws {
+        let assembly = try await Assembly([try await Fixture(frames: 10, sound: .init()).clip(in: folder)])
+        let url = folder.url.appending(path: "result.mp4"), ended = AsyncStream.makeStream(of: Void.self)
+        await #expect(throws: Attempt.Stuck.self) {
+            try await Attempt.run(patience: 3) { attempt in
+                defer { ended.continuation.finish() }
+                try await MovieWriter.write(assembly, to: url, for: attempt, hasRoom: { $0.mediaType != side && $0.isReadyForMoreMediaData })
+            }
+        }
+        for await _ in ended.stream {} // until it has let go of the file
+    }
+
     @Test func aBusyVideoStaysSmallEnoughToSend() async throws {
         let seconds = 4
         let clip = try await noise(seconds: seconds)

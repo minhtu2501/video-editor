@@ -116,8 +116,8 @@ import Testing
 
     /// With much else going on, macOS sometimes stops handing over pictures, without an error, and never goes on. Any other
     /// step that waits for it could do the same.
-    @Test(arguments: [MovieWriter.Stage.opening, .drawing, .closing, .finishing], End.allCases)
-    func aSaveThatGetsStuckComesToAnEnd(stage: MovieWriter.Stage, end: End) async throws {
+    @Test(arguments: [MovieSaver.Stage.preparing, .writing(.opening), .writing(.drawing), .writing(.closing), .writing(.finishing)], End.allCases)
+    func aSaveThatGetsStuckComesToAnEnd(stage: MovieSaver.Stage, end: End) async throws {
         let clip = try await clip(), destination = try destination()
         let taken = destination.folder.appending(path: "My Video.mp4")
         try Data("someone else's".utf8).write(to: taken)
@@ -150,7 +150,7 @@ import Testing
 
     /// Giving up a file is one more thing macOS may never finish.
     @Test func stoppingDoesNotWaitForTheFileToBeGivenUp() async throws {
-        let clip = try await clip(), destination = try destination(), remote = Remote(), macOS = StandsStill(at: .givingUp, tries: 1)
+        let clip = try await clip(), destination = try destination(), remote = Remote(), macOS = StandsStill(at: .writing(.givingUp), tries: 1)
         defer { macOS.goOn() }
         let save = Task {
             try await MovieSaver.save([clip], to: destination, progress: { _ in }) { stage in
@@ -170,7 +170,7 @@ import Testing
     /// Whoever stopped does not want to hear that something else went wrong as well, or see it all begin again.
     @Test func stoppingWinsOverEverythingElse() async throws {
         let clip = try await clip(frames: 300), destination = try destination()
-        let again = Remote(), macOS = StandsStill(at: .drawing, tries: 1)
+        let again = Remote(), macOS = StandsStill(at: .writing(.drawing), tries: 1)
         defer { macOS.goOn() }
         let stuck = Task {
             try await MovieSaver.save([clip], to: destination, patience: 5, progress: { if $0.hasStartedAgain { again.stop() } }) { macOS.reach($0) }
@@ -188,15 +188,48 @@ import Testing
         #expect(try saved == [])
     }
 
+    /// Between the two tries there is something to tidy up, on a disk that may not answer.
+    @Test func aStopWhileTidyingUpStartsNothingAgain() async throws {
+        let clip = try await clip(), destination = try destination(), remote = Remote()
+        let macOS = StandsStill(at: .writing(.drawing), tries: 1), disk = StandsStill(at: .cleaningUp, tries: 1)
+        defer { macOS.goOn(); disk.goOn() }
+        let save = Task {
+            try await MovieSaver.save([clip], to: destination, patience: 5, progress: { #expect(!$0.hasStartedAgain) }) { stage in
+                if stage == .cleaningUp { remote.stop() }
+                #expect(stage != .preparing || macOS.waiting == 0)
+                macOS.reach(stage)
+                disk.reach(stage)
+            }
+        }
+        remote.controls(save)
+        await #expect(throws: CancellationError.self) { try await save.value }
+        #expect(disk.waiting == 1)
+        disk.goOn()
+        macOS.goOn()
+        try await Task.sleep(for: .seconds(1))
+        #expect(try saved == [])
+    }
+
+    @Test func aSavedVideoIsReadyEvenIfTidyingUpNeverEnds() async throws {
+        let clip = try await clip(), destination = try destination(), disk = StandsStill(at: .cleaningUp, tries: 1)
+        defer { disk.goOn() }
+        let video = try await MovieSaver.save([clip], to: destination, progress: { _ in }) { disk.reach($0) }
+        #expect(disk.waiting == 1)
+        #expect(try await DecodedVideo(video.url).markers.count == 10)
+        disk.goOn()
+        try await Task.sleep(for: .seconds(1))
+        #expect(try saved == ["My Video.mp4"])
+    }
+
     @Test func startingAgainIsToldAndNothingOfTheFirstTryComesAfterIt() async throws {
-        let clip = try await clip(), destination = try destination(), macOS = StandsStill(at: .finishing, tries: 1)
+        let clip = try await clip(), destination = try destination(), macOS = StandsStill(at: .writing(.closing), tries: 1)
         let (steps, continuation) = AsyncStream.makeStream(of: MovieSaver.Progress.self)
         _ = try await MovieSaver.save([clip], to: destination, patience: 5, progress: { continuation.yield($0) }) { macOS.reach($0) }
         macOS.goOn()
         try await Task.sleep(for: .seconds(1))
         continuation.finish()
         let heard = await steps.reduce(into: []) { $0.append($1) }
-        let written: [Double?] = (1...10).map { Double($0) / 10 } + [nil]
+        let written: [Double?] = (1...9).map { Double($0) / 10 } + [nil] // never all of it, before the video is ready
         #expect(heard.filter { !$0.hasStartedAgain }.map(\.fraction) == written)
         #expect(heard.filter(\.hasStartedAgain).map(\.fraction) == [0] + written)
         #expect(heard.firstIndex(where: \.hasStartedAgain) == written.count)
@@ -204,16 +237,16 @@ import Testing
 
     /// In place of a macOS that never comes back, as often as wanted, until it is told to go on.
     final class StandsStill: @unchecked Sendable {
-        private let lock = NSCondition(), stage: MovieWriter.Stage
+        private let lock = NSCondition(), stage: MovieSaver.Stage
         private var tries: Int, mayGoOn = false, count = 0
         /// How many threads it has kept waiting.
         var waiting: Int { lock.withLock { count } }
 
-        init(at stage: MovieWriter.Stage, tries: Int) { (self.stage, self.tries) = (stage, tries) }
+        init(at stage: MovieSaver.Stage, tries: Int) { (self.stage, self.tries) = (stage, tries) }
 
         func reach(_ reached: MovieSaver.Stage) {
             lock.withLock {
-                guard reached == .writing(stage), tries > 0 else { return }
+                guard reached == stage, tries > 0 else { return }
                 tries -= 1
                 count += 1
                 while !mayGoOn { lock.wait() }
@@ -265,8 +298,8 @@ import Testing
         try Data("already here".utf8).write(to: taken)
         for name in ["My Video", "Another"] {
             await #expect(throws: SaveProblem.unsafeFolder) {
-                try await MovieSaver.save([clip], to: .init(folder: stick, name: name), progress: { _ in }) { _ in
-                    Issue.record("the whole video was made before refusing")
+                try await MovieSaver.save([clip], to: .init(folder: stick, name: name), progress: { _ in }) { stage in
+                    if stage != .cleaningUp { Issue.record("work was done before refusing") }
                 }
             }
         }
@@ -416,7 +449,7 @@ import Testing
         _ = try await MovieSaver.save([try await clip()], to: destination()) { continuation.yield($0) }
         continuation.finish()
         let all = await steps.reduce(into: []) { $0.append($1) }
-        #expect(all.dropLast().map { $0.fraction ?? -1 } == (1...10).map { Double($0) / 10 })
+        #expect(all.dropLast().map { $0.fraction ?? -1 } == (1...9).map { Double($0) / 10 })
         #expect(all.last == .init(fraction: nil))
     }
 

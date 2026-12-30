@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os
 
 public enum SaveProblem: Error, Equatable, Sendable {
     /// The disk cannot name a file without risking the one already there. Most USB sticks are like this.
@@ -57,7 +58,7 @@ public enum MovieSaver {
     }
 
     public struct Progress: Equatable, Sendable {
-        /// How much of the video is written. Nil while the finished file is put together, which nobody can measure.
+        /// How much of the pictures is written. Nil once they all are: what is left to do then, nobody can measure.
         public var fraction: Double? = 0
         /// Nothing had moved on for a long time, so the video is written once more from the beginning.
         public var hasStartedAgain = false
@@ -68,73 +69,103 @@ public enum MovieSaver {
         }
     }
 
-    /// `progress` hears everything in the right order, and nothing any more from a try that was given up.
+    /// `progress` hears everything in the right order, and nothing any more from a try that was given up. It must return at
+    /// once and never wait for anything: a stop cannot come through in the meantime.
     public static func save(_ clips: [Clip], to destination: Destination,
                             progress: @escaping @Sendable (Progress) -> Void = { _ in }) async throws -> SavedVideo {
         try await save(clips, to: destination, progress: progress) { _ in }
     }
 
     /// Moments of a save. The tests stop or hold up a save exactly there. `publishing` comes before every name it tries.
-    enum Stage: Equatable { case writing(MovieWriter.Stage), publishing, published }
+    enum Stage: Equatable { case preparing, writing(MovieWriter.Stage), publishing, published, cleaningUp }
 
     static func save(_ clips: [Clip], to destination: Destination, patience: Double = Attempt.patience,
                      progress: @escaping @Sendable (Progress) -> Void,
                      reaching: @escaping @Sendable (Stage) -> Void) async throws -> SavedVideo {
         var workFolders: [URL] = []
-        func cleanUp() { for folder in workFolders { try? FileManager.default.removeItem(at: folder) } }
-        defer { cleanUp() }
+        func cleanUp() async {
+            let folders = workFolders
+            workFolders = []
+            await remove(folders) { reaching(.cleaningUp) }
+        }
 
-        func write(again: Bool) async throws -> URL {
+        /// Everything that has to do with the disk is part of the try, because a disk may not answer either.
+        func write(again: Bool) async throws -> SavedVideo {
             // On the same disk as the result, so that publishing is a single rename. A folder of its own, because
             // AVFoundation adds scratch files next to the one it writes, and because a try that was given up may go on late.
             let workFolder = destination.folder.appending(path: ".unfinished-\(UUID())")
-            try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: false)
             workFolders.append(workFolder)
             let file = workFolder.appending(path: "video.mp4")
+            let finished = OSAllocatedUnfairLock<SavedVideo?>(initialState: nil)
             try await Attempt.run(patience: patience) { attempt in
                 // Then it may have put something there after everything was cleaned up.
                 defer { if attempt.isLeftBehind { try? FileManager.default.removeItem(at: workFolder) } }
+                try await MovieWriter.aside {
+                    let folder = try destination.folder.resourceValues(forKeys: [.volumeSupportsExclusiveRenamingKey])
+                    guard folder.volumeSupportsExclusiveRenaming == true else { throw SaveProblem.unsafeFolder }
+                    reaching(.preparing)
+                    try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: false)
+                }
                 let assembly = try await Assembly(clips) { attempt.isAlive() }
                 attempt.isAlive()
                 try await MovieWriter.write(assembly, to: file, for: attempt, progress: {
                     progress(Progress(fraction: $0, hasStartedAgain: again))
                 }, reaching: { reaching(.writing($0)) })
+                // Before it has a name that others know.
+                let video = try await MovieWriter.aside { SavedVideo(finished: file) }
+                finished.withLock { $0 = video }
             }
-            return file
+            guard let video = finished.withLock({ $0 }) else { throw SaveProblem.failed }
+            return video
         }
 
         do {
             try Task.checkCancellation()
-            let folder = try destination.folder.resourceValues(forKeys: [.volumeSupportsExclusiveRenamingKey])
-            guard folder.volumeSupportsExclusiveRenaming == true else { throw SaveProblem.unsafeFolder }
-            let finished: URL
+            let finished: SavedVideo
             do {
                 finished = try await write(again: false)
             } catch is Attempt.Stuck {
-                try Task.checkCancellation()
                 // It rarely happens, and hardly twice.
-                cleanUp()
+                await cleanUp()
+                try Task.checkCancellation()
                 progress(Progress(hasStartedAgain: true))
                 finished = try await write(again: true)
             }
             let video = try publish(finished, to: destination) { reaching(.publishing) }
             reaching(.published)
+            await cleanUp()
             return video
         } catch {
+            await cleanUp()
             // Whatever else went wrong at the same moment, the user wanted it to stop.
             throw Task.isCancelled ? CancellationError() : problem(for: error)
         }
     }
 
+    /// Waits about two seconds at most. After that the disk may take its time, but nobody waits for it.
+    private static func remove(_ folders: [URL], reaching: @escaping @Sendable () -> Void) async {
+        guard !folders.isEmpty else { return }
+        // A task of its own, because after a stop there is just as much to tidy up.
+        await Task {
+            try? await Attempt.run(patience: 2) { _ in
+                try await MovieWriter.aside {
+                    reaching()
+                    for folder in folders { try? FileManager.default.removeItem(at: folder) }
+                }
+            }
+        }.value
+    }
+
     /// Gives the finished file the first free name, in one step that fails if the name is taken.
     /// Until that step stopping leaves nothing behind. Once the file has its name it is saved, and stays.
-    private static func publish(_ finished: URL, to destination: Destination, trying: () -> Void) throws -> SavedVideo {
-        // Before it has a name that others know.
-        guard let video = SavedVideo(finished: finished) else { throw SaveProblem.failed }
+    ///
+    /// The one step of a save that is always waited for, even after a stop. Whoever left it behind could not say whether the
+    /// video is saved or not, and might save it twice.
+    private static func publish(_ finished: SavedVideo, to destination: Destination, trying: () -> Void) throws -> SavedVideo {
         for candidate in destination.candidates {
             trying()
             try Task.checkCancellation()
-            if renamex_np(finished.path, candidate.url.path, UInt32(RENAME_EXCL)) == 0 { return video.named(candidate.url) }
+            if renamex_np(finished.url.path, candidate.url.path, UInt32(RENAME_EXCL)) == 0 { return finished.named(candidate.url) }
             switch errno {
             case EEXIST: continue
             case ENOTSUP: throw SaveProblem.unsafeFolder

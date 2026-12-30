@@ -112,6 +112,9 @@ final class Attempt: @unchecked Sendable {
     /// From now on nobody expects anything of this part any more.
     func isOver(_ part: Part) { lock.withLock { signs[part] = nil } }
 
+    /// For work that comes back late, before it starts something big that nobody wants any more.
+    func checkIsWanted() throws { if lock.withLock({ wasStopped || wasLeftBehind }) { throw CancellationError() } }
+
     /// Says nothing once the caller has gone on without this try, or the user has stopped it.
     func tell(_ message: () -> Void) { lock.withLock { if caller != nil, !wasStopped { message() } } }
 
@@ -135,8 +138,10 @@ final class Attempt: @unchecked Sendable {
             }
             self.lock.withLock {
                 self.isMeasuring = false
-                if size != self.size { self.signs[.whole, default: 0] += 1 }
-                self.size = size
+                // A file that shrinks or is gone, or a disk that does not answer, says nothing about the work going on.
+                for (name, bytes) in size where bytes > self.size.updateValue(bytes, forKey: name) ?? 0 {
+                    self.signs[.whole, default: 0] += 1
+                }
             }
         }
     }

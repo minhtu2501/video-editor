@@ -94,6 +94,39 @@ import Testing
         }
     }
 
+    @Test func aFileThatShrinksOrGoesAwayIsNoSignOfLife() async throws {
+        let folder = try TemporaryFolder(), file = folder.url.appending(path: "video.mp4")
+        await #expect(throws: Attempt.Stuck.self) {
+            try await Attempt.run(patience: 3) { attempt in
+                attempt.watchGrowth(in: folder.url)
+                for size in (1...1000).reversed() {
+                    try Data(count: size * 1000).write(to: file)
+                    try await Task.sleep(for: .milliseconds(100))
+                    if size % 10 == 0 {
+                        try FileManager.default.removeItem(at: file)
+                        try await Task.sleep(for: .milliseconds(600)) // long enough to be noticed
+                    }
+                }
+            }
+        }
+    }
+
+    @Test func workThatComesBackLateIsToldThatNobodyWantsIt() async throws {
+        let attempt = Attempt()
+        try attempt.checkIsWanted()
+        let late = Late(), stopped = Task {
+            try await Attempt.run { attempt in
+                await late.wait()
+                #expect(throws: CancellationError.self) { try attempt.checkIsWanted() }
+                late.saw(isLeftBehind: attempt.isLeftBehind, isCancelled: Task.isCancelled)
+            }
+        }
+        while !late.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
+        stopped.cancel()
+        await #expect(throws: CancellationError.self) { try await stopped.value }
+        #expect(await late.goOn() == [true, true])
+    }
+
     /// Work that waits until it is let go, whatever happens around it.
     private final class Late: @unchecked Sendable {
         private let lock = NSLock()

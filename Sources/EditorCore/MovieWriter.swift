@@ -17,15 +17,16 @@ enum MovieWriter {
     /// The places where macOS can keep a save waiting for good. The tests hold it up there.
     enum Stage { case opening, drawing, closing, finishing, givingUp }
 
-    /// `progress` gets the part of the pictures that is in the file, and nil once only the end of the file is missing.
+    /// `progress` gets the part of the pictures that is in the file, and nil once they all are: nobody can measure the rest.
     /// Every step that waits for macOS does so on a thread of its own: `attempt` can be left, but the thread cannot be woken.
     static func write(_ assembly: Assembly, to url: URL, for attempt: Attempt = Attempt(),
                       progress: @escaping @Sendable (Double?) -> Void = { _ in },
-                      reaching: @escaping @Sendable (Stage) -> Void = { _ in }) async throws {
+                      reaching: @escaping @Sendable (Stage) -> Void = { _ in },
+                      hasRoom: @escaping @Sendable (AVAssetWriterInput) -> Bool = \.isReadyForMoreMediaData) async throws {
         try Task.checkCancellation()
         let job = try await aside {
             reaching(.opening)
-            return try Job(assembly, url: url, attempt: attempt, progress: progress, reaching: reaching)
+            return try Job(assembly, url: url, attempt: attempt, progress: progress, reaching: reaching, hasRoom: hasRoom)
         }
         do {
             try await withTaskCancellationHandler {
@@ -50,7 +51,7 @@ enum MovieWriter {
         }
     }
 
-    private static func aside<Result: Sendable>(_ work: @escaping @Sendable () throws -> Result) async throws -> Result {
+    static func aside<Result: Sendable>(_ work: @escaping @Sendable () throws -> Result) async throws -> Result {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue(label: "EditorCore.MovieWriter", qos: .userInitiated).async {
                 continuation.resume(with: Swift.Result { try work() })
@@ -91,12 +92,14 @@ enum MovieWriter {
         private let attempt: Attempt
         private let progress: @Sendable (Double?) -> Void
         private let reaching: @Sendable (Stage) -> Void
+        private let hasRoom: @Sendable (AVAssetWriterInput) -> Bool
 
         init(_ assembly: Assembly, url: URL, attempt: Attempt, progress: @escaping @Sendable (Double?) -> Void,
-             reaching: @escaping @Sendable (Stage) -> Void) throws {
+             reaching: @escaping @Sendable (Stage) -> Void, hasRoom: @escaping @Sendable (AVAssetWriterInput) -> Bool) throws {
             self.attempt = attempt
             self.progress = progress
             self.reaching = reaching
+            self.hasRoom = hasRoom
             pictureCount = assembly.pictureCount
             composition = assembly.composition
             guard let track = composition.tracks(withMediaType: .video).first else { throw ClipProblem.unreadable }
@@ -155,6 +158,7 @@ enum MovieWriter {
             writer.add(videoInput)
             writer.add(audioInput)
 
+            try attempt.checkIsWanted()
             guard writer.startWriting() else { throw writer.error ?? SaveProblem.failed }
             writer.startSession(atSourceTime: .zero)
         }
@@ -204,7 +208,6 @@ enum MovieWriter {
         }
 
         private func finishWriting() {
-            attempt.tell { progress(nil) }
             attempt.isAlive()
             attempt.watchGrowth(in: writer.outputURL.deletingLastPathComponent())
             reaching(.finishing)
@@ -221,19 +224,21 @@ enum MovieWriter {
             await withCheckedContinuation { continuation in
                 DispatchQueue(label: "EditorCore.MovieWriter", qos: .userInitiated).async {
                     let input = part == .pictures ? self.videoInput : self.audioInput
+                    self.attempt.isAlive(part)
                     do {
                         while self.failure == nil {
-                            self.attempt.isAlive(part)
                             guard self.writer.status == .writing else { throw self.writer.error ?? SaveProblem.failed }
-                            guard input.isReadyForMoreMediaData else { usleep(2000); continue }
+                            guard self.hasRoom(input) else { usleep(2000); continue }
                             // Whatever drawing leaves behind goes at once, not at the end of a long video.
                             guard let sample = try autoreleasepool(invoking: part == .pictures ? self.nextPicture : self.nextSound)
                             else { input.markAsFinished(); break }
                             // Reading may have taken so long that nobody wants it any more.
                             guard self.failure == nil else { break }
                             guard input.append(sample) else { throw self.writer.error ?? SaveProblem.failed }
+                            // Only now. An input that never has room again is as stuck as a call that never comes back.
+                            self.attempt.isAlive(part)
                             self.attempt.isAlive()
-                            if part == .pictures { self.attempt.tell { self.progress(Double(self.picturesWritten) / Double(self.pictureCount)) } }
+                            if part == .pictures { self.attempt.tell { self.progress(self.fractionWritten) } }
                         }
                     } catch {
                         self.stop(because: error)
@@ -243,6 +248,8 @@ enum MovieWriter {
                 }
             }
         }
+
+        private var fractionWritten: Double? { picturesWritten < pictureCount ? Double(picturesWritten) / Double(pictureCount) : nil }
 
         /// Not before both sides are done: a reader must not be cancelled while something is being read from it.
         func closeReaders() {
