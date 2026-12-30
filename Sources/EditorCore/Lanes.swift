@@ -42,7 +42,7 @@ final class Lanes {
         while isLong, end < time {
             let silence = if let silence { silence } else { try await Silence.track() }
             self.silence = silence
-            let count = min(time - end, Silence.length)
+            let count = Silence.piece(of: time - end)
             try track.insertTimeRange(CMTimeRange(start: .zero, duration: count), of: silence.track, at: end)
             end = end + count
         }

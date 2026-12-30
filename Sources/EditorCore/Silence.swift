@@ -1,17 +1,21 @@
 import AVFoundation
 
-/// Ten seconds of silence, to fill the long gaps in a track with sound: photos, cards and clips without sound.
+/// A stretch of silence, to fill the long gaps in a track with sound: photos, cards and clips without sound.
 ///
 /// After such a gap macOS puts sound with 44,100 samples a second, which most phones record, too early or too late: by 6 ms or
 /// so each time, and in a long video that adds up. Behind silence that is really there it stays in its place.
 enum Silence {
-    static let length = CMTime(value: 10, timescale: 1)
-    /// A shorter gap moves the sound by a thousandth of a second at most, so it stays as it is. Most parts end with one,
-    /// because they end inside a picture, and a tiny piece of silence there once cost the next part its first 72 ms.
+    static let length = CMTime(value: 21, timescale: 2)
+    /// Shorter gaps stay as they are. Most parts end with one, because they end inside a picture. In all that was tried they
+    /// moved the sound by a thousandth of a second at most, but a piece of silence of 13 ms in such a gap once cost the next
+    /// part its first 72 ms. Why is not known, and it never happened again. So this is what has worked, not a promise of macOS.
     static let leastGap = CMTime(value: 1, timescale: 2)
 
+    /// How much of it comes next in a gap that is this long. What is left for the last piece is never tiny.
+    static func piece(of gap: CMTime) -> CMTime { gap <= length ? gap : length - leastGap }
+
     static func track() async throws -> (asset: AVURLAsset, track: AVAssetTrack) {
-        let sampleRate = MovieWriter.sampleRate, size = 10 * sampleRate * 2
+        let sampleRate = MovieWriter.sampleRate, size = Int(length.seconds * Double(sampleRate)) * 2
         // A plain WAV file: one channel with 16 bits a sample.
         var data = Data()
         func add(_ text: String) { data.append(contentsOf: text.utf8) }

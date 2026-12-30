@@ -225,6 +225,48 @@ import Testing
         }
     }
 
+    /// A gap of ten seconds and a bit: the clip before it ends inside a picture, and then comes a photo. The first moment of what
+    /// follows is there, in what the mix hands over and in the file alike. Lengths are in 25-per-second pictures.
+    @Test(arguments: zip([1, 3, 3, 7], [44_100.0, 48_000, 44_100, 48_000]))
+    func nothingIsLostAfterALongGapAndABit(length: Int32, sampleRate: Double) async throws {
+        let rhythm = CMTime(value: 1, timescale: 25), small = CGSize(width: 160, height: 90)
+        var clips: [Clip] = []
+        for id in 1...3 {
+            var clip = try await Fixture(id: id, size: small, frameDuration: rhythm, frames: 40,
+                                         sound: .init(sampleRate: sampleRate, isAAC: false, tones: [0...2], pitch: Double(id) * 1000)).clip(in: folder)
+            clip.keepFromHere(at: CMTimeMultiply(rhythm, multiplier: 10))
+            clip.stopKeepingHere(at: CMTimeMultiply(rhythm, multiplier: 10 + length))
+            var photo = Clip(photo: try Fixture(size: small).writePhoto(in: folder))
+            photo.duration = CMTime(value: 10, timescale: 1)
+            clips += [clip, photo]
+        }
+        let schedule = Schedule(EditPlan(clips: clips, look: .plain)), begins = [0, 2, 4].map { schedule.entries[$0].first * 1600 }
+        let short = (Int(length) * 1920 + 1599) / 1600 * 1600 - Int(length) * 1920
+        #expect((640...1280).contains(short) && begins[1] - Int(length) * 1920 == 480_000 + short)
+        // The last piece of silence is no shorter than what is left alone.
+        let assembly = try await Assembly(clips), pieces = assembly.composition.tracks(withMediaType: .audio)[0].segments.map(\.timeMapping.target)
+        #expect(pieces.count == 5 && [1, 3].allSatisfy { pieces[$0].duration > CMTime(value: 10, timescale: 1) })
+        for gap in stride(from: 24_000, through: 3_000_000, by: 7_919) {
+            var left = CMTime(value: CMTimeValue(gap), timescale: 48_000)
+            while left > .zero {
+                let piece = Silence.piece(of: left)
+                #expect(piece >= Silence.leastGap && piece <= Silence.length && piece <= left)
+                left = left - piece
+            }
+        }
+        let mixed = try await mixedSound(of: assembly), saved = try await save(clips).left
+        try #require(saved.count == schedule.pictureCount * 1600 && mixed.count >= begins[2] + Int(length) * 1920 - 240)
+        for (index, begin) in begins.enumerated() {
+            for (name, sound) in [("mixed", mixed), ("saved", saved)] {
+                let first = try #require((max(begin - 4800, 0)..<begin + 4800).first { abs(sound[$0]) > 0.2 }, "\(name) \(index)")
+                // 5 ms. Of 44,100 samples a second, up to 111 were seen here, which nobody notices.
+                #expect(abs(first - begin) < 240, "\(name) \(index): \(first - begin)")
+                let part = sound[begin + 240..<begin + Int(length) * 1920 - 240]
+                #expect(strength(of: Double(index + 1) * 1000, in: part) > 0.4, "\(name) \(index)")
+            }
+        }
+    }
+
     /// Many programs round a file's length to 1/1000 s, which turns 20 pictures into slightly more than 20.
     @Test(arguments: [20, 10])
     func aRoundedFileLengthDoesNotAddAPicture(frames: Int) async throws {
