@@ -62,6 +62,11 @@ The first release uses **visual selection by watching**—no written scripts, no
   - Without a connection, with a very slow one, or if a song arrives damaged, the app says so in one calm sentence, with **Try Again**, and reminds of the built-in music.
   - A song that was listened to or used stays on this Mac, so the video can be watched and saved later without a connection. If it is gone all the same, the app says so where the video is watched, with **Download Again**, **Choose Music** and **No Music**.
   - No songs are online yet. Until the owner has decided which ones, it says that there are no more songs yet.
+- **From the Photos app (1.6)**: a second way to add photos and videos, beside the one for files. It opens the window that macOS itself has for this, so the app sees only what was picked, and nobody is asked for permission. The app keeps a copy of its own of each item for as long as the video is being made, and says so plainly if there is no room.
+  - Items that are only in iCloud come from the internet first. The screen shows which one it is and how far it is, with **Stop**. What has arrived stays. If one does not come, the app names it and says in one calm sentence what to do.
+  - A Live Photo is used as a photo.
+- **One-tap templates (1.6)**: **Birthday**, **Travel** and **Tet**, at the top of the sheet for the look. One press sets background, soft changes, movement in photos, a song, a title and a small drawing on the cards with words. One **Undo** takes all of it back. What the user typed or chose stays. For the words, three titles and two closing lines for the occasion are offered where they are typed.
+  - Tet has peach and yellow apricot blossom on cream, and no song, because none of the built-in ones is right for it. The sheet says so.
 - **Why this fits v1**: 100% offline, tiny app size, instant on any Apple Silicon Mac, works identically on talking and silent family/travel videos, and produces zero AI-cutting surprises.
 - **Later possibilities (out of v1 scope)**: Transcript-based cutting, written-script matching, or natural-language editing could be explored in a future version only if users later ask for them.
 
@@ -121,7 +126,7 @@ The **app's own copy** (every app button, label, and error message) uses warm, e
      - *First uncoached older-adult acceptance trial*: Observe 1–2 representative older adults install, select, mark (including two separated moments and Undo), preview, save, and reopen their finished edit using original local phone/Mac clips without coaching, and confirm calm recovery on an unreadable (or iCloud-only Photos) file without losing the edit.
 
 3. **M3 — One-Tap Polish & Observed Needs *(Post-v1, if prioritized)***
-   - **Delivers**: Only features confirmed useful after M1–M2, and Redo only if observed needed. Drag-and-drop and autosave came with 1.1, after the first user trial, and backgrounds, fades, words, movement in photos and silent clips with 1.3, at the owner's wish. Background music came with 1.4. More music from the internet came with 1.5; which songs it offers is still to be decided.
+   - **Delivers**: Only features confirmed useful after M1–M2, and Redo only if observed needed. Drag-and-drop and autosave came with 1.1, after the first user trial, and backgrounds, fades, words, movement in photos and silent clips with 1.3, at the owner's wish. Background music came with 1.4. More music from the internet came with 1.5; which songs it offers is still to be decided. The Photos app and templates came with 1.6.
    - **Verification**: Automated tests for each added feature plus usability check confirming single plain controls with Undo and zero technical parameters.
 
 4. **M4 — Optional Wider Trial & Copy Refinement**
@@ -135,6 +140,7 @@ The **app's own copy** (every app button, label, and error message) uses warm, e
 
 1. **Where do your users keep their videos, and where do they share the finished video?**
    - *Choices*: Folders/Desktop in Finder, Apple Photos (which may store older clips only in iCloud), or both — and where they play/send the finished video (e.g., QuickTime, Zalo, Facebook, YouTube).
+   - *Decided since*: both. Files from folders from the start, and the Photos app with 1.6.
    - **Recommendation**: Start M1 with **Finder folders** (simplest offline path) unless your users keep all videos in Apple Photos, and test playback on QuickTime + your #1 sharing app.
 
 2. **Which language do your users read most comfortably?**

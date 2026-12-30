@@ -1,6 +1,6 @@
 # My Video
 
-A small Mac app for people who are not comfortable with computers. Choose some photos and videos, mark the parts of the videos worth keeping while watching them, add music if you like, and save one finished video. It works offline, apart from looking for a new version of itself and from songs the user gets from the internet, and never changes the original files. Unfinished work is kept when the app is closed. The app speaks Vietnamese; English is included for development.
+A small Mac app for people who are not comfortable with computers. Choose some photos and videos, from folders or from the Photos app, mark the parts of the videos worth keeping while watching them, add music if you like, and save one finished video. It works offline, apart from looking for a new version of itself and from songs the user gets from the internet, and never changes the original files. Unfinished work is kept when the app is closed. The app speaks Vietnamese; English is included for development.
 
 Works on Macs with Apple silicon and macOS 14 or newer. See [docs/plan.md](docs/plan.md) for the product plan.
 
@@ -35,7 +35,7 @@ Both the installer and the app
 
 ## Publish a release
 
-1. Raise `CFBundleShortVersionString` in `Sources/VideoEditor/Resources/Info.plist`, for example to `1.5`, add one to `CFBundleVersion`, and commit. Installed apps only offer a release with a higher number.
+1. Raise `CFBundleShortVersionString` in `Sources/VideoEditor/Resources/Info.plist`, for example to `1.6`, add one to `CFBundleVersion`, and commit. Installed apps only offer a release with a higher number.
 2. Run the tests (see below), then `scripts/release.sh`. It builds the app, checks the zip by the same rules as the installer, and writes the folder `build/release-<version>` with `My-Video.zip` and `My-Video.zip.sha256`. It publishes nothing.
 3. Push the commit, then publish. The tag has to be `v` and the same version number, and the two files have to keep their names.
 
@@ -82,7 +82,7 @@ swift scripts/draw-icon.swift Sources/VideoEditor/Resources/AppIcon.icns   # dra
 
 - `Sources/EditorCore`: the engine, without any screens. The edit plan, checking chosen files, joining the kept parts, writing the `.mp4` and saving it safely, keeping unfinished work, and replacing the app with a newer release.
 - `Sources/VideoEditor`: the SwiftUI app. Its texts are in `Resources/Localizable.xcstrings`.
-- In the engine, `Schedule` says when everything is on screen, `Assembly` turns that into tracks (`Lanes`) and `Scene`s, and `Composer` draws every picture of them. `Card` lays out the words. `MusicBed` says when the song plays and how loud it is, `SongFile` opens songs and listens to how loud they are, and `OnlineMusic` gets songs from the internet.
+- In the engine, `Schedule` says when everything is on screen, `Assembly` turns that into tracks (`Lanes`) and `Scene`s, and `Composer` draws every picture of them. `Card` lays out the words. `MusicBed` says when the song plays and how loud it is, `SongFile` opens songs and listens to how loud they are, `OnlineMusic` gets songs from the internet, `PhotosCopies` takes what was picked in the Photos app, and `Accent` holds the drawings of the templates.
 - `Tests/EditorCoreTests`: save real files and check every decoded picture and the timing of the sound; stop and fail saves on purpose.
 
 ### Larger text
@@ -160,9 +160,38 @@ Likeness to the original in 1080p (SSIM, 1 is identical), measured on public sam
 
 Side by side at twice the size, the saved trial video only differs from the larger one in slightly softer grain in sand and water. None of this says how it looks and sounds on a particular phone or TV; that still has to be tried. A choice of sizes would be one more question the user cannot answer, so there is none. HEVC at 4 looks like H.264 at 5, but older devices cannot play it. A fixed quality instead of a fixed size left busy videos as large as before.
 
+### Photos and videos from the Photos app
+
+**Từ ứng dụng Ảnh** opens the picker of macOS (`PHPickerViewController`). It is a program of its own, outside of the app, so the app never sees the library and asks for no access to it. It only gets what the user has picked. There is no code in the app that reads the library, and there must not be any: then macOS would ask for permission.
+
+macOS lends each item for a moment, as a file that is deleted right after. So the app copies it (`PhotosCopies`), into `~/Library/Application Support/com.minhtu2501.video-editor/From Photos`. From then on it is a file like any other: it has a checksum, belongs to the unfinished work, and is opened again with it. On the same disk a copy takes no time and no extra room.
+
+- **How much**: all copies together may take 30 GB, and 2 GB of the disk always stay free. One item is fetched at a time, so there is never more than one on its way. If there is no room, the app says so and keeps what it has.
+- **When they go**: with **Make Another Video**, when other work takes their place, and when the app is closed, apart from those that the unfinished work needs. The copy of a clip that was removed stays until then, because **Undo** can bring it back; so do the copies of a video that was saved, because it can still be changed. After a crash, the next start tidies up. If the unfinished work cannot be read, nothing goes.
+- **Several open copies of the app**: each has a folder of its own and holds a lock on it. Nobody touches the folder of another one that is open. What is needed is only looked up once it is certain that its app is closed.
+- **Stored in iCloud only**: macOS fetches it first. The app shows how far that is, and **Stop** takes effect at once; what has arrived stays. If nothing moves for 2 minutes, or if one item takes more than an hour, it is given up, and after two in a row that do not answer the rest is not tried. Without a connection, or if macOS hands over nothing, the app names each item and says what to do.
+
+What becomes of each kind (the app always asks for the item as it was taken, not for a converted one):
+
+| Picked | In the video |
+| --- | --- |
+| Photo as JPEG, PNG, HEIC, RAW and whatever else macOS opens | the photo, upright; an HDR photo in ordinary colours |
+| Live Photo | its photo, without the movement and the sound |
+| GIF | its first picture |
+| Video in HDR (HLG, Dolby Vision 8.4, PQ) | in ordinary colours, like such a file from a folder |
+| Slow motion, as a file with many pictures a second | at the speed at which it was filmed |
+| Slow motion, as a file that says which part is slowed down | not possible, and the app says so |
+| Very large ones | like any other, within the limits above |
+
+### Templates
+
+**Sinh nhật**, **Du lịch** and **Tết** (`Template`) are nothing but a set of choices that can also be made one by one: background, fades, movement in photos, a built-in song, a title and a drawing on the cards with words. Choosing one is a single change that **Undo** takes back. Only an empty title is filled in, and only words and music that came from another template are exchanged, so nothing the user typed or chose is ever lost. The drawings are made of lines and curves in `Accent.swift`; no picture or font was added for them.
+
+Tet comes without a song. Of the five built-in ones, "Festive" is music for a medieval feast in Europe, and nobody would think of Tet when they hear it. The window says so and points to **Add Music**.
+
 ### Where unfinished work is kept
 
-In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: which files were chosen, in which order, which parts are kept, which clips are silent, how the video looks with its words, which music it has, and the name of the video if the user typed one. What version 1.2 or earlier has written says nothing about the look, so that work goes on with what a new video would have. In both, the movement in photos is off at first if the Mac is set to reduce motion. It never holds a photo, video or song. The file is written after every change and goes away once the video is saved.
+In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: which files were chosen, in which order, which parts are kept, which clips are silent, how the video looks with its words and its drawing, which music it has, and the name of the video if the user typed one. What version 1.2 or earlier has written says nothing about the look, so that work goes on with what a new video would have. In both, the movement in photos is off at first if the Mac is set to reduce motion. It never holds a photo, video or song. The file is written after every change and goes away once the video is saved.
 
 - Only one open copy of the app uses it, the first one. A second one says in its list that the choices cannot be kept, and asks before it closes. Before an update opens the new version, the old one lets go of the file.
 - A file that cannot be read, for example because it is damaged or from a later version of the app, is never replaced. The app says so, and renames it to `unfinished-unreadable-….json` once something new is chosen.
