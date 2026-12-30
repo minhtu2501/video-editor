@@ -159,8 +159,12 @@ extension Music {
         // Of sound at 44,100, macOS leaves out the last 17 samples of the whole result, where the music is gone already.
         try #require((27 * second - 17...27 * second).contains(samples.count))
         let steps = zip(samples, samples.dropFirst()).map { abs($0 - $1) }
-        // This song itself begins with a jump, of which almost nothing is left where the volume starts from nothing.
-        #expect(steps.prefix(48).max()! < 0.002 && steps.dropFirst(48).max()! < 0.0002)
+        // This song itself begins with a jump, of which almost nothing is left where the volume starts from nothing: macOS sometimes
+        // begins there with the volume it should only have 512 samples later.
+        let begins = 0.5 * MusicBed.full * sin(.pi / 2 * 512 / Double(2 * second)) + 0.0002
+        for (place, step) in steps.enumerated() where step >= 0.0002 {
+            #expect(Double(step) < begins && bed.rounds.contains { ($0.start..<$0.start + 48).contains(place) }, "\(step) at \(place)")
+        }
         // Not at the edges of the file itself, where changing 44,100 into 48,000 has nothing to go by.
         for place in stride(from: 1200, to: 27 * second - 1200, by: 2400) {
             let wanted = bed.rounds.indices.filter { bed.rounds[$0].start <= place && place < bed.rounds[$0].end }.reduce(0) { $0 + 0.5 * bed.volume(of: $1, at: place) }
