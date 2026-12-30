@@ -41,6 +41,7 @@ finish() {
 }
 trap finish EXIT
 
+scripts/check-music.py
 swift build -c release --arch arm64 --product VideoEditor
 binary="$(swift build -c release --arch arm64 --product VideoEditor --show-bin-path)/VideoEditor"
 
@@ -51,6 +52,7 @@ cp Sources/VideoEditor/Resources/AppIcon.icns "$new/Contents/Resources/"
 for catalog in Localizable InfoPlist; do
     xcrun xcstringstool compile "Sources/VideoEditor/Resources/$catalog.xcstrings" --output-directory "$new/Contents/Resources"
 done
+scripts/check-music.py "$new/Contents/Resources/Music"
 codesign --force --sign - "$new"
 codesign --verify --strict "$new"
 is_ours "$new"

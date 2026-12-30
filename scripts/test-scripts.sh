@@ -10,6 +10,23 @@ trap '[ -z "$server" ] || { kill "$server"; wait "$server"; } 2>/dev/null; rm -r
 mkdir -p "$box/home" "$box/project" "$box/elsewhere"
 cp -R Package.swift README.md install.sh Sources Tests scripts "$box/project/"
 cd "$box/project"
+# Two made-up songs, so that there is something to pack. Nobody plays them.
+music=Sources/VideoEditor/Resources/Music
+rm -rf "$music"; mkdir "$music"
+add_song() { python3 - "$music" "$1" "$2" <<'EOF_SONG'
+import hashlib, json, pathlib, sys
+folder, name, sound = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3].encode() * 5000
+file = folder / "catalog.json"
+songs = json.loads(file.read_text())["songs"] if file.exists() else []
+(folder / f"{name}.m4a").write_bytes(sound)
+songs.append({"id": name, "title": {"en": "Sea", "vi": "Biển"}, "mood": {"en": "Calm", "vi": "Êm đềm"}, "author": "Nobody",
+              "licence": "CC0 1.0 Universal", "licenceURL": "https://creativecommons.org/publicdomain/zero/1.0/",
+              "source": "https://example.com/sea", "verified": "2026-12-30", "loudness": -16.5, "sha256": hashlib.sha256(sound).hexdigest()})
+file.write_text(json.dumps({"songs": songs}, ensure_ascii=False, indent=2))
+EOF_SONG
+}
+add_song sea one; add_song old-boat two
+scripts/check-music.py --write >/dev/null
 apps="$box/home/Applications"
 app="$apps/My Video.app"
 version="$(plutil -extract CFBundleShortVersionString raw Sources/VideoEditor/Resources/Info.plist)"
@@ -42,9 +59,49 @@ nothing_left='[ -z "$(find "$apps" build -maxdepth 1 -name ".*" -mindepth 1 2>/d
 # The file the app names as its icon is there, and is the one from the project. Follows the path of an app.
 has_icon() { cmp -s "$1/Contents/Resources/$(plutil -extract CFBundleIconFile raw "$1/Contents/Info.plist").icns" Sources/VideoEditor/Resources/AppIcon.icns; }
 nothing_elsewhere='[ -z "$(ls -A "$box/elsewhere")" ]'
+# All the songs of the project are in it, with what is known about them, and nothing else.
+has_music() { [ "$(ls "$1/Contents/Resources/Music")" = "$(ls "$music")" ] && cmp -s "$1/Contents/Resources/Music/sea.m4a" "$music/sea.m4a" && cmp -s "$1/Contents/Resources/Music/LICENSES.md" "$music/LICENSES.md"; }
 
 try scripts/install.sh
-check "installs into an empty home, with its icon" '[ $? = 0 ] && codesign --verify "$app" && has_icon "$app" && '"$nothing_left"
+check "installs into an empty home, with its icon and its music" '[ $? = 0 ] && codesign --verify "$app" && has_icon "$app" && has_music "$app" && '"$nothing_left"
+
+# Songs only get in with a complete record. `change` is Python that is given the list of them as `songs`.
+cp -R "$music" "$box/music"
+bad_music() {
+    python3 -c 'import json, sys
+songs = json.load(open(sys.argv[1]))["songs"]
+exec(sys.argv[2])
+json.dump({"songs": songs}, open(sys.argv[1], "w"), ensure_ascii=False)' "$music/catalog.json" "$2"
+    [ -z "${3:-}" ] || eval "$3"
+    [ "${4:-}" = "not written again" ] || scripts/check-music.py --write >/dev/null 2>&1
+    try scripts/check-music.py
+    check "music: refuses $1" '[ $? != 0 ] && grep -q "The music cannot go into the app" "$box/log"'
+    rm -rf "$music"; cp -R "$box/music" "$music"
+}
+try scripts/check-music.py
+check "music: accepts songs with a complete record" '[ $? = 0 ] && grep -q "Songs that come with the app: 2" "$box/log" && grep -q "Nobody" "$music/LICENSES.md"'
+for field in id title mood author licence licenceURL source verified loudness sha256; do
+    bad_music "a song without “${field}”" "del songs[0]['$field']"
+done
+bad_music "a song with an empty author" 'songs[1]["author"] = " "'
+bad_music "a song without a Vietnamese title" 'del songs[0]["title"]["vi"]'
+bad_music "a song under another licence" 'songs[0]["licence"] = "CC BY 4.0"; songs[0]["licenceURL"] = "https://creativecommons.org/licenses/by/4.0/"'
+bad_music "a song from nowhere in particular" 'songs[0]["source"] = "a friend"'
+bad_music "a song that was verified on no real day" 'songs[0]["verified"] = "2026-02-30"'
+bad_music "a song whose name is a path" 'songs[0]["id"] = "../sea"'
+bad_music "two songs with the same name" 'songs.append(songs[0])'
+bad_music "a song with another checksum" 'songs[0]["sha256"] = "0" * 64'
+bad_music "a song that was changed" '' 'printf x >> "$music/sea.m4a"'
+bad_music "a song whose file is missing" '' 'rm "$music/sea.m4a"'
+bad_music "a file that nobody knows" '' 'echo sound > "$music/other.mp3"'
+bad_music "licences that say something else" 'songs[0]["author"] = "Somebody"' '' "not written again"
+bad_music "a list that is damaged" '' 'echo "{" > "$music/catalog.json"'
+
+rm -rf "$apps"; put_app com.minhtu2501.video-editor; printf x >> "$music/sea.m4a"
+try scripts/install.sh
+check "music: keeps the earlier copy, and builds nothing, when a song was changed" '[ $? != 0 ] && '"$old_is_there && $nothing_left"
+rm -rf "$music"; cp -R "$box/music" "$music"
+rm -rf "$apps"
 
 put_app com.minhtu2501.video-editor
 try scripts/install.sh
@@ -153,7 +210,7 @@ repair
 
 rm -rf "$release"
 try scripts/release.sh
-check "packs a zip that unpacks to a sound app with its icon" '[ $? = 0 ] && (cd "$release" && shasum -c My-Video.zip.sha256) && ditto -x -k "$zip" "$box/unpacked" && codesign --verify --strict "$box/unpacked/My Video.app" && has_icon "$box/unpacked/My Video.app" && [ "$(ls "$release" | wc -l)" -eq 2 ] && '"$nothing_left"
+check "packs a zip that unpacks to a sound app with its icon and its music" '[ $? = 0 ] && (cd "$release" && shasum -c My-Video.zip.sha256) && ditto -x -k "$zip" "$box/unpacked" && codesign --verify --strict "$box/unpacked/My Video.app" && has_icon "$box/unpacked/My Video.app" && has_music "$box/unpacked/My Video.app" && [ "$(ls "$release" | wc -l)" -eq 2 ] && '"$nothing_left"
 mkdir -p "$box/github"; cp -R "$release" "$box/github/release"
 
 echo mine > "$release/notes"
