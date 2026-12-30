@@ -21,7 +21,8 @@ songs = json.loads(file.read_text())["songs"] if file.exists() else []
 (folder / f"{name}.m4a").write_bytes(sound)
 songs.append({"id": name, "title": {"en": "Sea", "vi": "Biển"}, "mood": {"en": "Calm", "vi": "Êm đềm"}, "author": "Nobody",
               "licence": "CC0 1.0 Universal", "licenceURL": "https://creativecommons.org/publicdomain/zero/1.0/",
-              "source": "https://example.com/sea", "verified": "2026-12-30", "loudness": -16.5, "peak": 0.9, "sha256": hashlib.sha256(sound).hexdigest()})
+              "source": "https://example.com/sea", "work": "La mer", "archive": "https://example.org/sea", "download": "https://example.com/sea.wav",
+              "downloadSHA256": "0" * 64, "verified": "2026-12-30", "loudness": -16.5, "peak": 0.9, "sha256": hashlib.sha256(sound).hexdigest()})
 file.write_text(json.dumps({"songs": songs}, ensure_ascii=False, indent=2))
 EOF_SONG
 }
@@ -81,7 +82,7 @@ json.dump({"songs": songs}, open(sys.argv[1], "w"), ensure_ascii=False)' "$music
 }
 try scripts/check-music.py
 check "music: accepts songs with a complete record" '[ $? = 0 ] && grep -q "Songs that come with the app: 2" "$box/log" && grep -q "Nobody" "$music/LICENSES.md"'
-for field in id title mood author licence licenceURL source verified loudness peak sha256; do
+for field in id title mood author work licence licenceURL source archive download downloadSHA256 verified loudness peak sha256; do
     bad_music "a song without “${field}”" "del songs[0]['$field']"
 done
 bad_music "a song with an empty author" 'songs[1]["author"] = " "'
@@ -106,7 +107,7 @@ with wave.open(sys.argv[1], "wb") as file:
     file.writeframes(array.array("h", (int(9000 * math.sin(index * 0.06)) for index in range(6 * 44100))).tobytes())
 EOF_TONE
 try scripts/prepare-music.sh "$box/tone.wav" tone
-check "music: prepares a song, and says what is needed for its record" '[ $? = 0 ] && grep -q "6 seconds" "$box/log" && grep -q "\"peak\": 0.2" "$box/log" && grep -q "$(shasum -a 256 < "$music/tone.m4a" | cut -c1-64)" "$box/log"'
+check "music: prepares a song, and says what is needed for its record" '[ $? = 0 ] && grep -q "6.0 seconds, from 0.00 to 6.00 of 6.00" "$box/log" && grep -q "\"peak\": 0.2" "$box/log" && grep -q "$(shasum -a 256 < "$music/tone.m4a" | cut -c1-64)" "$box/log"'
 cp "$music/tone.m4a" "$box/tone.m4a"
 try scripts/prepare-music.sh "$box/tone.wav" tone
 check "music: never prepares a song over another one" '[ $? != 0 ] && ! grep -q sha256 "$box/log" && cmp -s "$music/tone.m4a" "$box/tone.m4a"'

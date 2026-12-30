@@ -29,32 +29,39 @@ def is_day(value):
 
 in_both = lambda value: isinstance(value, dict) and set(value) == {"en", "vi"} and all(map(is_words, value.values()))
 is_page = lambda value: is_words(value) and re.fullmatch(r"https://[^\s/<>|]+\.[^\s/<>|]+/[^\s<>|]*", value) is not None
+is_sum = lambda value: isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 fields = {
     "id": lambda value: isinstance(value, str) and re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", value) is not None,
     "title": in_both,
     "mood": in_both,
     "author": is_words,
+    "work": is_words,  # what the author calls it
     "licence": lambda value: value == licence,
     "licenceURL": lambda value: value == licence_url,
     "source": is_page,
+    "archive": is_page,  # that page as somebody else has kept it
+    "download": is_page,  # what `sha256` was made of
+    "downloadSHA256": is_sum,
     "verified": is_day,
     "loudness": lambda value: type(value) in (int, float) and -60 < value < 0,
     "peak": lambda value: type(value) in (int, float) and 0 < value < 2,
-    "sha256": lambda value: isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None,
+    "sha256": is_sum,
 }
 
 
 def described(songs):
     lines = ["# Music that comes with the app", "",
              "Written by `scripts/check-music.py --write` from `catalog.json`. Do not change it by hand.", "",
-             "Every song is dedicated to the public domain by the one who made it, so it may be used in any video without naming anyone."]
+             "Each song was offered under the licence below, on the page named as its source, on the day it was verified. The licence asks for no credit.",
+             "Nothing else is claimed here. In particular, nobody has checked how other websites treat these songs."]
     if not songs:
         lines += ["", "There are no songs yet."]
     for song in songs:
         lines += ["", f"## {song['title']['en']} / {song['title']['vi']}", "",
-                  f"- File: `{song['id']}.m4a`", f"- Mood: {song['mood']['en']} / {song['mood']['vi']}", f"- Author: {song['author']}",
+                  f"- File: `{song['id']}.m4a`", f"- Mood: {song['mood']['en']} / {song['mood']['vi']}", f"- Author: {song['author']}", f"- Called by its author: {song['work']}",
                   f"- Licence: [{song['licence']}]({song['licenceURL']})", f"- Source: <{song['source']}>",
-                  f"- Verified: {song['verified']}", f"- SHA-256: `{song['sha256']}`"]
+                  f"- The source as archived: <{song['archive']}>", f"- Verified: {song['verified']}",
+                  f"- Made from: <{song['download']}>, SHA-256 `{song['downloadSHA256']}`", f"- SHA-256: `{song['sha256']}`"]
     return "\n".join(lines) + "\n"
 
 

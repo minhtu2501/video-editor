@@ -3,7 +3,8 @@
 #
 #     scripts/prepare-music.sh <song> <id>
 #
-# The file goes to the app's music, as <id>.m4a. How loud it is gets noted, not changed: the app brings all songs to one level.
+# The file goes to the app's music, as <id>.m4a. Silence before the song, and an end that can hardly be heard any more, are left
+# away. How loud it is gets noted, not changed: the app brings all songs to one level.
 # Complete the record, add it to catalog.json, and run scripts/check-music.py --write.
 source "$(dirname "$0")/common.sh"
 

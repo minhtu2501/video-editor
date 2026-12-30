@@ -79,10 +79,10 @@ All of them are in `Palette` in `Style.swift`, each for light and dark appearanc
 
 ### Music that comes with the app
 
-It is in `Sources/VideoEditor/Resources/Music`: one `.m4a` file per song, and `catalog.json` with all there is to know about each. There are no songs yet. Only songs under [CC0](https://creativecommons.org/publicdomain/zero/1.0/) may get in, because those ask for nothing, not even for a name in the video. To add one:
+It is in `Sources/VideoEditor/Resources/Music`: one `.m4a` file per song, and `catalog.json` with all there is to know about each. Only songs under [CC0](https://creativecommons.org/publicdomain/zero/1.0/) may get in, because those ask for nothing, not even for a name in the video. To add one:
 
-1. `scripts/prepare-music.sh <song> <id>` makes the `.m4a`, listens to all of it, and prints its record, with its checksum, how loud it is and its highest sample. It only prints one for a file that is really in its place.
-2. Complete the record (titles and mood in English and Vietnamese, author, page it comes from, day on which the licence was verified) and add it to `catalog.json`.
+1. `scripts/prepare-music.sh <song> <id>` makes the `.m4a`, listens to all of it, and prints its record, with its checksum, how loud it is and its highest sample. It only prints one for a file that is really in its place. Silence before the song, and its end once that is 20 dB quieter than the song itself, are left away, because they would be heard as a hole when the song begins again.
+2. Complete the record (titles and mood in English and Vietnamese, author and the author's own title, page it comes from and an archived copy of it, address of the file, day on which the licence was verified) and add it to `catalog.json`.
 3. `scripts/check-music.py --write` writes `LICENSES.md` and checks everything.
 
 `scripts/build-app.sh` runs the same check and builds nothing if a record is incomplete, a file is not the one that was verified, or there is a file nobody knows about. A test listens to all of the songs once more.
