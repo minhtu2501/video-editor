@@ -13,9 +13,9 @@ struct FinishBar: View {
         @Bindable var model = model
         // Above the video, where they take no room from it.
         ViewThatFits(in: .horizontal) {
-            row(Text("Look: \(Text(model.look.backdrop.name))"), letters: 24, Text("Title or Closing Words"))
-            row(Text(model.look.backdrop.name), letters: 14, Text("Add Words"))
-            row(Text(model.look.backdrop.shortName), letters: 8, Text("Words"))
+            row(Text("Look: \(look)"), letters: 24, Text("Title or Closing Words"))
+            row(look, letters: 14, Text("Add Words"))
+            row(model.session.plan.template.map { Text($0.name) } ?? Text(model.look.backdrop.shortName), letters: 8, Text("Words"))
         }
         // The preview shows what was changed once it is seen again, not while the sheet lies over it.
         .sheet(item: $model.finishing, onDismiss: model.watchAgain) { sheet in
@@ -26,6 +26,8 @@ struct FinishBar: View {
             }
         }
     }
+
+    private var look: Text { model.session.plan.template.map { Text($0.name) } ?? Text(model.look.backdrop.name) }
 
     private func open(_ next: AppModel.Finishing) {
         model.player.pause()
@@ -40,7 +42,7 @@ struct FinishBar: View {
                 Button { open(.music) } label: { Label { music(letters) } icon: { Image(systemName: "music.note") } }
                     .accessibilityLabel(model.music.map { Text("Music: “\($0.name)”") } ?? Text("Add Music"))
                 Button { open(.look) } label: { Label { look } icon: { Image(systemName: "photo.artframe") } }
-                    .accessibilityLabel(Text("Look: \(Text(model.look.backdrop.name))"))
+                    .accessibilityLabel(Text("Look: \(self.look)"))
                 Button { open(.words) } label: { Label { words(letters) ?? invitation } icon: { Image(systemName: "textformat") } }
             }
             .buttonStyle(.big())
@@ -134,10 +136,24 @@ private struct LookSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var picture: CGImage?
+    @State private var cards: [Template: CGImage?] = [:]
 
     var body: some View {
         let look = model.look
         Finish(title: "How your video looks") { isTight in
+            Text("For a special day, everything at once:").textStyle(.body)
+            HStack(alignment: .top, spacing: 14) {
+                occasion(nil, isTight: isTight)
+                ForEach(Template.allCases) { occasion($0, isTight: isTight) }
+            }
+            Group {
+                if model.session.plan.template == .tet, model.music == nil {
+                    Text("Tet comes without a song. If you have a Tet song that you like, you can add it under Music.")
+                } else {
+                    Text("This chooses a background, a song, a title and drawings around it. Words you typed and music you chose stay.")
+                }
+            }
+            .textStyle(.body).fixedSize(horizontal: false, vertical: true)
             Text("Behind photos and videos that do not fill the picture:").textStyle(.body)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 14) {
@@ -170,6 +186,42 @@ private struct LookSheet: View {
             guard let clip = model.clips.first else { return }
             picture = try? await clip.thumbnail(at: clip.keptRanges[0].start)
         }
+        .task(id: picture) {
+            let neighbor = picture
+            cards = await Task.detached {
+                Dictionary(uniqueKeysWithValues: Template.allCases.map {
+                    ($0, Card(text: $0.titles[0], backdrop: $0.backdrop, neighbor: neighbor, size: CGSize(width: 960, height: 540), accent: $0.accent).image())
+                })
+            }.value
+        }
+    }
+
+    /// Nil for doing without.
+    private func occasion(_ template: Template?, isTight: Bool) -> some View {
+        let isChosen = model.session.plan.template == template, name = template.map { Text($0.name) } ?? Text("Nothing special")
+        return Button { model.choose(template) } label: {
+            VStack(spacing: 8) {
+                Group {
+                    if let template {
+                        Color(cgColor: template.backdrop.color)
+                            .overlay { if let card = cards[template] ?? nil { Image(decorative: card, scale: 1).resizable() } }
+                            .aspectRatio(16 / 9, contentMode: .fit)
+                            .clipShape(.rect(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.edge.color))
+                    } else {
+                        Sample(picture: picture, backdrop: .soft)
+                    }
+                }
+                .frame(maxHeight: isTight ? 44 : nil)
+                Label { name } icon: { if isChosen { Image(systemName: "checkmark.circle.fill") } }
+                    .lineLimit(1).minimumScaleFactor(0.75) // nothing jumps when the check mark comes
+            }
+            .padding(.vertical, isTight ? 0 : 6)
+        }
+        .buttonStyle(.big(fillsWidth: true))
+        .overlay { if isChosen { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.ink.color, lineWidth: 4) } }
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
     /// One of the user's own pictures as it would be seen, always with room beside it.
@@ -264,8 +316,10 @@ private struct WordsSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     field("Title at the start", text: $title, .title)
                         .onSubmit { typing = .note }
+                    suggestions(model.session.plan.template?.titles, for: $title)
                     field("Words at the end", text: $note, .note).padding(.top, 10)
                         .onSubmit { finish() }
+                    suggestions(model.session.plan.template?.notes, for: $note)
                 }
             }
         } buttons: {
@@ -287,7 +341,7 @@ private struct WordsSheet: View {
             neighbors[.note] = try? await last.thumbnail(at: last.lastKeptPicture)
         }
         .task(id: wanted) {
-            let next = Card(text: wanted.text, backdrop: model.look.backdrop, neighbor: neighbors[shown], size: size)
+            let next = Card(text: wanted.text, backdrop: model.look.backdrop, neighbor: neighbors[shown], size: size, accent: model.look.accent)
             let image = await Task.detached { next.image() }.value
             if !Task.isCancelled { card = image }
         }
@@ -305,6 +359,17 @@ private struct WordsSheet: View {
                 .onChange(of: tooMany != nil) { if let tooMany { announce(Self.tooLong(tooMany)) } }
             // Nothing is ever cut off: only the user knows what can go.
             if let tooMany { Warning(text: Text(Self.tooLong(tooMany))) }
+        }
+    }
+
+    /// Only as long as nothing would be lost by pressing one: the box is empty, or holds one of them.
+    @ViewBuilder private func suggestions(_ all: [String]?, for text: Binding<String>) -> some View {
+        if let all, Look.tidy(text.wrappedValue).isEmpty || all.contains(text.wrappedValue) {
+            Flow(ends: .leading, spacing: 8) {
+                ForEach(all.filter { $0 != text.wrappedValue }, id: \.self) { words in
+                    Button { text.wrappedValue = words } label: { Text(verbatim: words) }.buttonStyle(.big()).accessibilityLabel(Text("Write “\(words)”"))
+                }
+            }
         }
     }
 

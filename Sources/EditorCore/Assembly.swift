@@ -65,7 +65,7 @@ public struct Assembly: @unchecked Sendable {
             // Should this one picture not come, there is a plain colour behind the words.
             let neighbor = look.backdrop == .soft ? try? await clip.thumbnail(at: time) : nil
             try Task.checkCancellation()
-            return .card(Card(text: text, backdrop: look.backdrop, neighbor: neighbor, size: pictureSize))
+            return .card(Card(text: text, backdrop: look.backdrop, neighbor: neighbor, size: pictureSize, accent: look.accent))
         }
 
         var shots: [Shot] = []

@@ -9,12 +9,14 @@ public struct Card: Sendable {
     /// A small picture from next to the card, for the soft backdrop.
     let neighbor: CGImage?
     let size: CGSize
+    let accent: Look.Accent?
 
-    public init(text: String, backdrop: Look.Backdrop, neighbor: CGImage?, size: CGSize) {
+    public init(text: String, backdrop: Look.Backdrop, neighbor: CGImage?, size: CGSize, accent: Look.Accent? = nil) {
         self.text = Look.shown(text)
         self.backdrop = backdrop
         self.neighbor = neighbor
         self.size = size
+        self.accent = accent
     }
 
     /// The card as it will be in the video, to be shown while the words are typed.
@@ -47,6 +49,7 @@ public struct Card: Sendable {
                 canvas.setFillColor(backdrop.color)
                 canvas.fill(whole)
             }
+            accent?.draw(on: canvas, whole.size)
             if backdrop == .soft { canvas.setShadow(offset: .zero, blur: size.width / 100, color: CGColor(gray: 0, alpha: 0.6)) }
             let (words, area) = layout()
             CTFrameDraw(CTFramesetterCreateFrame(words, CFRange(), CGPath(rect: area, transform: nil), nil), canvas)
@@ -54,9 +57,13 @@ public struct Card: Sendable {
         return result
     }
 
+    /// A drawing needs some of it for itself.
+    private var room: CGSize {
+        accent == nil ? CGSize(width: size.width * 0.84, height: size.height * 0.72) : CGSize(width: size.width * 0.74, height: size.height * 0.56)
+    }
+
     /// As large as the words allow, in lines of about the same length, in the middle.
     func layout() -> (words: CTFramesetter, area: CGRect) {
-        let room = CGSize(width: size.width * 0.84, height: size.height * 0.72)
         var points = min(size.width, size.height) / 9, words = words(points)
         while points > 40, !fits(words, in: room) { points *= 0.94; words = self.words(points) }
 

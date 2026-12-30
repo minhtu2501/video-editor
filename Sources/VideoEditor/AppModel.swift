@@ -372,6 +372,12 @@ final class AppModel {
     /// The preview shows it as soon as it is seen again, see `watchAgain`.
     func changeLook(_ body: (inout Look) -> Void) { session.change { body(&$0.look) } }
 
+    /// Everything for one occasion, or nil to do without. All of it is one change, so a single Undo takes it back.
+    func choose(_ template: Template?) {
+        session.change { $0.use(template, hasPhotoMotion: !reducesMotion()) }
+        announce(template.map { String(localized: "\(String(localized: $0.name)) is chosen.") } ?? String(localized: "Nothing special is chosen."))
+    }
+
     /// After something about the look has changed, or was looked at and left alone. Stays about where it was.
     func watchAgain() {
         guard step == .preview, player.plan != session.plan || player.hasFailed else { return }

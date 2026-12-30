@@ -93,6 +93,8 @@ public struct Look: Codable, Equatable, Sendable {
     /// Words before the first and after the last picture. Empty for none.
     public var title = ""
     public var note = ""
+    /// Drawn around these words. Nil for none, and in work from before version 1.6.
+    public var accent: Accent?
 
     public init(hasPhotoMotion: Bool = true) { self.hasPhotoMotion = hasPhotoMotion }
 

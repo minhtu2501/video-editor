@@ -2,6 +2,23 @@
   "sourceLanguage" : "en",
   "version" : "1.0",
   "strings" : {
+    "%@ is chosen." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is chosen."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã chọn mẫu %@."
+          }
+        }
+      }
+    },
     "%@ of %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -83,6 +100,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$lld. %2$@"
+          }
+        }
+      }
+    },
+    "A Trip to Remember" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Trip to Remember"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chuyến đi đáng nhớ"
           }
         }
       }
@@ -274,6 +308,23 @@
         }
       }
     },
+    "Always healthy and happy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always healthy and happy"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chúc luôn mạnh khỏe và vui vẻ"
+          }
+        }
+      }
+    },
     "Back (short)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -308,6 +359,23 @@
         }
       }
     },
+    "Back in Our Home Village" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back in Our Home Village"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Về thăm quê"
+          }
+        }
+      }
+    },
     "Back to the List" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -338,6 +406,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Phần nền phía sau ảnh và video không lấp đầy khung hình:"
+          }
+        }
+      }
+    },
+    "Birthday" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birthday"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sinh nhật"
           }
         }
       }
@@ -1209,6 +1294,23 @@
         }
       }
     },
+    "For a special day, everything at once:" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For a special day, everything at once:"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cho một dịp đặc biệt, chọn một lần là đủ:"
+          }
+        }
+      }
+    },
     "From %@ to %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1477,6 +1579,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vui tươi"
+          }
+        }
+      }
+    },
+    "Happy Birthday" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Happy Birthday"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chúc mừng sinh nhật"
+          }
+        }
+      }
+    },
+    "Happy New Year" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Happy New Year"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chúc mừng năm mới"
           }
         }
       }
@@ -1838,6 +1974,23 @@
         }
       }
     },
+    "Long Life to Grandpa and Grandma" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long Life to Grandpa and Grandma"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mừng thọ ông bà"
+          }
+        }
+      }
+    },
     "Longer" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1919,6 +2072,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ghép những đoạn đẹp nhất thành một video"
+          }
+        }
+      }
+    },
+    "May all your wishes come true" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "May all your wishes come true"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vạn sự như ý"
           }
         }
       }
@@ -2212,6 +2382,40 @@
         }
       }
     },
+    "Nothing special" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing special"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không chọn"
+          }
+        }
+      }
+    },
+    "Nothing special is chosen." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing special is chosen."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã bỏ mẫu."
+          }
+        }
+      }
+    },
     "Now number %lld of %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2416,6 +2620,23 @@
         }
       }
     },
+    "Our Little One’s Birthday" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Our Little One’s Birthday"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sinh nhật bé yêu"
+          }
+        }
+      }
+    },
     "Part %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2497,6 +2718,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tạm dừng"
+          }
+        }
+      }
+    },
+    "Peace and prosperity" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peace and prosperity"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An khang thịnh vượng"
           }
         }
       }
@@ -3419,6 +3657,23 @@
         }
       }
     },
+    "Spring Comes to Every Home" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spring Comes to Every Home"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xuân về trên mọi nhà"
+          }
+        }
+      }
+    },
     "Start a New Video" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3623,6 +3878,91 @@
         }
       }
     },
+    "Such happy days" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Such happy days"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Những ngày thật vui"
+          }
+        }
+      }
+    },
+    "Tet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tet"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tết"
+          }
+        }
+      }
+    },
+    "Tet comes without a song. If you have a Tet song that you like, you can add it under Music." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tet comes without a song. If you have a Tet song that you like, you can add it under Music."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mẫu Tết không kèm bài nhạc nào. Nếu có bài nhạc Tết mà bạn thích, hãy thêm vào ở phần Nhạc."
+          }
+        }
+      }
+    },
+    "Tet with the Whole Family" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tet with the Whole Family"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tết sum vầy"
+          }
+        }
+      }
+    },
+    "Thank you all for celebrating with us" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thank you all for celebrating with us"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cảm ơn mọi người đã đến chung vui"
+          }
+        }
+      }
+    },
     "The Photos app could not hand over this photo or video. It may only be stored in iCloud. Open it once in the Photos app, wait until it is clear, then choose it here again." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3636,6 +3976,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Không lấy được ảnh hoặc video này từ ứng dụng Ảnh. Có thể nó chỉ được lưu trên iCloud. Hãy mở nó một lần trong ứng dụng Ảnh, đợi đến khi hình rõ nét, rồi chọn lại ở đây."
+          }
+        }
+      }
+    },
+    "The Whole Family on a Trip" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Whole Family on a Trip"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cả nhà cùng đi chơi"
           }
         }
       }
@@ -4048,6 +4405,23 @@
         }
       }
     },
+    "This chooses a background, a song, a title and drawings around it. Words you typed and music you chose stay." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This chooses a background, a song, a title and drawings around it. Words you typed and music you chose stay."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mỗi mẫu có sẵn nền, bài nhạc, tiêu đề và hình vẽ quanh tiêu đề. Chữ bạn đã gõ và bài nhạc bạn đã chọn vẫn giữ nguyên."
+          }
+        }
+      }
+    },
     "This is more than the app can keep at once. Save this video first, then make another one with the rest." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4405,6 +4779,23 @@
         }
       }
     },
+    "Travel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du lịch"
+          }
+        }
+      }
+    },
     "Try Again" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4486,6 +4877,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hoàn tác"
+          }
+        }
+      }
+    },
+    "Until the next trip" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Until the next trip"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hẹn gặp lại ở chuyến đi sau"
           }
         }
       }
@@ -4826,6 +5234,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lời mở đầu và lời kết"
+          }
+        }
+      }
+    },
+    "Write “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write “%@”"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghi “%@”"
           }
         }
       }
