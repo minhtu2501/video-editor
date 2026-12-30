@@ -846,6 +846,44 @@ import UniformTypeIdentifiers
         quit(model)
     }
 
+    /// A disk may fail at any time, also only once. A folder that could not be looked into is not an empty one. It does not matter which
+    /// look it is, or whether this app had the folder before.
+    @Test(arguments: [1, 2], [false, true]) func aFolderThatCannotBeLookedIntoIsNotEmpty(_ look: Int, isHeldBefore: Bool) async throws {
+        var first: PhotosCopies? = copies()
+        let copy = try #require(try await first?.fetch(try picked("A"))), owner = copy.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent
+        first = nil
+        let looks = OSAllocatedUnfairLock(initialState: 0)
+        let next = PhotosCopies(folder: place, free: { _, _ in 100_000_000_000 }, list: { place in
+            if place.lastPathComponent == owner, looks.withLock({ $0 += 1; return $0 }) == look { throw POSIXError(.EIO) }
+            return try FileManager.default.contentsOfDirectory(at: place, includingPropertiesForKeys: nil)
+        })
+        if isHeldBefore { #expect(next.hold([copy])) }
+        let needed = PhotosCopies.Needed(work: copy.path)
+        next.tidy { needed }
+        #expect(there == ["A.jpeg"] && looks.withLock { $0 } == look)
+        // It keeps what it had, and nothing that it only took for this.
+        #expect(copies().hold([copy]) == !isHeldBefore)
+        next.tidy { needed }
+        #expect(there == ["A.jpeg"])
+        next.tidy { .init() }
+        #expect(there == [] && folders == [])
+    }
+
+    /// Something else is in there, which looks like nothing to the app. It is not its own to delete.
+    @Test func aFolderWithSomethingElseInItStays() async throws {
+        let owner = place.appending(path: UUID().uuidString), copy = owner.appending(path: UUID().uuidString), other = owner.appending(path: "Other")
+        for place in [copy, other] {
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: place.appending(path: "note.txt"))
+        }
+        let next = copies()
+        next.tidy { .init() }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: owner.path) == ["Other"] && Data(contentsOf: other.appending(path: "note.txt")) == Data("x".utf8))
+        try FileManager.default.removeItem(at: other)
+        next.tidy { .init() }
+        #expect(folders == [])
+    }
+
     // MARK: Choosing one again
 
     @Test func whatIsChosenAgainKeepsTheMarks() async throws {

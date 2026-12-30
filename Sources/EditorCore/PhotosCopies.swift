@@ -41,6 +41,8 @@ public final class PhotosCopies: @unchecked Sendable {
     /// See `elsewhere`. The tests let it take as long as a disk that does not answer.
     private let disk = DispatchQueue(label: "EditorCore.PhotosCopies", qos: .userInitiated)
     private let beforeDisk: @Sendable () -> Void
+    /// What is in a folder. The tests let it fail, as a disk may at any time.
+    private let list: @Sendable (URL) throws -> [URL]
     /// The names of the copies that this one has made or is making.
     private let names = OSAllocatedUnfairLock(initialState: Set<String>())
     /// The folders that this one uses, most often only its own.
@@ -48,9 +50,10 @@ public final class PhotosCopies: @unchecked Sendable {
     private var own: URL?
 
     public init(folder: URL, most: Int64 = 30_000_000_000, spare: Int64 = 2_000_000_000, patience: Double = 120, longest: Double = 3600,
-                sharesRoom: Bool = true, free: @escaping @Sendable (URL, Bool) -> Int64 = PhotosCopies.free, beforeDisk: @escaping @Sendable () -> Void = {}) {
+                sharesRoom: Bool = true, free: @escaping @Sendable (URL, Bool) -> Int64 = PhotosCopies.free, beforeDisk: @escaping @Sendable () -> Void = {},
+                list: @escaping @Sendable (URL) throws -> [URL] = { try FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) }) {
         (self.folder, self.most, self.spare, self.patience, self.longest) = (folder.standardizedFileURL, most, spare, patience, longest)
-        (self.sharesRoom, self.beforeDisk, self.free) = (sharesRoom, beforeDisk, free)
+        (self.sharesRoom, self.beforeDisk, self.free, self.list) = (sharesRoom, beforeDisk, free, list)
     }
 
     deinit { for hold in held.values { Self.release(hold) } }
@@ -284,7 +287,7 @@ public final class PhotosCopies: @unchecked Sendable {
     }
 
     /// The names of all copies that are there, whoever has made them.
-    public func all() -> Set<String> { Set(inside(folder).flatMap(inside).map(\.lastPathComponent)) }
+    public func all() -> Set<String> { Set(((try? inside(folder)) ?? []).flatMap { (try? inside($0)) ?? [] }.map(\.lastPathComponent)) }
 
     /// The names of the copies that this one has made up to now, for `tidy`.
     public var made: Set<String> { names.withLock { $0 } }
@@ -301,32 +304,36 @@ public final class PhotosCopies: @unchecked Sendable {
         }
     }
 
-    /// Only what has a name that this app would give it is its own to delete.
-    private func inside(_ place: URL) -> [URL] {
-        ((try? FileManager.default.contentsOfDirectory(at: place, includingPropertiesForKeys: nil)) ?? []).filter { UUID(uuidString: $0.lastPathComponent) != nil }
+    /// Only what has a name that this app would give it is its own to delete. An error is not the same as nothing.
+    private func inside(_ place: URL) throws -> [URL] {
+        try list(place).filter { UUID(uuidString: $0.lastPathComponent) != nil }
     }
 
     /// Deletes all but those that are `needed`, as far as they are not in the folder of another open copy of the app. That is asked
     /// for each folder once it is certain that its app is closed, because an app writes its work before it closes. Nil if it cannot
     /// be found out. Then nothing goes. Whoever does this `elsewhere` says what was `made` when it was asked for: anything newer may
-    /// not have got into any work yet, and stays.
+    /// not have got into any work yet, and stays. A folder that cannot be looked into stays as it is, and so does the hold on it.
     public func tidy(made before: Set<String>? = nil, _ needed: () -> Needed?) {
         let files = FileManager.default, before = before ?? made
         func isNew(_ name: String) -> Bool { !before.contains(name) && made.contains(name) }
         lock.withLock {
-            for place in inside(folder) {
+            for place in (try? inside(folder)) ?? [] {
                 let name = place.lastPathComponent
                 guard let hold = held[name] ?? Self.hold(place) else { continue }
-                let needed = needed()
-                if let needed { for copy in inside(place) where !needed.contains(copy.lastPathComponent) && !isNew(copy.lastPathComponent) { try? files.removeItem(at: copy) } }
-                let left = inside(place)
-                if name == own?.lastPathComponent || needed == nil && held[name] != nil || left.contains(where: { needed?.here.contains($0.lastPathComponent) == true }) {
-                    held[name] = hold // its work goes on here
-                } else {
-                    // Whoever opens that work again looks after it.
-                    if left.isEmpty { try? files.removeItem(at: place) }
-                    held[name] = nil
-                    Self.release(hold)
+                do {
+                    let needed = needed()
+                    if let needed { for copy in try inside(place) where !needed.contains(copy.lastPathComponent) && !isNew(copy.lastPathComponent) { try? files.removeItem(at: copy) } }
+                    let left = try inside(place)
+                    if name == own?.lastPathComponent || needed == nil && held[name] != nil || left.contains(where: { needed?.here.contains($0.lastPathComponent) == true }) {
+                        held[name] = hold // its work goes on here
+                    } else {
+                        // Whoever opens that work again looks after it. This only takes a folder with nothing at all in it.
+                        if left.isEmpty, Self.isStill(hold, at: place) { rmdir(place.path) }
+                        held[name] = nil
+                        Self.release(hold)
+                    }
+                } catch {
+                    if held[name] == nil { Self.release(hold) }
                 }
             }
         }
@@ -352,6 +359,12 @@ public final class PhotosCopies: @unchecked Sendable {
     private static func hold(_ folder: URL) -> Int32? {
         let hold = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_EXLOCK | O_NONBLOCK)
         return hold < 0 ? nil : hold
+    }
+
+    /// Whether the folder that is held is the one that is there.
+    private static func isStill(_ hold: Int32, at place: URL) -> Bool {
+        var one = stat(), other = stat()
+        return fstat(hold, &one) == 0 && lstat(place.path, &other) == 0 && one.st_dev == other.st_dev && one.st_ino == other.st_ino
     }
 
     private static func release(_ hold: Int32) {
