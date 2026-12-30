@@ -42,13 +42,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This lets the app open photos and videos and save your video on your Desktop."
+            "value" : "This lets the app open photos, videos and songs and save your video on your Desktop."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Để mở ảnh, video và lưu video trên màn hình nền."
+            "value" : "Để mở ảnh, video, nhạc và lưu video trên màn hình nền."
           }
         }
       }
@@ -59,13 +59,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This lets the app open photos and videos and save your video in your Documents."
+            "value" : "This lets the app open photos, videos and songs and save your video in your Documents."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Để mở ảnh, video và lưu video trong thư mục Tài liệu."
+            "value" : "Để mở ảnh, video, nhạc và lưu video trong thư mục Tài liệu."
           }
         }
       }
@@ -76,13 +76,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This lets the app open photos and videos and save your video in your Downloads."
+            "value" : "This lets the app open photos, videos and songs and save your video in your Downloads."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Để mở ảnh, video và lưu video trong thư mục Tải về."
+            "value" : "Để mở ảnh, video, nhạc và lưu video trong thư mục Tải về."
           }
         }
       }
@@ -93,13 +93,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This lets the app open photos and videos and save your video on this shared folder."
+            "value" : "This lets the app open photos, videos and songs and save your video on this shared folder."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Để mở ảnh, video và lưu video trong thư mục dùng chung này."
+            "value" : "Để mở ảnh, video, nhạc và lưu video trong thư mục dùng chung này."
           }
         }
       }
@@ -110,13 +110,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This lets the app open photos and videos and save your video on this drive."
+            "value" : "This lets the app open photos, videos and songs and save your video on this drive."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Để mở ảnh, video và lưu video trên ổ này."
+            "value" : "Để mở ảnh, video, nhạc và lưu video trên ổ này."
           }
         }
       }

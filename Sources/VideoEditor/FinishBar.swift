@@ -5,32 +5,31 @@ import SwiftUI
 /// Next to the name of the part on screen, what the app adds to the photos and videos. Each button says how it is now, and all
 /// of it is fine as it is.
 struct FinishBar: View {
-    private enum Sheet: Identifiable { case look, words; var id: Self { self } }
-
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
-    @State private var sheet: Sheet?
     let part: Text
 
     var body: some View {
+        @Bindable var model = model
         // Above the video, where they take no room from it.
         ViewThatFits(in: .horizontal) {
             row(Text("Look: \(Text(model.look.backdrop.name))"), letters: 24, Text("Title or Closing Words"))
             row(Text(model.look.backdrop.name), letters: 14, Text("Add Words"))
+            row(Text(model.look.backdrop.shortName), letters: 8, Text("Words"))
         }
-        .onChange(of: sheet != nil) { model.isFinishing = sheet != nil }
         // The preview shows what was changed once it is seen again, not while the sheet lies over it.
-        .sheet(item: $sheet, onDismiss: model.watchAgain) { sheet in
+        .sheet(item: $model.finishing, onDismiss: model.watchAgain) { sheet in
             switch sheet {
+            case .music: MusicSheet()
             case .look: LookSheet()
             case .words: WordsSheet()
             }
         }
     }
 
-    private func open(_ next: Sheet) {
+    private func open(_ next: AppModel.Finishing) {
         model.player.pause()
-        sheet = next
+        model.finishing = next
     }
 
     /// `letters` is how much of the words there is room for, and `invitation` what stands there without any.
@@ -38,6 +37,8 @@ struct FinishBar: View {
         HStack(spacing: 12) {
             PartName(part: part).frame(minWidth: 0, idealWidth: 340 * scale, maxWidth: .infinity)
             Group {
+                Button { open(.music) } label: { Label { music(letters) } icon: { Image(systemName: "music.note") } }
+                    .accessibilityLabel(model.music.map { Text("Music: “\($0.name)”") } ?? Text("Add Music"))
                 Button { open(.look) } label: { Label { look } icon: { Image(systemName: "photo.artframe") } }
                     .accessibilityLabel(Text("Look: \(Text(model.look.backdrop.name))"))
                 Button { open(.words) } label: { Label { words(letters) ?? invitation } icon: { Image(systemName: "textformat") } }
@@ -47,10 +48,19 @@ struct FinishBar: View {
         }
     }
 
+    private func short(_ text: String, _ letters: Int) -> String {
+        text.count > letters ? text.prefix(letters - 2).trimmingCharacters(in: .whitespaces) + "…" : text
+    }
+
+    /// The sign beside it says what it is when there is little room.
+    private func music(_ letters: Int) -> Text {
+        guard let name = model.music?.name else { return Text("Add Music") }
+        return letters < 20 ? Text(verbatim: "“\(short(name, letters))”") : Text("Music: “\(short(name, letters))”")
+    }
+
     private func words(_ letters: Int) -> Text? {
-        func short(_ text: String) -> String { text.count > letters ? text.prefix(letters - 2).trimmingCharacters(in: .whitespaces) + "…" : text }
-        if !model.look.title.isEmpty { return Text("Title: “\(short(model.look.title))”") }
-        if !model.look.note.isEmpty { return Text("Closing words: “\(short(model.look.note))”") }
+        if !model.look.title.isEmpty { return letters < 10 ? Text(verbatim: "“\(short(model.look.title, letters))”") : Text("Title: “\(short(model.look.title, letters))”") }
+        if !model.look.note.isEmpty { return letters < 10 ? Text(verbatim: "“\(short(model.look.note, letters))”") : Text("Closing words: “\(short(model.look.note, letters))”") }
         return nil
     }
 }
@@ -86,7 +96,7 @@ extension Look.Backdrop {
 
 /// A sheet as wide as a question, that scrolls if the window is too low for it. The buttons stay in sight. `content` is told
 /// whether there is so little room that everything has to be closer together.
-private struct Finish<Content: View, Buttons: View>: View {
+struct Finish<Content: View, Buttons: View>: View {
     @Environment(\.textScale) private var scale
     @State private var height: CGFloat = 0
     let title: LocalizedStringKey

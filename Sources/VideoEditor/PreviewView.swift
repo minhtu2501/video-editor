@@ -11,7 +11,7 @@ struct PreviewView: View {
         VStack(spacing: 0) {
             Fitting {
                 VStack(spacing: gap) {
-                    if player.hasFailed { PartName(part: Text(verbatim: " ")) } else { FinishBar(part: part ?? Text(verbatim: " ")) }
+                    if case .failed = player.state { PartName(part: Text(verbatim: " ")) } else { FinishBar(part: part ?? Text(verbatim: " ")) }
                     PlayerScreen(loadingMessage: "Getting your video ready to watch…")
                     if !player.hasFailed { // then they would do nothing, and what went wrong needs the room
                         SeekBar(duration: player.duration, part: part) { width in

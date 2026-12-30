@@ -104,6 +104,23 @@
         }
       }
     },
+    "Add Music" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Music"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thêm nhạc"
+          }
+        }
+      }
+    },
     "Add Words" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -308,6 +325,23 @@
         }
       }
     },
+    "Built-in Music" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in Music"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhạc có sẵn"
+          }
+        }
+      }
+    },
     "Carry On" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -376,6 +410,23 @@
         }
       }
     },
+    "Choose Another Song…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Another Song…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn bài khác…"
+          }
+        }
+      }
+    },
     "Choose It Again" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -389,6 +440,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chọn lại"
+          }
+        }
+      }
+    },
+    "Choose Music" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Music"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn nhạc"
           }
         }
       }
@@ -423,6 +491,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chọn ảnh và video…"
+          }
+        }
+      }
+    },
+    "Choose a Song…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a Song…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn bài nhạc…"
+          }
+        }
+      }
+    },
+    "Choose a song saved on your Mac. Songs from Apple Music and similar apps usually cannot be added." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a song saved on your Mac. Songs from Apple Music and similar apps usually cannot be added."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy chọn một bài nhạc đã lưu trong máy. Nhạc trong Apple Music và các ứng dụng nghe nhạc tương tự thường không ghép vào video được."
+          }
+        }
+      }
+    },
+    "Choose a song." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a song."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy chọn một bài nhạc."
           }
         }
       }
@@ -508,6 +627,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hãy chọn thư mục để lưu video."
+          }
+        }
+      }
+    },
+    "Choose the song again, choose another one, or go on without music. Everything else is as you left it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the song again, choose another one, or go on without music. Everything else is as you left it."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy chọn lại bài nhạc, chọn bài khác, hoặc làm tiếp mà không có nhạc. Những thứ khác vẫn còn nguyên."
           }
         }
       }
@@ -903,6 +1039,23 @@
         }
       }
     },
+    "From This Mac" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From This Mac"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhạc trong máy"
+          }
+        }
+      }
+    },
     "Gentle movement in photos" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -950,6 +1103,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quay lại sửa"
+          }
+        }
+      }
+    },
+    "Go Back and Change the Music" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go Back and Change the Music"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quay lại đổi nhạc"
           }
         }
       }
@@ -1069,6 +1239,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nếu đóng bây giờ thì chưa có video hoàn chỉnh. Những gì đã chọn được giữ lại cho lần sau."
+          }
+        }
+      }
+    },
+    "In Your Video" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Your Video"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang dùng"
           }
         }
       }
@@ -1294,6 +1481,57 @@
         }
       }
     },
+    "Listen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listen"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nghe thử"
+          }
+        }
+      }
+    },
+    "Listen to “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listen to “%@”"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nghe thử “%@”"
+          }
+        }
+      }
+    },
+    "Listening to the song first…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listening to the song first…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang nghe thử bài nhạc…"
+          }
+        }
+      }
+    },
     "Longer" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1464,6 +1702,40 @@
         }
       }
     },
+    "Music for your video" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Music for your video"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhạc nền cho video"
+          }
+        }
+      }
+    },
+    "Music: “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Music: “%@”"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhạc nền: “%@”"
+          }
+        }
+      }
+    },
     "My Video" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1528,6 +1800,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Video tiếp theo"
+          }
+        }
+      }
+    },
+    "No Music" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Music"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không dùng nhạc"
           }
         }
       }
@@ -2790,6 +3079,23 @@
         }
       }
     },
+    "Stop" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dừng"
+          }
+        }
+      }
+    },
     "Stop Keeping Here" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2892,6 +3198,40 @@
         }
       }
     },
+    "The music plays softly under the whole video, and more softly while your videos have sound of their own." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The music plays softly under the whole video, and more softly while your videos have sound of their own."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhạc phát nhè nhẹ suốt video, và tự nhỏ hơn nữa ở những đoạn video có tiếng."
+          }
+        }
+      }
+    },
+    "The song is no longer where it was. It may have been moved or deleted." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The song is no longer where it was. It may have been moved or deleted."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không tìm thấy bài nhạc này nữa. Có thể đã được chuyển đi hoặc bị xóa."
+          }
+        }
+      }
+    },
     "The update did not finish. Please ask someone to install the app again. Your earlier version is not lost." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2977,6 +3317,23 @@
         }
       }
     },
+    "There is no built-in music yet. You can use a song of your own from this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no built-in music yet. You can use a song of your own from this Mac."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiện chưa có nhạc có sẵn. Bạn có thể dùng bài nhạc của mình trong máy."
+          }
+        }
+      }
+    },
     "There is not enough free space. Empty the Trash or choose another folder." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3045,6 +3402,23 @@
         }
       }
     },
+    "This Mac does not let the app open this song." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac does not let the app open this song."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy Mac này không cho ứng dụng mở bài nhạc này."
+          }
+        }
+      }
+    },
     "This Mac is set to show less movement, so this is off at first. You can still turn it on." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3079,6 +3453,23 @@
         }
       }
     },
+    "This is not the same song as before. It is only used if you choose it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is not the same song as before. It is only used if you choose it again."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đây không còn là bài nhạc lúc trước. Ứng dụng chỉ dùng bài này nếu bạn chọn lại."
+          }
+        }
+      }
+    },
     "This is not the same video as before. All of it is kept now, so please pick the parts once more." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3092,6 +3483,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Đây không còn là video lúc trước. Hiện cả video được giữ lại, hãy chọn lại những đoạn muốn giữ."
+          }
+        }
+      }
+    },
+    "This is only a short sound, not a whole song. Please choose another song." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is only a short sound, not a whole song. Please choose another song."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đây chỉ là một đoạn âm thanh ngắn, không phải cả bài nhạc. Hãy chọn bài khác."
           }
         }
       }
@@ -3160,6 +3568,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ảnh hoặc video này chưa có trên máy Mac, vẫn còn ở trên mạng. Hãy mở thư mục chứa ảnh hoặc video đó, rồi bấm vào hình đám mây cạnh tên để tải về."
+          }
+        }
+      }
+    },
+    "This song cannot be used. The file may be damaged, or of a kind that does not work here yet. Please choose another song." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This song cannot be used. The file may be damaged, or of a kind that does not work here yet. Please choose another song."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không dùng được bài nhạc này. Có thể tệp đã bị hỏng, hoặc loại nhạc này hiện chưa dùng được. Hãy chọn bài khác."
+          }
+        }
+      }
+    },
+    "This song is not on this Mac yet. It is still stored online. Open its folder in Finder, then click the cloud next to its name to download it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This song is not on this Mac yet. It is still stored online. Open its folder in Finder, then click the cloud next to its name to download it."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bài nhạc này chưa có trên máy Mac, vẫn còn ở trên mạng. Hãy mở thư mục chứa bài nhạc đó, rồi bấm vào hình đám mây cạnh tên để tải về."
+          }
+        }
+      }
+    },
+    "This song is protected by a music app, so it cannot be added to a video. Please choose another song." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This song is protected by a music app, so it cannot be added to a video. Please choose another song."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bài nhạc này được ứng dụng nghe nhạc bảo vệ nên không ghép vào video được. Hãy chọn bài khác."
           }
         }
       }
@@ -3402,6 +3861,40 @@
         }
       }
     },
+    "Use This Song" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use This Song"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng bài này"
+          }
+        }
+      }
+    },
+    "Use “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use “%@”"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng “%@”"
+          }
+        }
+      }
+    },
     "Video" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3572,6 +4065,23 @@
         }
       }
     },
+    "Words" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Words"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chữ"
+          }
+        }
+      }
+    },
     "Words at the end" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3640,6 +4150,23 @@
         }
       }
     },
+    "Your own songs are fine for sending to family. If you post the video on Facebook or YouTube, they may turn off the sound of well-known songs." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your own songs are fine for sending to family. If you post the video on Facebook or YouTube, they may turn off the sound of well-known songs."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhạc của bạn dùng để gửi cho người nhà thì không sao. Nếu đăng video lên Facebook hoặc YouTube, những bài nổi tiếng có thể bị tắt tiếng."
+          }
+        }
+      }
+    },
     "Your video could not be saved." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3653,6 +4180,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chưa lưu được video."
+          }
+        }
+      }
+    },
+    "Your video has no music." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your video has no music."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video không có nhạc."
           }
         }
       }
@@ -3738,6 +4282,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "và %lld mục nữa"
+          }
+        }
+      }
+    },
+    "“%@” is the music of your video now." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is the music of your video now."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” giờ là nhạc nền của video."
           }
         }
       }

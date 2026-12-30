@@ -7,10 +7,19 @@ import SwiftUI
 /// Plays assembled clips and always knows where it is, in clip time.
 @MainActor @Observable
 final class PlayerModel {
-    enum State: Equatable { case loading, ready, failed(ClipProblem) }
+    enum State: Equatable {
+        case loading, ready, failed(ClipProblem)
+        /// Everything else is fine, so this is put right on the same screen.
+        case needsSong(SongProblem)
+    }
 
     private(set) var state = State.loading
-    var hasFailed: Bool { if case .failed = state { true } else { false } }
+    var hasFailed: Bool {
+        switch state {
+        case .failed, .needsSong: true
+        case .loading, .ready: false
+        }
+    }
     private(set) var isPlaying = false
     private(set) var time = CMTime.zero
     private(set) var duration = CMTime.zero
@@ -91,7 +100,7 @@ final class PlayerModel {
             } catch {
                 // Whatever went wrong with a video the user has already left says nothing about this one.
                 guard !Task.isCancelled else { return }
-                state = .failed(error as? ClipProblem ?? .unreadable)
+                state = if let problem = error as? SongProblem { .needsSong(problem) } else { .failed(error as? ClipProblem ?? .unreadable) }
             }
         }
     }
@@ -303,6 +312,22 @@ struct PlayerScreen: View {
                     Text("Go back to the list to put it right. Your other choices are still here.")
                         .textStyle(.body).multilineTextAlignment(.center)
                     Button("Back to the List") { model.show(.choose) }.buttonStyle(.big(.primary))
+                }
+                .padding(32)
+                .environment(\.colorScheme, .dark)
+            case .needsSong(let problem):
+                VStack(spacing: 16) {
+                    Warning(text: Text(problem.message))
+                    Text("Choose the song again, choose another one, or go on without music. Everything else is as you left it.")
+                        .textStyle(.body).multilineTextAlignment(.center)
+                    Flow {
+                        Button("Choose Music") { model.finishing = .music }.buttonStyle(.big(.primary))
+                        Button("No Music") {
+                            model.use(nil)
+                            model.watchAgain()
+                        }
+                        .buttonStyle(.big())
+                    }
                 }
                 .padding(32)
                 .environment(\.colorScheme, .dark)

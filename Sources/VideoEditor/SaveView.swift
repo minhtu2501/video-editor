@@ -112,9 +112,13 @@ struct SaveView: View {
         Text("Your video could not be saved.").textStyle(.title)
         Warning(text: Text(reason(for: error)))
         Text("Everything you chose is still here.").textStyle(.body)
+        // Trying again would only fail again.
         if error is ClipProblem {
-            // Trying again would only fail again.
             Button { model.goBackAndChange() } label: { Label("Back to the List", systemImage: "square.grid.2x2") }
+                .buttonStyle(.big(.primary))
+                .keyboardShortcut(.defaultAction)
+        } else if error is SongProblem {
+            Button { model.goBackAndChange() } label: { Label("Go Back and Change the Music", systemImage: "music.note") }
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)
         } else {
@@ -134,8 +138,10 @@ struct SaveView: View {
         }
     }
 
-    private func reason(for error: any Error) -> LocalizedStringKey {
+    private func reason(for error: any Error) -> LocalizedStringResource {
         switch error {
+        case let problem as SongProblem:
+            problem.message
         case SaveProblem.unsafeFolder:
             "The video cannot be saved straight to this place, for example a USB stick. Save it in Movies first, then copy it over."
         case SaveProblem.noSpace:

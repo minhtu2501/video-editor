@@ -246,16 +246,74 @@ final class AppModel {
 
     var look: Look { session.plan.look }
 
-    /// While one of the sheets for it is open. The menus have to wait for that.
-    var isFinishing = false
+    enum Finishing: Identifiable { case music, look, words; var id: Self { self } }
+    /// Which of the sheets for it is open. The menus have to wait for that.
+    var finishing: Finishing?
+    var isFinishing: Bool { finishing != nil }
 
     /// The preview shows it as soon as it is seen again, see `watchAgain`.
     func changeLook(_ body: (inout Look) -> Void) { session.change { body(&$0.look) } }
 
     /// After something about the look has changed, or was looked at and left alone. Stays about where it was.
     func watchAgain() {
-        guard step == .preview, player.plan != session.plan else { return }
+        guard step == .preview, player.plan != session.plan || player.hasFailed else { return }
         player.load(session.plan, at: player.time)
+    }
+
+    // MARK: Music
+
+    var music: Music? { session.plan.music }
+    /// The last song of the user's own, so that they can come back to it.
+    private(set) var ownSong: Music?
+    private(set) var isOpeningSong = false
+    /// Why the song that was chosen just now cannot be used.
+    var songProblem: SongProblem?
+    let listening = ListeningModel()
+
+    /// Nil for no music.
+    func use(_ music: Music?) { session.change { $0.music = music } }
+
+    func chooseSong() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.message = String(localized: "Choose a song.")
+        panel.prompt = String(localized: "Choose")
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { await self.openSong(url) }
+        }
+    }
+
+    /// Whoever has just picked out a song wants it, so it is used at once.
+    func openSong(_ url: URL) async {
+        guard !updates.isBusy, !isOpeningSong else { return }
+        listening.stop()
+        songProblem = nil
+        isOpeningSong = true
+        defer { isOpeningSong = false }
+        do throws(SongProblem) {
+            let found = try await Music(at: url)
+            // Meanwhile the user may have begun another video.
+            guard !clips.isEmpty else { return }
+            ownSong = found
+            if music?.isSame(as: found) == true { session.update(found) } else { use(found) }
+            announce(String(localized: "“\(url.friendlyName)” is the music of your video now."))
+        } catch {
+            songProblem = error
+            announce(String(localized: error.message))
+        }
+        if !isFinishing { watchAgain() }
+    }
+
+    func listen(to song: Music) {
+        player.pause()
+        do { try listening.toggle(song) } catch { songProblem = error }
+    }
+
+    /// The file may be back in its place.
+    func lookForSong() {
+        guard step == .preview, !isFinishing, case .needsSong = player.state else { return }
+        watchAgain()
     }
 
     /// Only back to what is done already. Going on is what the large button of each screen is for.
@@ -266,6 +324,10 @@ final class AppModel {
     /// Only the list can put that right.
     private var hasFileStoppedSaving: Bool {
         if step == .save, case .failed(let error) = saving { error is ClipProblem } else { false }
+    }
+    /// That is put right where the music is chosen.
+    private var hasSongStoppedSaving: Bool {
+        if step == .save, case .failed(let error) = saving { error is SongProblem } else { false }
     }
 
     func goBack(to earlier: Step) { if canGoBack(to: earlier) { show(earlier) } }
@@ -297,7 +359,7 @@ final class AppModel {
     }
 
     func goBackAndChange() {
-        show(videos.isEmpty || hasFileStoppedSaving ? .choose : .pick)
+        show(hasSongStoppedSaving ? .preview : videos.isEmpty || hasFileStoppedSaving ? .choose : .pick)
     }
 
     func startNewVideo() {
@@ -306,6 +368,7 @@ final class AppModel {
         saving = nil
         folder = .moviesDirectory
         typedName = nil
+        ownSong = nil
         show(.choose)
     }
 
@@ -329,6 +392,7 @@ final class AppModel {
         workOfLastTime = nil
         typedName = unfinished?.name
         session = EditSession(plan)
+        if plan.music?.isOwn == true { ownSong = plan.music }
         isAboutLastTime = true
         rejections = await reopen(plan.clips)
     }

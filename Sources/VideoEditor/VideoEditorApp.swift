@@ -33,7 +33,10 @@ struct VideoEditorApp: App {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     textScale = TextScale.current // may have been changed meanwhile
-                    Task { await model.lookForFiles() }
+                    Task {
+                        await model.lookForFiles()
+                        model.lookForSong()
+                    }
                 }
                 .task { await model.updates.check() }
         }
@@ -58,7 +61,7 @@ struct VideoEditorApp: App {
             CommandMenu("Video") {
                 Button("Play or Pause") { model.player.togglePlaying() }
                     .keyboardShortcut("p")
-                    .disabled(![.pick, .preview].contains(model.step) || model.player.state != .ready)
+                    .disabled(![.pick, .preview].contains(model.step) || model.player.state != .ready || model.isFinishing)
                 Button("Keep From Here") { model.keepFromHere() }
                     .keyboardShortcut("k")
                     .disabled(model.step != .pick || !model.canKeepFromHere)
