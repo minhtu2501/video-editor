@@ -1,0 +1,69 @@
+@preconcurrency import AVFoundation
+
+/// The tracks of an assembly. One for pictures and one for sound are enough as long as each part ends where the next one
+/// begins. While one turns into the other, both are needed at once, so there the parts change to a second pair and back.
+final class Lanes {
+    private let composition = AVMutableComposition()
+    private var video: [AVMutableCompositionTrack?] = [nil, nil], audio: [AVMutableCompositionTrack?] = [nil, nil]
+    private var lane = 0
+    private var blank: (asset: AVURLAsset, track: AVAssetTrack)?
+    /// When the sound of a lane becomes louder or quieter, in the order it happens.
+    private var ramps: [[(range: CMTimeRange, isRising: Bool)]] = [[], []]
+
+    init() throws { _ = try track(.video) }
+
+    /// What comes next goes to the other pair.
+    func change() { lane = 1 - lane }
+
+    private func track(_ type: AVMediaType) throws -> AVMutableCompositionTrack {
+        if let found = type == .video ? video[lane] : audio[lane] { return found }
+        guard let new = composition.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw ClipProblem.unreadable }
+        if type == .video { video[lane] = new } else { audio[lane] = new }
+        return new
+    }
+
+    func show(_ range: CMTimeRange, of source: AVAssetTrack, at time: CMTime) throws -> AVCompositionTrack {
+        let track = try track(.video)
+        try track.insertTimeRange(range, of: source, at: time)
+        return track
+    }
+
+    func play(_ range: CMTimeRange, of source: AVAssetTrack, at time: CMTime) throws {
+        try track(.audio).insertTimeRange(range, of: source, at: time)
+    }
+
+    /// Takes up the time for something that is not a video.
+    func fill(_ range: CMTimeRange) async throws {
+        let blank = if let blank { blank } else { try await BlankMovie.track() }
+        self.blank = blank
+        _ = try show(CMTimeRange(start: .zero, duration: range.duration), of: blank.track, at: range.start)
+    }
+
+    /// The sound that begins in `range` becomes louder in it, and the one from before quieter.
+    func soften(_ range: CMTimeRange) {
+        guard range.duration > .zero else { return }
+        ramps[1 - lane].append((range, false))
+        ramps[lane].append((range, true))
+    }
+
+    func finished() throws -> AVComposition {
+        for track in video { try track?.labelAsOrdinaryColors() }
+        return composition
+    }
+
+    func audioMix(opening: CMTimeRange, closing: CMTimeRange) -> AVAudioMix? {
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = audio.enumerated().compactMap { index, track in
+            var ramps = ramps[index]
+            if opening.duration > .zero { ramps.insert((opening, true), at: 0) }
+            if closing.duration > .zero { ramps.append((closing, false)) }
+            guard let track, !ramps.isEmpty else { return nil }
+            let volume = AVMutableAudioMixInputParameters(track: track)
+            for ramp in ramps {
+                volume.setVolumeRamp(fromStartVolume: ramp.isRising ? 0 : 1, toEndVolume: ramp.isRising ? 1 : 0, timeRange: ramp.range)
+            }
+            return volume
+        }
+        return mix.inputParameters.isEmpty ? nil : mix
+    }
+}

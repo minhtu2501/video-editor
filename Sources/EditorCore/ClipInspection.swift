@@ -20,7 +20,7 @@ extension Clip {
             throw error as? ClipProblem ?? .unreadable
         }
         self.init(media: .video(url), duration: source.end - source.origin, pictureStarts: pictureStarts,
-                  taken: await source.taken, file: file)
+                  taken: await source.taken, file: file, hasSound: source.audio != nil)
     }
 
     /// Whether nothing has happened to the file since it was opened. Does not open it.

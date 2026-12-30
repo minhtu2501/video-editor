@@ -141,8 +141,24 @@ import Testing
                                            clip(.pq), clip(.ordinary, size: CGSize(width: 360, height: 640), turns: 3),
                                            Clip(at: Fixture(size: CGSize(width: 1200, height: 900), showsStripes: true).writePhoto(in: folder)),
                                            Clip(at: Fixture(size: CGSize(width: 1600, height: 900), turns: 2, showsStripes: true).writePhoto(in: folder))])
+        try await compare(assembly, count: 348, at: [0, 11, 12, 13, 24, 30, 36, 47, 48, 120, 197, 198, 340, 3])
+    }
+
+    /// Words, backdrops, fades and photos that move. The pictures are those before, in and after each fade.
+    @MainActor @Test(arguments: [Look.Backdrop.soft, .cream]) func previewShowsWhatIsSavedWithTheWholeLook(backdrop: Look.Backdrop) async throws {
+        var plan = EditPlan(clips: [try await clip(.hlg, size: CGSize(width: 360, height: 640), turns: 1), try await clip(.ordinary)])
+        plan.clips.append(try await Clip(at: Fixture(size: CGSize(width: 900, height: 1200), showsStripes: true).writePhoto(in: folder)))
+        for index in 0..<2 { plan.clips[index].duration = CMTime(value: 12, timescale: 30) } // too short to fade, so they just appear
+        plan.clips.insert(try await Clip(at: Fixture(size: CGSize(width: 360, height: 640), turns: 3, frames: 60, codec: .hevc, light: .hlg, showsStripes: true).write(in: folder)), at: 2)
+        plan.look.backdrop = backdrop
+        (plan.look.title, plan.look.note) = ("Mừng thọ bà", "Hẹn gặp lại")
+        // 105 of title, 12 and 12, then 60 and 150 that share 15, and 105 of note that share 15 more.
+        try await compare(Assembly(plan), count: 414, at: [0, 7, 14, 15, 104, 105, 116, 117, 128, 129, 173, 174, 175, 181, 187, 188, 189, 250, 308, 309, 316, 323, 324, 383, 384, 400, 412, 413, 180])
+    }
+
+    @MainActor private func compare(_ assembly: Assembly, count: Int, at indices: [Int]) async throws {
         let saved = try await pictures(of: save(assembly))
-        #expect(saved.count == 348)
+        #expect(saved.count == count)
 
         let item = AVPlayerItem(asset: assembly.composition)
         item.videoComposition = assembly.videoComposition
@@ -151,15 +167,15 @@ import Testing
         let player = AVPlayer(playerItem: item)
         let deadline = ContinuousClock.now + .seconds(20)
         while item.status == .unknown, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
-        for index in [0, 11, 12, 13, 24, 30, 36, 47, 48, 120, 197, 198, 340, 3] {
+        for index in indices {
             let time = CMTime(value: CMTimeValue(index), timescale: 30)
             _ = await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
             while !output.hasNewPixelBuffer(forItemTime: time), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
             let shown = try #require(output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil), "at \(index)")
-            #expect(CVPixelBufferGetWidth(shown) == 1920 && CVPixelBufferGetHeight(shown) == 1080)
+            #expect(CVPixelBufferGetWidth(shown) == Int(assembly.pictureSize.width) && CVPixelBufferGetHeight(shown) == Int(assembly.pictureSize.height))
             // Off the lines between stripes, where compression alone makes a difference.
-            for x in stride(from: 40.0, to: 1920, by: 80) {
-                for y in [20.0, 300, 540, 1060] {
+            for x in stride(from: 40.0, to: assembly.pictureSize.width, by: 80) {
+                for y in [20.0, 300, 540, 1060, assembly.pictureSize.height - 20] {
                     let (one, other) = (color(of: shown, x: x, y: y), color(of: saved[index], x: x, y: y))
                     #expect(distance(one, other) <= 6, "at \(index), \(x), \(y): \(one) and \(other)")
                 }

@@ -47,7 +47,7 @@ final class AppModel {
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// The tests put one in its place that gets stuck.
-    @ObservationIgnored var saver: @Sendable ([Clip], MovieSaver.Destination, @escaping @Sendable (MovieSaver.Progress) -> Void) async throws -> SavedVideo =
+    @ObservationIgnored var saver: @Sendable (EditPlan, MovieSaver.Destination, @escaping @Sendable (MovieSaver.Progress) -> Void) async throws -> SavedVideo =
         { try await MovieSaver.save($0, to: $1, progress: $2) }
     /// What the user had decided when the last video was saved, its name included.
     private var saved: (plan: EditPlan, name: String?)?
@@ -208,7 +208,7 @@ final class AppModel {
         case .choose: Task { await lookForFiles() }
         case .save: break
         case .pick: showClip(currentIndex.map { videos[$0].id } ?? videos[0].id)
-        case .preview: player.load(clips)
+        case .preview: player.load(session.plan)
         }
     }
 
@@ -432,7 +432,7 @@ final class AppModel {
             let listening = Task { for await progress in news where !Task.isCancelled { show(progress) } }
             defer { listening.cancel() }
             do {
-                let video = try await saver(plan.clips, destination) { tell.yield($0) }
+                let video = try await saver(plan, destination) { tell.yield($0) }
                 savedVideo = video
                 saved = (plan, name)
                 keepWork()

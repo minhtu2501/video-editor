@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreMedia
 import Foundation
 
 /// A video this app has just made, and what tells it from anything else that has its name later.
@@ -42,10 +43,13 @@ public struct SavedVideo: Equatable, Sendable {
     /// Whether this very file is still in its place, as it was saved.
     public var isThere: Bool { Identity(of: url) == file }
 
-    /// Its first picture. Never that of another video.
+    /// One of its pictures. Never one of another video.
     public func poster() async throws -> CGImage {
         guard isThere else { throw ClipProblem.missing }
-        let picture = try await Clip(media: .video(url), duration: .zero, pictureStarts: []).thumbnail()
+        // The very first ones may be dark still.
+        let clip = Clip(media: .video(url), duration: .zero, pictureStarts: []), later = CMTime(value: 1, timescale: 1)
+        let picture: CGImage
+        do { picture = try await clip.thumbnail(at: later) } catch { picture = try await clip.thumbnail() }
         guard isThere else { throw ClipProblem.missing }
         return picture
     }

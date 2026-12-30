@@ -8,35 +8,37 @@
 /// after the end mark gets in: when a part ends between two pictures, the rest of its last picture is silent.
 ///
 /// The result is upright when upright clips fill most of its time, and otherwise landscape. The other clips are
-/// shown whole, with black beside them.
+/// shown whole, with a backdrop beside them.
 public struct Assembly: @unchecked Sendable {
     public static let frameDuration = CMTime(value: 1, timescale: 30)
 
     public let composition: AVComposition
     public let videoComposition: AVVideoComposition
-    /// The kept parts in the order they are shown.
+    /// How loud everything is while one part turns into the next. Nil if nothing ever does.
+    public let audioMix: AVAudioMix?
+    /// The kept parts and cards in the order they are shown.
     public let pieces: [Piece]
-    let pictureSize: CGSize
+    public let pictureSize: CGSize
     /// What is on screen, one after the other without a gap.
-    let shots: [Shot]
+    let scenes: [Scene]
     /// How many pictures the result has.
     let pictureCount: Int
 
     public struct Piece: Equatable, Sendable {
-        public let clip: Clip.ID
-        /// In the joined video.
+        public enum Content: Equatable, Sendable { case title, note, part(Clip.ID) }
+        public let content: Content
+        /// In the joined video: the first moment at which nothing else is seen any more.
         public let start: CMTime
+        public var clip: Clip.ID? { if case .part(let id) = content { id } else { nil } }
     }
 
+    /// The clips by themselves, with nothing added. While parts are picked, every picture has to be where the clip has it.
+    public init(_ clips: [Clip], goingOn: () -> Void = {}) async throws { try await self.init(EditPlan(clips: clips, look: .plain), goingOn: goingOn) }
+
     /// `goingOn` is called before every clip that is looked at, because each may take a while.
-    public init(_ clips: [Clip], goingOn: () -> Void = {}) async throws {
-        let composition = AVMutableComposition()
-        guard let video = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
-        else { throw ClipProblem.unreadable }
-        var audio: AVMutableCompositionTrack?
-        var shots: [Shot] = []
-        var pieces: [Piece] = []
-        var pictureCount = 0
+    public init(_ plan: EditPlan, goingOn: () -> Void = {}) async throws {
+        let clips = plan.clips, look = plan.look, schedule = Schedule(plan)
+        let lanes = try Lanes()
 
         var sources: [Source] = []
         for clip in clips {
@@ -51,46 +53,66 @@ public struct Assembly: @unchecked Sendable {
         let pictureSize = Self.pictureSize(for: zip(clips, sources).map { clip, source in
             (source.pictureSize, clip.keptRanges.reduce(0) { $0 + Self.pictures(for: $1.duration) })
         })
-        let blank = clips.contains(where: \.isPhoto) ? try await BlankMovie.track() : nil
-
-        for (clip, source) in zip(clips, sources) {
+        /// The words, on what is next to them.
+        func card(_ text: String, nextTo clip: Clip, at time: CMTime) async throws -> Shot.Content {
+            goingOn()
+            // Should this one picture not come, there is a plain colour behind the words.
+            let neighbor = look.backdrop == .soft ? try? await clip.thumbnail(at: time) : nil
             try Task.checkCancellation()
-            let placement = source.turn.concatenating(Self.aspectFit(source.pictureSize, in: pictureSize))
-            for kept in clip.keptRanges {
-                let cursor = CMTimeMultiply(Self.frameDuration, multiplier: Int32(pictureCount))
-                let pictures = Self.pictures(for: kept.duration)
-                let duration = CMTimeMultiply(Self.frameDuration, multiplier: Int32(pictures))
-                func show(_ content: Shot.Content) {
-                    pieces.append(Piece(clip: clip.id, start: cursor))
-                    shots.append(Shot(timeRange: CMTimeRange(start: cursor, duration: duration), content: content, placement: placement))
-                    pictureCount += pictures
-                }
-                guard case .video(let source) = source else {
-                    if case .photo(let photo) = source, let blank {
-                        try video.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: blank.track, at: cursor)
-                        show(.photo(photo))
-                    }
-                    continue
-                }
-                let sourceRange = CMTimeRange(start: source.origin + kept.start, duration: min(kept.duration, duration))
-                try video.insertTimeRange(sourceRange, of: source.video, at: cursor)
-
-                // Wherever the clip has no sound, nothing is inserted and that stretch stays silent.
-                if let sound = source.audio {
-                    let wanted = Self.onSoundClock(sourceRange), audible = wanted.intersection(Self.onSoundClock(sound.range, isInside: true))
-                    if audible.duration > .zero {
-                        if audio == nil {
-                            audio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
-                        }
-                        try audio?.insertTimeRange(audible, of: sound.track, at: cursor + (audible.start - wanted.start))
-                    }
-                }
-
-                show(.video(video.trackID, source.colors))
-            }
+            return .card(Card(text: text, backdrop: look.backdrop, neighbor: neighbor, size: pictureSize))
         }
 
-        try video.labelAsOrdinaryColors()
+        var shots: [Shot] = []
+        var pieces: [Piece] = []
+        for entry in schedule.entries {
+            try Task.checkCancellation()
+            let range = Self.time(entry.first, entry.count)
+            // The next one begins before this one is over.
+            if entry.fade > 0 { lanes.change() }
+            let content: Shot.Content, piece: Piece.Content, placement: CGAffineTransform
+            var grows = false
+            switch entry.content {
+            case .title, .note:
+                piece = entry.content == .title ? .title : .note
+                content = entry.content == .title ? try await card(look.title, nextTo: clips[0], at: clips[0].keptRanges[0].start)
+                    : try await card(look.note, nextTo: clips[clips.count - 1], at: clips[clips.count - 1].lastKeptPicture)
+                placement = CGAffineTransform(scaleX: pictureSize.width, y: pictureSize.height)
+                try await lanes.fill(range)
+            case .part(let index, let kept):
+                let clip = clips[index], source = sources[index]
+                piece = .part(clip.id)
+                placement = source.turn.concatenating(Self.aspectFit(source.pictureSize, in: pictureSize))
+                switch source {
+                case .photo(let photo):
+                    try await lanes.fill(range)
+                    content = .photo(photo)
+                    grows = look.hasPhotoMotion
+                case .video(let source):
+                    let sourceRange = CMTimeRange(start: source.origin + kept.start, duration: min(kept.duration, range.duration))
+                    let track = try lanes.show(sourceRange, of: source.video, at: range.start)
+                    // Wherever the clip has no sound, nothing is inserted and that stretch stays silent.
+                    if !clip.isMuted, let sound = source.audio {
+                        let wanted = Self.onSoundClock(sourceRange), audible = wanted.intersection(Self.onSoundClock(sound.range, isInside: true))
+                        if audible.duration > .zero { try lanes.play(audible, of: sound.track, at: range.start + (audible.start - wanted.start)) }
+                    }
+                    content = .video(track.trackID, source.colors)
+                }
+            }
+            shots.append(Shot(timeRange: range, content: content, placement: placement, grows: grows))
+            pieces.append(Piece(content: piece, start: Self.time(entry.first + entry.fade, 0).start))
+            lanes.soften(Self.time(entry.first, entry.fade))
+        }
+
+        let opening = Self.time(0, schedule.opening), closing = Self.time(schedule.pictureCount - schedule.closing, schedule.closing)
+        var scenes: [Scene] = []
+        for (index, entry) in schedule.entries.enumerated() {
+            func add(_ range: CMTimeRange, _ shots: [Shot]) {
+                scenes.append(Scene(timeRange: range, shots: shots, backdrop: look.backdrop, opening: opening, closing: closing))
+            }
+            if entry.fade > 0 { add(Self.time(entry.first, entry.fade), [shots[index - 1], shots[index]]) }
+            let alone = entry.first + entry.fade, next = index + 1 < schedule.entries.count ? schedule.entries[index + 1].first : schedule.pictureCount
+            add(Self.time(alone, next - alone), [shots[index]])
+        }
 
         let videoComposition = AVMutableVideoComposition()
         videoComposition.customVideoCompositorClass = Composer.self
@@ -99,13 +121,19 @@ public struct Assembly: @unchecked Sendable {
         videoComposition.colorPrimaries = StoredColors.ordinary.primaries
         videoComposition.colorTransferFunction = StoredColors.ordinary.transfer
         videoComposition.colorYCbCrMatrix = StoredColors.ordinary.matrix
-        videoComposition.instructions = shots
+        videoComposition.instructions = scenes
         self.pictureSize = pictureSize
-        self.shots = shots
-        self.pictureCount = pictureCount
+        self.scenes = scenes
+        self.pictureCount = schedule.pictureCount
         self.pieces = pieces
-        self.composition = composition
+        composition = try lanes.finished()
+        audioMix = lanes.audioMix(opening: opening, closing: closing)
         self.videoComposition = videoComposition
+    }
+
+    /// A stretch of the result, given in pictures.
+    private static func time(_ first: Int, _ count: Int) -> CMTimeRange {
+        CMTimeRange(start: CMTimeMultiply(frameDuration, multiplier: Int32(first)), duration: CMTimeMultiply(frameDuration, multiplier: Int32(count)))
     }
 
     private enum Source {

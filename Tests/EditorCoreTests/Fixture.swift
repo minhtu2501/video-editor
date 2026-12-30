@@ -219,6 +219,11 @@ extension Clip {
     }
 }
 
+/// Most tests are about the clips themselves, with nothing added to them.
+extension EditPlan: ExpressibleByArrayLiteral {
+    public init(arrayLiteral clips: Clip...) { self.init(clips: clips, look: .plain) }
+}
+
 extension Fixture.Sound {
     /// Four channels go around the listener, as in the spatial sound of iPhones.
     private var layout: AVAudioChannelLayout {

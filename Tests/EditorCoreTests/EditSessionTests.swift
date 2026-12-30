@@ -298,11 +298,13 @@ struct EditSessionTests {
     @Test func thePlanKnowsItsLengthAndWhereToGoOnAfterRemoving() {
         var plan = EditPlan(clips: [clip(keeping: (1, 3), (5, 6)), makeClip("b"), Clip(photo: URL(filePath: "/tmp/c.jpg"))])
         let ids = plan.clips.map(\.id)
+        #expect(plan.duration == CMTime(value: 540 - 10 - 10 - 15, timescale: 30)) // what each two of them share
+        plan.look.hasFades = false
         #expect(plan.duration == seconds(18))
         #expect(ids.map(plan.neighbor) == [ids[1], ids[2], ids[1]])
         plan.clips.removeLast(2)
         #expect(plan.neighbor(of: ids[0]) == nil)
-        #expect(EditPlan().duration == .zero)
+        #expect(EditPlan(clips: []).duration == .zero)
     }
 
     @Test func clipsMoveUpAndDownAndStopAtTheEdges() {
@@ -386,10 +388,10 @@ struct EditSessionTests {
             #expect(session.canUndo)
             session.undo()
         }
-        #expect(session.plan == EditPlan())
+        #expect(session.plan == EditPlan(clips: []))
         #expect(!session.canUndo)
         session.undo()
-        #expect(session.plan == EditPlan())
+        #expect(session.plan == EditPlan(clips: []))
     }
 
     @Test func changesThatChangeNothingDoNotNeedUndo() {

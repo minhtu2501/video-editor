@@ -1,12 +1,21 @@
 import CoreMedia
 import Foundation
 
-/// Everything the user has decided: which clips, in which order, and which parts of each to keep.
+/// Everything the user has decided: which clips, in which order, which parts of each to keep, and how it should look.
 public struct EditPlan: Codable, Equatable, Sendable {
     public var clips: [Clip]
+    public var look: Look
 
-    public init(clips: [Clip] = []) {
+    public init(clips: [Clip] = [], look: Look = Look()) {
         self.clips = clips
+        self.look = look
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        clips = try container.decode([Clip].self, forKey: .clips)
+        // Not there before version 1.3. A video that was begun then is finished like a new one.
+        look = try container.decodeIfPresent(Look.self, forKey: .look) ?? Look()
     }
 
     public subscript(id: Clip.ID) -> Clip? {
@@ -17,8 +26,8 @@ public struct EditPlan: Codable, Equatable, Sendable {
         }
     }
 
-    /// How long the video will be, up to a part of a picture for each kept part.
-    public var duration: CMTime { clips.reduce(.zero) { $0 + $1.keptDuration } }
+    /// How long the video will be.
+    public var duration: CMTime { CMTimeMultiply(Assembly.frameDuration, multiplier: Int32(Schedule(self).pictureCount)) }
 
     /// Where to go on after a clip has been removed: to the one after it, or else before it.
     public func neighbor(of id: Clip.ID) -> Clip.ID? {
@@ -56,6 +65,39 @@ public struct EditPlan: Codable, Equatable, Sendable {
     }
 }
 
+/// What the app adds to the photos and videos. All of it but the words is there from the start.
+public struct Look: Codable, Equatable, Sendable {
+    /// What is seen beside a picture that does not fill the video, and behind words.
+    public enum Backdrop: String, Codable, CaseIterable, Sendable {
+        /// The picture itself, large and blurred.
+        case soft
+        case cream, slate, black
+    }
+
+    public var backdrop = Backdrop.soft
+    /// Parts turn into each other, and the whole video begins and ends softly.
+    public var hasFades = true
+    /// Photos grow a little while they are shown.
+    public var hasPhotoMotion = true
+    /// Words before the first and after the last picture. Empty for none.
+    public var title = ""
+    public var note = ""
+
+    public init() {}
+
+    /// Only what is in the clips, as while picking parts.
+    static let plain = {
+        var look = Look()
+        look.backdrop = .black
+        look.hasFades = false
+        look.hasPhotoMotion = false
+        return look
+    }()
+
+    /// More would be too small to read, or gone before it is read.
+    public static let mostLetters = 80
+}
+
 /// One item on the timeline. All times count from the clip's first picture.
 public struct Clip: Codable, Equatable, Identifiable, Sendable {
     public enum Media: Codable, Equatable, Sendable {
@@ -73,14 +115,25 @@ public struct Clip: Codable, Equatable, Identifiable, Sendable {
     /// What the file was like when it was opened.
     public internal(set) var file: FileStamp?
     public var moments: [Moment] = []
+    /// Nil if nobody has looked, as in work from before version 1.3.
+    public internal(set) var hasSound: Bool?
+    /// Never false but nil, which is what work from before version 1.3 says.
+    private var muted: Bool?
+    /// The video is shown without its sound.
+    public var isMuted: Bool {
+        get { muted == true }
+        set { muted = newValue ? true : nil }
+    }
 
-    public init(id: UUID = UUID(), media: Media, duration: CMTime, pictureStarts: [CMTime], taken: Date? = nil, file: FileStamp? = nil) {
+    public init(id: UUID = UUID(), media: Media, duration: CMTime, pictureStarts: [CMTime], taken: Date? = nil, file: FileStamp? = nil,
+                hasSound: Bool? = nil) {
         self.id = id
         self.media = media
         self.duration = duration
         self.pictureStarts = pictureStarts
         self.taken = taken
         self.file = file
+        self.hasSound = hasSound
     }
 
     public var url: URL {
@@ -103,7 +156,9 @@ extension Clip {
         media = found.media
         pictureStarts = found.pictureStarts
         file = found.file
+        hasSound = found.hasSound
         guard isAnother else { return }
+        isMuted = false
         taken = found.taken
         guard !isPhoto else { return }
         duration = found.duration
@@ -247,6 +302,9 @@ extension Clip {
         return max(moment.start, startOfPicture(at: kept.start + CMTimeMultiply(Assembly.frameDuration, multiplier: Int32(last))))
     }
 
+    /// The last picture that is kept, or close to it.
+    public var lastKeptPicture: CMTime { startOfPicture(at: max(.zero, (keptRanges.last?.end ?? .zero) - CMTime(value: 1, timescale: 1000))) }
+
     /// Cuts land on the start of the picture the user was looking at, or on the very end of the clip.
     private func startOfPicture(at time: CMTime) -> CMTime {
         if time >= duration { return duration }
@@ -281,7 +339,10 @@ public struct EditSession: Sendable {
         for index in past.indices { past[index][id]?.takeOver(found) }
     }
 
-    /// Returns the clip whose kept parts changed, or nil when clips were added, removed or reordered.
+    /// Whether the next thing to undo is about how the video looks, not about a clip.
+    public var undoesLook: Bool { past.last.map { $0.look != plan.look } == true }
+
+    /// Returns the clip whose kept parts or sound changed, or nil when clips were added, removed or reordered.
     @discardableResult
     public mutating func undo() -> Clip.ID? {
         guard let previous = past.popLast() else { return nil }

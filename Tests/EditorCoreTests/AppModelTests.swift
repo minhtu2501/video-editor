@@ -224,8 +224,8 @@ import Testing
         model.show(.preview)
         try await waitUntilReady(player)
         #expect(player.pieces.map(\.clip) == [ids[0], ids[0], ids[1]])
-        #expect(player.pieces.map(\.start.seconds) == [0, 0.5, 1.5])
-        #expect(player.duration.seconds == 6.5)
+        #expect(player.pieces.map(\.start.seconds) == [0, 0.5, 4.0 / 3]) // once the one before is gone
+        #expect(player.duration.seconds == 6)
         #expect(player.currentPiece == 0)
         player.showPiece(1)
         #expect(player.currentPiece == 1)

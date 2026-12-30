@@ -15,6 +15,11 @@ final class PlayerModel {
     private(set) var time = CMTime.zero
     private(set) var duration = CMTime.zero
     private(set) var pieces: [Assembly.Piece] = []
+    /// What is playing, if it is a whole video.
+    private(set) var plan: EditPlan?
+    /// Of the whole video.
+    private(set) var pictureSize = CGSize(width: 1920, height: 1080)
+    var isMuted: Bool { get { player.isMuted } set { player.isMuted = newValue } }
 
     @ObservationIgnored let player = AVPlayer()
     @ObservationIgnored private var loading: Task<Void, Never>?
@@ -53,22 +58,35 @@ final class PlayerModel {
         return max(tick, min(lastJump, time))
     }
 
-    func load(_ clips: [Clip]) {
+    /// Clips by themselves, every picture where the clip has it.
+    func load(_ clips: [Clip]) { load { try await Assembly(clips) } }
+
+    /// The whole video as it will be saved. Begins at `start`, or where the video is over if that is earlier.
+    func load(_ plan: EditPlan, at start: CMTime = .zero) {
+        load(at: start) { try await Assembly(plan) }
+        self.plan = plan
+    }
+
+    private func load(at start: CMTime = .zero, _ assemble: @escaping () async throws -> Assembly) {
         stop()
         state = .loading
         time = .zero
         pieces = []
+        plan = nil
+        isMuted = false
         pendingSeek = nil
         lastJump = .zero
         loading = Task {
             do {
-                let assembly = try await Assembly(clips)
+                let assembly = try await assemble()
                 try Task.checkCancellation()
                 duration = assembly.composition.duration
                 pieces = assembly.pieces
+                pictureSize = assembly.pictureSize
                 let item = AVPlayerItem(asset: assembly.composition)
                 item.videoComposition = assembly.videoComposition
-                watch(item)
+                item.audioMix = assembly.audioMix
+                watch(item, from: min(start, duration - Assembly.frameDuration))
                 player.replaceCurrentItem(with: item)
             } catch {
                 // Whatever went wrong with a video the user has already left says nothing about this one.
@@ -85,10 +103,13 @@ final class PlayerModel {
         player.replaceCurrentItem(with: nil)
     }
 
-    private func watch(_ item: AVPlayerItem) {
+    private func watch(_ item: AVPlayerItem, from start: CMTime) {
         item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self] status in
             MainActor.assumeIsolated {
-                if status == .readyToPlay { self?.state = .ready }
+                if status == .readyToPlay, self?.state != .ready {
+                    self?.state = .ready
+                    if start > .zero { self?.seek(to: start) }
+                }
                 if status == .failed { self?.state = .failed(.unreadable) }
             }
         }.store(in: &itemWatchers)
@@ -121,6 +142,8 @@ final class PlayerModel {
         player.currentItem?.forwardPlaybackEndTime = range.end
         player.play()
     }
+
+    func pause() { player.pause() }
 
     func startOver() {
         guard state == .ready else { return }

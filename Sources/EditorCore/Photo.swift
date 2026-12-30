@@ -46,9 +46,9 @@ struct Photo: Sendable {
         return image
     }
 
-    /// The picture in the colours of ordinary video, as large as the finished video can show it.
+    /// The picture in the colours of ordinary video, as large as the finished video can show it, even once it has grown.
     func picture() throws -> CVPixelBuffer {
-        let image = try image(largestSide: 1920)
+        let image = try image(largestSide: 2016)
         var buffer: CVPixelBuffer?
         CVPixelBufferCreate(nil, image.width, image.height, kCVPixelFormatType_32BGRA,
                             [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)

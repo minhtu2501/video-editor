@@ -71,15 +71,15 @@ public enum MovieSaver {
 
     /// `progress` hears everything in the right order, and nothing any more from a try that was given up. It must return at
     /// once and never wait for anything: a stop cannot come through in the meantime.
-    public static func save(_ clips: [Clip], to destination: Destination,
+    public static func save(_ plan: EditPlan, to destination: Destination,
                             progress: @escaping @Sendable (Progress) -> Void = { _ in }) async throws -> SavedVideo {
-        try await save(clips, to: destination, progress: progress) { _ in }
+        try await save(plan, to: destination, progress: progress) { _ in }
     }
 
     /// Moments of a save. The tests stop or hold up a save exactly there. `publishing` comes before every name it tries.
     enum Stage: Equatable { case preparing, writing(MovieWriter.Stage), publishing, published, cleaningUp }
 
-    static func save(_ clips: [Clip], to destination: Destination, patience: Double = Attempt.patience,
+    static func save(_ plan: EditPlan, to destination: Destination, patience: Double = Attempt.patience,
                      progress: @escaping @Sendable (Progress) -> Void,
                      reaching: @escaping @Sendable (Stage) -> Void) async throws -> SavedVideo {
         var workFolders: [URL] = []
@@ -106,7 +106,7 @@ public enum MovieSaver {
                     reaching(.preparing)
                     try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: false)
                 }
-                let assembly = try await Assembly(clips) { attempt.isAlive() }
+                let assembly = try await Assembly(plan) { attempt.isAlive() }
                 attempt.isAlive()
                 try await MovieWriter.write(assembly, to: file, for: attempt, progress: {
                     progress(Progress(fraction: $0, hasStartedAgain: again))
