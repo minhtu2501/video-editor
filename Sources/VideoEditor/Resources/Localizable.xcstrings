@@ -104,19 +104,19 @@
         }
       }
     },
-    "Add a Title" : {
+    "Add Words" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add a Title"
+            "value" : "Add Words"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thêm tiêu đề"
+            "value" : "Thêm chữ"
           }
         }
       }
@@ -729,23 +729,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kéo"
-          }
-        }
-      }
-    },
-    "Each one turns gently into the next instead of jumping." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Each one turns gently into the next instead of jumping."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ảnh và video hòa dần vào nhau, không chuyển đột ngột."
           }
         }
       }
@@ -1974,6 +1957,23 @@
         }
       }
     },
+    "Pictures and sound change gently. The start and the end are soft, too." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pictures and sound change gently. The start and the end are soft, too."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hình và tiếng hòa dần vào nhau. Đầu và cuối video cũng êm dịu."
+          }
+        }
+      }
+    },
     "Place in the video" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2994,6 +2994,23 @@
         }
       }
     },
+    "There is only room for %lld letters and spaces. Please take out %lld." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is only room for %lld letters and spaces. Please take out %lld."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỗ này chỉ đủ cho %lld chữ cái và dấu cách. Hãy bớt đi %lld."
+          }
+        }
+      }
+    },
     "This Mac does not let the app open one of your photos or videos. Go back to the list to choose it again." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3024,6 +3041,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Máy Mac này không cho ứng dụng mở ảnh hoặc video này."
+          }
+        }
+      }
+    },
+    "This Mac is set to show less movement, so this is off at first. You can still turn it on." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac is set to show less movement, so this is off at first. You can still turn it on."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy Mac này được đặt để bớt chuyển động nên mục này tắt sẵn. Bạn vẫn có thể bật lên."
           }
         }
       }
@@ -3160,6 +3194,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tiêu đề ở đầu video"
+          }
+        }
+      }
+    },
+    "Title or Closing Words" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Title or Closing Words"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiêu đề hoặc lời kết"
           }
         }
       }

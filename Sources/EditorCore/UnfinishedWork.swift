@@ -35,8 +35,8 @@ public final class UnfinishedWork {
     public static let standard = UnfinishedWork(file: .applicationSupportDirectory
         .appending(path: Bundle.main.bundleIdentifier ?? "com.minhtu2501.video-editor").appending(path: "unfinished.json"))
 
-    /// Before use, the file of each clip has to be opened again.
-    public func find() -> Found {
+    /// Before use, the file of each clip has to be opened again. Work from before version 1.3 gets the look of a new video.
+    public func find(newLook: Look = Look()) -> Found {
         do { try claim() } catch { return .nothing }
         do {
             known = try read()
@@ -45,7 +45,9 @@ public final class UnfinishedWork {
             return .unreadable
         }
         guard let known else { return .nothing }
-        guard let contents = try? JSONDecoder().decode(Contents.self, from: known), contents.version == Contents(plan: EditPlan()).version,
+        let decoder = JSONDecoder()
+        decoder.userInfo[.newLook] = newLook
+        guard let contents = try? decoder.decode(Contents.self, from: known), contents.version == Contents(plan: EditPlan()).version,
               contents.plan.isSound else {
             isUnreadable = true
             return .unreadable

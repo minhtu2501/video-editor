@@ -59,10 +59,18 @@ final class AppModel {
     @ObservationIgnored private(set) var isLookingForFiles = false
     @ObservationIgnored private var shouldLookAgain = false
 
-    init(updates: UpdateModel = UpdateModel(), unfinished: UnfinishedWork? = nil) {
+    /// Whether the user has asked the Mac for less motion.
+    @ObservationIgnored let reducesMotion: @MainActor () -> Bool
+    /// Photos only move by themselves for those who have not. It is decided when a video is begun and can be seen and changed
+    /// from then on, so that nothing is ever saved differently from how it was watched.
+    private var newLook: Look { Look(hasPhotoMotion: !reducesMotion()) }
+
+    init(updates: UpdateModel = UpdateModel(), unfinished: UnfinishedWork? = nil,
+         reducesMotion: @escaping @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) {
         self.updates = updates
         self.unfinished = unfinished
-        switch unfinished?.find() {
+        self.reducesMotion = reducesMotion
+        switch unfinished?.find(newLook: newLook) {
         case .plan(let plan): workOfLastTime = plan
         case .unreadable: isLastWorkUnreadable = true
         case .nothing, nil: break
@@ -124,7 +132,10 @@ final class AppModel {
         isAboutLastTime = false
         rejections = turnedDown
         guard !added.isEmpty else { return }
-        session.change { $0.clips += added }
+        var next = session
+        if clips.isEmpty, !next.canUndo { next = EditSession(EditPlan(look: newLook)) }
+        next.change { $0.clips += added }
+        session = next
         show(.choose)
     }
 

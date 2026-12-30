@@ -10,7 +10,9 @@ import Testing
 
     private var file: URL { folder.url.appending(path: "support/unfinished.json") }
     /// The app as it is after being opened. The one before has to be closed first.
-    private func openApp() -> AppModel { AppModel(unfinished: UnfinishedWork(file: file)) }
+    private func openApp(reducesMotion: Bool = false) -> AppModel {
+        AppModel(unfinished: UnfinishedWork(file: file), reducesMotion: { reducesMotion })
+    }
     private func close(_ model: AppModel) { model.updates.handOver() }
     /// What would be offered if the app were closed now and opened again.
     private func offer(after model: AppModel) -> EditPlan? {
@@ -654,9 +656,21 @@ import Testing
         #expect(contents["name"] == nil)
         #expect(contents["version"] as? Int == 1) // so an earlier version can read it as well
         contents = contents.filter { ["version", "plan"].contains($0.key) }
+        var plan = try #require(contents["plan"] as? [String: Any])
+        #expect(plan.removeValue(forKey: "look") != nil) // nor does it say how the video looks
+        contents["plan"] = plan
         try JSONSerialization.data(withJSONObject: contents).write(to: file)
         let second = try await carryOnInNewApp()
         #expect(second.clips == first.clips)
         #expect(second.name == second.suggestedName)
+        #expect(second.look == Look())
+        // Whoever has asked the Mac for less motion gets none here either, and what was decided once stays that way.
+        close(second)
+        try JSONSerialization.data(withJSONObject: contents).write(to: file)
+        let third = openApp(reducesMotion: true)
+        await third.carryOn()
+        #expect(third.look == Look(hasPhotoMotion: false) && third.clips == first.clips)
+        third.changeLook { $0.title = "Tết" }
+        #expect(offer(after: third)?.look.hasPhotoMotion == false)
     }
 }

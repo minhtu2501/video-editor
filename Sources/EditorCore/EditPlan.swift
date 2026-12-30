@@ -15,7 +15,7 @@ public struct EditPlan: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         clips = try container.decode([Clip].self, forKey: .clips)
         // Not there before version 1.3. A video that was begun then is finished like a new one.
-        look = try container.decodeIfPresent(Look.self, forKey: .look) ?? Look()
+        look = try container.decodeIfPresent(Look.self, forKey: .look) ?? decoder.userInfo[.newLook] as? Look ?? Look()
     }
 
     public subscript(id: Clip.ID) -> Clip? {
@@ -65,6 +65,11 @@ public struct EditPlan: Codable, Equatable, Sendable {
     }
 }
 
+extension CodingUserInfoKey {
+    /// The `Look` of a new video, for work that says nothing about it.
+    static let newLook = CodingUserInfoKey(rawValue: "newLook")!
+}
+
 /// What the app adds to the photos and videos. All of it but the words is there from the start.
 public struct Look: Codable, Equatable, Sendable {
     /// What is seen beside a picture that does not fill the video, and behind words.
@@ -83,7 +88,7 @@ public struct Look: Codable, Equatable, Sendable {
     public var title = ""
     public var note = ""
 
-    public init() {}
+    public init(hasPhotoMotion: Bool = true) { self.hasPhotoMotion = hasPhotoMotion }
 
     /// Only what is in the clips, as while picking parts.
     static let plain = {
@@ -96,6 +101,14 @@ public struct Look: Codable, Equatable, Sendable {
 
     /// More would be too small to read, or gone before it is read.
     public static let mostLetters = 80
+
+    /// As they are counted and shown: in one piece, whatever they were copied from.
+    public static func tidy(_ words: String) -> String {
+        words.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// As much of them as gets into the video. Nobody can choose more, so this is for a file that says otherwise.
+    static func shown(_ words: String) -> String { String(tidy(words).prefix(mostLetters)) }
 }
 
 /// One item on the timeline. All times count from the clip's first picture.

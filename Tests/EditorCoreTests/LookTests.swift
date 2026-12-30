@@ -63,6 +63,13 @@ import UniformTypeIdentifiers
         #expect(plan.clips.map(\.keptDuration.seconds) == [2, 5])
         #expect(plan.clips.allSatisfy { !$0.isMuted && $0.hasSound == nil })
         #expect(plan.look == Look())
+        // Or like a new one of someone who has asked the Mac for less motion.
+        let decoder = JSONDecoder()
+        decoder.userInfo[.newLook] = Look(hasPhotoMotion: false)
+        let still = try decoder.decode(EditPlan.self, from: Data(old.utf8))
+        #expect(!still.look.hasPhotoMotion && still.look.hasFades && still.clips == plan.clips)
+        // What has been decided already stays.
+        #expect(try decoder.decode(EditPlan.self, from: JSONEncoder().encode(plan)).look.hasPhotoMotion)
     }
 
     @Test func everythingAboutTheLookIsKept() throws {
@@ -297,7 +304,7 @@ import UniformTypeIdentifiers
     // MARK: Words
 
     @Test(arguments: [CGSize(width: 1920, height: 1080), CGSize(width: 1080, height: 1920)], [
-        ("Tết", 1), ("Mừng thọ bà ngoại tám mươi tuổi", 3), ("Chuyến đi Đà Lạt của cả gia đình mình\u{A0}– mùa hè năm hai nghìn không trăm hai mươi sáu", 4),
+        ("Tết", 1), ("Mừng thọ bà ngoại tám mươi tuổi", 3), ("Chuyến đi Đà Lạt của cả gia đình mình\u{A0}– mùa hè năm hai nghìn không trăm hai mươi", 4),
         ("Nghiêng nghiêng những đường quyển ngưỡng cửa sổ Ẵ Ặ Ỗ Ữ", 4),
     ]) func wordsWrapBetweenWords(size: CGSize, text: (String, most: Int)) throws {
         let card = Card(text: text.0, backdrop: .black, neighbor: nil, size: size), (words, area) = card.layout()
@@ -313,11 +320,28 @@ import UniformTypeIdentifiers
         if lines.count > 1 { #expect(lines.map(\.count).min()! * 3 > lines.map(\.count).max()!, "\(lines)") }
     }
 
-    @Test func oneEndlessWordStillFits() throws {
-        let card = Card(text: String(repeating: "M", count: Look.mostLetters), backdrop: .cream, neighbor: nil, size: CGSize(width: 1080, height: 1920))
-        let (words, area) = card.layout()
-        #expect(card.lines(words, width: area.width).joined().count == Look.mostLetters)
-        #expect(area.width <= 1080 && area.height <= 1920 * 0.72)
+    /// The widest letters there are, as one word and as words that cannot share a line, and pictures made of many characters.
+    @Test(arguments: [CGSize(width: 1920, height: 1080), CGSize(width: 1080, height: 1920)],
+          [String(repeating: "W", count: 80), String(repeating: "WWWWWWWWWWWWWWW ", count: 5), String(repeating: "👨‍👩‍👧‍👦", count: 80)])
+    func whatDoesNotFitInFourLinesIsStillAllThere(size: CGSize, text: String) throws {
+        let card = Card(text: text, backdrop: .cream, neighbor: nil, size: size), (words, area) = card.layout()
+        let lines = card.lines(words, width: area.width)
+        #expect(lines.joined() == card.text && card.text.count >= 79)
+        #expect(area.width <= size.width * 0.84 + 1 && area.height <= size.height * 0.72)
+        #expect(area.height / CGFloat(lines.count) > 40) // not smaller to make room
+        if text.contains(" ") { #expect(lines.dropLast().allSatisfy { $0.last == " " }, "\(lines)") }
+    }
+
+    /// What is copied from elsewhere comes in lines. Only a file from somewhere else can say more than 80 letters.
+    @Test func wordsAreOneLineAndNeverTooMany() throws {
+        #expect(Look.tidy(" Mừng thọ\r\nbà\n\nngoại \n") == "Mừng thọ bà ngoại")
+        #expect(Look.tidy(" \n ").isEmpty)
+        #expect(Look.tidy(String(repeating: "ộ", count: 200)).count == 200) // whoever types them decides what goes
+        let long = String(repeating: "Tết ", count: 50), size = CGSize(width: 1920, height: 1080)
+        #expect(Card(text: long, backdrop: .black, neighbor: nil, size: size).text.count == Look.mostLetters)
+        func count(_ title: String) throws -> Int { Schedule(EditPlan(clips: [try photo(0.5)], look: look { $0.title = title })).entries[0].count }
+        #expect(try count(long) == count(String(repeating: "a", count: 80)))
+        #expect(try count("Tết\nở quê") == 105)
     }
 
     /// Dark words on cream and light ones on everything else, none of them at the very edge.

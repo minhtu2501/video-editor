@@ -11,7 +11,7 @@ public struct Card: Sendable {
     let size: CGSize
 
     public init(text: String, backdrop: Look.Backdrop, neighbor: CGImage?, size: CGSize) {
-        self.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.text = Look.shown(text)
         self.backdrop = backdrop
         self.neighbor = neighbor
         self.size = size
@@ -71,7 +71,8 @@ public struct Card: Sendable {
         return (words, CGRect(x: (size.width - wide) / 2, y: (size.height - height) / 2, width: wide, height: height))
     }
 
-    /// At most four lines, and no word cut in two unless there is no other way.
+    /// At most four lines, and no word cut in two. Very long words, or many wide ones, may not fit like that however small they
+    /// are. They stay large enough to read instead, and take more lines or go on in the next one.
     private func fits(_ words: CTFramesetter, in room: CGSize) -> Bool {
         lines(words, width: room.width).count <= 4 && holdsWords(words, width: room.width)
             && CTFramesetterSuggestFrameSizeWithConstraints(words, CFRange(), nil, CGSize(width: room.width, height: .infinity), nil).height <= room.height

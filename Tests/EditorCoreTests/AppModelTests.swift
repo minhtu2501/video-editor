@@ -401,9 +401,42 @@ import Testing
         #expect(model.step == .pick && model.currentClip?.id == first && !player.isMuted)
     }
 
+    /// The movement in photos is the only thing about the look that depends on the Mac, and only when a video is begun.
+    @Test func photosStayStillForThoseWhoWantLessMotion() async throws {
+        final class Mac { var reducesMotion = true }
+        let mac = Mac(), model = AppModel(reducesMotion: { mac.reducesMotion }), player = model.player, photo = try Fixture().writePhoto(in: folder)
+        await model.open([photo])
+        #expect(model.look == Look(hasPhotoMotion: false))
+        #expect(model.canUndo)
+        // What is watched is what is saved, whatever happens to the setting in the meantime.
+        mac.reducesMotion = false
+        await model.open([photo])
+        model.show(.preview)
+        try await waitUntilReady(player)
+        #expect(player.plan?.look.hasPhotoMotion == false && model.look.hasPhotoMotion == false)
+        // Anyone can turn it on all the same.
+        mac.reducesMotion = true
+        model.changeLook { $0.hasPhotoMotion = true }
+        model.watchAgain()
+        try await waitUntilReady(player)
+        #expect(player.plan?.look.hasPhotoMotion == true)
+        await model.open([photo])
+        #expect(model.look.hasPhotoMotion)
+        // The next video begins anew, and so does one of which everything was undone.
+        model.startNewVideo()
+        mac.reducesMotion = false
+        await model.open([photo])
+        #expect(model.look == Look())
+        model.undo()
+        #expect(model.clips.isEmpty && !model.canUndo)
+        mac.reducesMotion = true
+        await model.open([photo])
+        #expect(!model.look.hasPhotoMotion)
+    }
+
     /// The preview shows every change of the look, goes on where it was, and Undo works there, too.
     @Test func theLookIsChangedAndUndoneWhileWatching() async throws {
-        let model = AppModel(), player = model.player
+        let model = AppModel(reducesMotion: { false }), player = model.player
         await model.open([try Fixture().writePhoto(in: folder), try Fixture().writePhoto(in: folder)])
         model.show(.preview)
         try await waitUntilReady(player)

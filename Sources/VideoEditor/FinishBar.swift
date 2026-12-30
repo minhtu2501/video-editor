@@ -15,8 +15,8 @@ struct FinishBar: View {
     var body: some View {
         // Above the video, where they take no room from it.
         ViewThatFits(in: .horizontal) {
-            row(Text("Look: \(Text(model.look.backdrop.name))"), letters: 24)
-            row(Text(model.look.backdrop.name), letters: 14)
+            row(Text("Look: \(Text(model.look.backdrop.name))"), letters: 24, Text("Title or Closing Words"))
+            row(Text(model.look.backdrop.name), letters: 14, Text("Add Words"))
         }
         .onChange(of: sheet != nil) { model.isFinishing = sheet != nil }
         // The preview shows what was changed once it is seen again, not while the sheet lies over it.
@@ -33,24 +33,25 @@ struct FinishBar: View {
         sheet = next
     }
 
-    private func row(_ look: Text, letters: Int) -> some View {
+    /// `letters` is how much of the words there is room for, and `invitation` what stands there without any.
+    private func row(_ look: Text, letters: Int, _ invitation: Text) -> some View {
         HStack(spacing: 12) {
             PartName(part: part).frame(minWidth: 0, idealWidth: 340 * scale, maxWidth: .infinity)
             Group {
                 Button { open(.look) } label: { Label { look } icon: { Image(systemName: "photo.artframe") } }
                     .accessibilityLabel(Text("Look: \(Text(model.look.backdrop.name))"))
-                Button { open(.words) } label: { Label { words(letters) } icon: { Image(systemName: "textformat") } }
+                Button { open(.words) } label: { Label { words(letters) ?? invitation } icon: { Image(systemName: "textformat") } }
             }
             .buttonStyle(.big())
             .fixedSize()
         }
     }
 
-    private func words(_ letters: Int) -> Text {
+    private func words(_ letters: Int) -> Text? {
         func short(_ text: String) -> String { text.count > letters ? text.prefix(letters - 2).trimmingCharacters(in: .whitespaces) + "…" : text }
         if !model.look.title.isEmpty { return Text("Title: “\(short(model.look.title))”") }
         if !model.look.note.isEmpty { return Text("Closing words: “\(short(model.look.note))”") }
-        return Text("Add a Title")
+        return nil
     }
 }
 
@@ -83,30 +84,32 @@ extension Look.Backdrop {
     }
 }
 
-/// A sheet as wide as a question, that scrolls if the window is too low for it. The buttons stay in sight.
+/// A sheet as wide as a question, that scrolls if the window is too low for it. The buttons stay in sight. `content` is told
+/// whether there is so little room that everything has to be closer together.
 private struct Finish<Content: View, Buttons: View>: View {
     @Environment(\.textScale) private var scale
     @State private var height: CGFloat = 0
     let title: LocalizedStringKey
-    @ViewBuilder let content: Content
+    @ViewBuilder let content: (_ isTight: Bool) -> Content
     @ViewBuilder let buttons: Buttons
 
     var body: some View {
-        let room = NSApp.windows.first { $0.styleMask.contains(.closable) && !($0 is NSPanel) }?.frame.height ?? 820
-        VStack(alignment: .leading, spacing: 18) {
+        let window = NSApp.windows.first { $0.styleMask.contains(.closable) && !($0 is NSPanel) }?.frame.height ?? 820
+        let isTight = window < 640 * scale, gap: CGFloat = isTight ? 10 : 18
+        VStack(alignment: .leading, spacing: gap) {
             Text(title).textStyle(.title)
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) { content }
+                VStack(alignment: .leading, spacing: gap) { content(isTight) }
                     .padding(8) // room for the line around what has the focus
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
             .padding(.horizontal, -8)
-            .frame(height: min(height, max(160, room - 230 * scale)))
+            .frame(height: min(height, max(160, window - (isTight ? 168 : 230) * scale)))
             Flow(ends: .apart, spacing: 24) { buttons }
         }
         .multilineTextAlignment(.leading)
-        .padding(28)
+        .padding(isTight ? 18 : 28)
         .frame(width: 760 * min(scale, 1.25))
         .foregroundStyle(Palette.ink.color)
         .background(Palette.canvas.color)
@@ -121,17 +124,17 @@ private struct LookSheet: View {
 
     var body: some View {
         let look = model.look
-        Finish(title: "How your video looks") {
+        Finish(title: "How your video looks") { isTight in
             Text("Behind photos and videos that do not fill the picture:").textStyle(.body)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 14) {
                 ForEach(Look.Backdrop.allCases, id: \.self) { backdrop in
                     Button { model.changeLook { $0.backdrop = backdrop } } label: {
                         VStack(spacing: 8) {
-                            Sample(picture: picture, backdrop: backdrop)
+                            Sample(picture: picture, backdrop: backdrop).frame(maxHeight: isTight ? 44 : nil)
                             Label { Text(backdrop.shortName) } icon: { if look.backdrop == backdrop { Image(systemName: "checkmark.circle.fill") } }
                         }
-                        .padding(.vertical, 6)
+                        .padding(.vertical, isTight ? 0 : 6)
                     }
                     .buttonStyle(.big(fillsWidth: true))
                     .overlay { if look.backdrop == backdrop { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.ink.color, lineWidth: 4) } }
@@ -140,9 +143,10 @@ private struct LookSheet: View {
                 }
             }
             Check(isOn: look.hasFades, title: "Soft changes between photos and videos",
-                  text: "Each one turns gently into the next instead of jumping.") { model.changeLook { $0.hasFades.toggle() } }
+                  text: "Pictures and sound change gently. The start and the end are soft, too.") { model.changeLook { $0.hasFades.toggle() } }
             Check(isOn: look.hasPhotoMotion, title: "Gentle movement in photos",
-                  text: "Photos slowly come a little closer while they are shown.") { model.changeLook { $0.hasPhotoMotion.toggle() } }
+                  text: model.reducesMotion() && !look.hasPhotoMotion ? "This Mac is set to show less movement, so this is off at first. You can still turn it on."
+                      : "Photos slowly come a little closer while they are shown.") { model.changeLook { $0.hasPhotoMotion.toggle() } }
         } buttons: {
             Color.clear.frame(width: 0, height: 0) // so that Done is on the right, as in the other sheet
             Button("Done") { dismiss() }
@@ -230,7 +234,7 @@ private struct WordsSheet: View {
 
     var body: some View {
         let size = model.player.pictureSize
-        Finish(title: "Words at the start and at the end") {
+        Finish(title: "Words at the start and at the end") { _ in
             Text("Leave a box empty if you do not want any words there.").textStyle(.body)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 24) {
@@ -277,22 +281,40 @@ private struct WordsSheet: View {
     }
 
     private func field(_ label: LocalizedStringKey, text: Binding<String>, _ place: Place) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let tooMany = Self.excess(text.wrappedValue)
+        return VStack(alignment: .leading, spacing: 6) {
             Text(label).textStyle(.label).accessibilityHidden(true)
             TextField(label, text: text, prompt: Text(verbatim: ""))
                 .bigField(isTyping: typing == place)
                 .accessibilityLabel(label)
+                .accessibilityHint(tooMany.map(Self.tooLong) ?? "")
                 .focused($typing, equals: place)
-                .onChange(of: text.wrappedValue) { _, new in
-                    if new.count > Look.mostLetters { text.wrappedValue = String(new.prefix(Look.mostLetters)) }
-                }
+                .onChange(of: tooMany != nil) { if let tooMany { announce(Self.tooLong(tooMany)) } }
+            // Nothing is ever cut off: only the user knows what can go.
+            if let tooMany { Warning(text: Text(Self.tooLong(tooMany))) }
         }
     }
 
+    /// How many letters have to go. Nil if all of them fit.
+    private static func excess(_ text: String) -> Int? {
+        let count = Look.tidy(text).count
+        return count > Look.mostLetters ? count - Look.mostLetters : nil
+    }
+
+    private static func tooLong(_ excess: Int) -> String {
+        String(localized: "There is only room for \(Look.mostLetters) letters and spaces. Please take out \(excess).")
+    }
+
+    /// Goes to the box with too many words instead, if there is one.
     private func finish() {
+        for (place, text) in [(Place.title, title), (.note, note)] {
+            guard let excess = Self.excess(text) else { continue }
+            typing = place
+            return announce(Self.tooLong(excess))
+        }
         model.changeLook {
-            $0.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            $0.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            $0.title = Look.tidy(title)
+            $0.note = Look.tidy(note)
         }
         dismiss()
     }

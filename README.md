@@ -92,7 +92,7 @@ Side by side at twice the size, the saved trial video only differs from the larg
 
 ### Where unfinished work is kept
 
-In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: which files were chosen, in which order, which parts are kept, which clips are silent, how the video looks with its words, and the name of the video if the user typed one. What version 1.2 or earlier has written says nothing about the look, so that work goes on with what a new video would have. It never holds a photo or video. The file is written after every change and goes away once the video is saved.
+In `~/Library/Application Support/com.minhtu2501.video-editor/unfinished.json`: which files were chosen, in which order, which parts are kept, which clips are silent, how the video looks with its words, and the name of the video if the user typed one. What version 1.2 or earlier has written says nothing about the look, so that work goes on with what a new video would have. In both, the movement in photos is off at first if the Mac is set to reduce motion. It never holds a photo or video. The file is written after every change and goes away once the video is saved.
 
 - Only one open copy of the app uses it, the first one. A second one says in its list that the choices cannot be kept, and asks before it closes. Before an update opens the new version, the old one lets go of the file.
 - A file that cannot be read, for example because it is damaged or from a later version of the app, is never replaced. The app says so, and renames it to `unfinished-unreadable-….json` once something new is chosen.

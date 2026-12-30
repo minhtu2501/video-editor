@@ -56,7 +56,7 @@ struct Schedule {
 
     /// 3.5 seconds, and longer for more than a few words. Nil without any.
     private static func pictures(toRead text: String) -> Int? {
-        let count = text.trimmingCharacters(in: .whitespacesAndNewlines).count
+        let count = Look.shown(text).count
         return count == 0 ? nil : 105 + max(0, count - 40) * 2
     }
 }
