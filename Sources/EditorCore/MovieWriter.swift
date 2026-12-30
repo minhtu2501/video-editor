@@ -178,21 +178,25 @@ enum MovieWriter {
             }
         }
 
+        /// Nobody is woken before the lock is free, see `Attempt`.
         private func stopWaiting() {
-            lock.withLock {
-                finishing?.resume()
-                finishing = nil
+            let waiting = lock.withLock {
+                defer { finishing = nil }
+                return finishing
             }
+            waiting?.resume()
         }
 
         /// Completes the file, or throws if anything stopped the work before the file was complete.
         func finish() async throws {
             await withCheckedContinuation { continuation in
-                lock.withLock {
-                    guard firstFailure == nil else { return continuation.resume() }
+                let isWanted = lock.withLock {
+                    guard firstFailure == nil else { return false }
                     finishing = continuation
                     ending.async { self.finishWriting() }
+                    return true
                 }
+                if !isWanted { continuation.resume() }
             }
             if let failure { throw failure }
             guard writer.status == .completed else { throw writer.error ?? SaveProblem.failed }

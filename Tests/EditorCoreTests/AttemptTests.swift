@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import EditorCore
 
@@ -40,6 +41,35 @@ import Testing
             try await Attempt.run { _ in Issue.record("started all the same") }
         }
         await #expect(throws: CancellationError.self) { try await attempt.value }
+    }
+
+    /// Whoever stops holds on to the waiting task inside Swift for as long as it takes to say so, and then asks for the lock of the
+    /// attempt. So if the attempt woke that task while it still had its lock, each would wait for the other for good. That froze the
+    /// window until 1.6.1. Here the work ends while Swift has hold of the task, and nobody asks for the lock but a thread that may wait.
+    @Test func theWaitingTaskIsWokenWithTheLockFree() async throws {
+        let found = OSAllocatedUnfairLock<Attempt?>(initialState: nil), isFree = OSAllocatedUnfairLock<Bool?>(initialState: nil), isStopped = DispatchSemaphore(value: 0)
+        let waiting = Task {
+            try await withTaskCancellationHandler {
+                try await Attempt.run { attempt in
+                    found.withLock { $0 = attempt }
+                    try await MovieWriter.aside { _ = isStopped.wait(timeout: .now() + 10) }
+                }
+            } onCancel: {
+                // The attempt has heard of the stop before this one, because its handler is further in.
+                isStopped.signal()
+                Thread.sleep(forTimeInterval: 1) // the work ends
+                let isAnswered = DispatchSemaphore(value: 0), attempt = found.withLock { $0 }
+                Thread.detachNewThread {
+                    _ = attempt?.isLeftBehind
+                    isAnswered.signal()
+                }
+                isFree.withLock { $0 = isAnswered.wait(timeout: .now() + 3) == .success }
+            }
+        }
+        try await waitUntil { found.withLock { $0 != nil } }
+        try await MovieWriter.aside { waiting.cancel() }
+        try await waiting.value
+        #expect(isFree.withLock { $0 } == true)
     }
 
     /// Slow is not stuck.

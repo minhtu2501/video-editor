@@ -18,7 +18,8 @@ final class Attempt: @unchecked Sendable {
     /// slow disk.
     static let patience = 60.0
 
-    /// Can be entered twice, because whoever is told something may answer by stopping.
+    /// Can be entered twice, because whoever is told something may answer by stopping. The caller is only woken once it is free: a
+    /// stop has hold of the caller inside Swift when it asks for this lock, and waking the caller has to wait for that.
     private let lock = NSRecursiveLock()
     private var caller: CheckedContinuation<Void, any Error>?
     private var work: Task<Void, Never>?
@@ -56,8 +57,8 @@ final class Attempt: @unchecked Sendable {
 
     private func start(_ work: @escaping @Sendable (Attempt) async throws -> Void, patience: Double, longest: Double,
                        for caller: CheckedContinuation<Void, any Error>) {
-        lock.withLock {
-            guard !wasStopped else { return caller.resume(throwing: CancellationError()) }
+        let isWanted = lock.withLock {
+            guard !wasStopped else { return false }
             self.caller = caller
             self.work = Task {
                 do {
@@ -68,7 +69,9 @@ final class Attempt: @unchecked Sendable {
                 }
             }
             watch(patience: patience, longest: longest)
+            return true
         }
+        if !isWanted { caller.resume(throwing: CancellationError()) }
     }
 
     /// Looks twice a second. While the Mac sleeps nobody looks, so that time does not count.
@@ -96,16 +99,16 @@ final class Attempt: @unchecked Sendable {
     }
 
     private func end(_ error: (any Error)?, leaving: Bool = false) {
-        let left: Task<Void, Never>? = lock.withLock {
-            guard let caller else { return nil }
+        let (caller, left): (CheckedContinuation<Void, any Error>?, Task<Void, Never>?) = lock.withLock {
+            guard let caller else { return (nil, nil) }
             self.caller = nil
             wasLeftBehind = leaving
             watch?.cancel()
             watch = nil
             defer { work = nil }
-            caller.resume(with: error.map { .failure($0) } ?? .success(()))
-            return leaving ? work : nil
+            return (caller, leaving ? work : nil)
         }
+        caller?.resume(with: error.map { .failure($0) } ?? .success(()))
         // Should it ever go on, it shall end soon.
         if let left { Self.cancel(left) }
     }
