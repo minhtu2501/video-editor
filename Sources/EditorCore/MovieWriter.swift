@@ -6,7 +6,7 @@
 /// left out silent stretches at the end, so every picture and sample is scheduled here instead.
 enum MovieWriter {
     static let sampleRate = 48_000
-    private static let samplesPerPicture = sampleRate / 30
+    static let samplesPerPicture = sampleRate / 30
     private static let bytesPerSample = 4 // two 16-bit channels
 
     /// Small enough to send: a minute is about 27 MB. Measured on moving water, which is hard to keep small, and on phone

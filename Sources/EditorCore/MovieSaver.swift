@@ -176,7 +176,7 @@ public enum MovieSaver {
     }
 
     private static func problem(for error: any Error) -> any Error {
-        if error is SaveProblem || error is ClipProblem || error is CancellationError { return error }
+        if error is SaveProblem || error is ClipProblem || error is SongProblem || error is CancellationError { return error }
         var next: NSError? = error as NSError
         while let current = next {
             if current.domain == NSPOSIXErrorDomain, [ENOSPC, EDQUOT].contains(Int32(current.code)) { return SaveProblem.noSpace }

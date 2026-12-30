@@ -1,6 +1,6 @@
 @preconcurrency import AVFoundation
 
-/// The tracks of an assembly. One for pictures and one for sound are enough as long as each part ends where the next one
+/// The tracks of an assembly. Without music, one for pictures and one for sound are enough as long as each part ends where the next one
 /// begins. While one turns into the other, both are needed at once, so there the parts change to a second pair and back.
 final class Lanes {
     private let composition = AVMutableComposition()
@@ -9,6 +9,8 @@ final class Lanes {
     private var blank: (asset: AVURLAsset, track: AVAssetTrack)?
     /// When the sound of a lane becomes louder or quieter, in the order it happens.
     private var ramps: [[(range: CMTimeRange, isRising: Bool)]] = [[], []]
+    /// How loud the music is, on tracks of its own.
+    private var music: [AVMutableAudioMixInputParameters] = []
 
     init() throws { _ = try track(.video) }
 
@@ -46,6 +48,25 @@ final class Lanes {
         ramps[lane].append((range, true))
     }
 
+    /// Puts a song under everything. Its rounds change between two tracks, because each begins before the last one is over.
+    func play(_ bed: MusicBed, of song: SoundTrack) throws {
+        func time(_ place: Int) -> CMTime { CMTime(value: CMTimeValue(place), timescale: CMTimeScale(MovieWriter.sampleRate)) }
+        for lane in 0..<min(bed.rounds.count, 2) {
+            guard let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw SongProblem.unreadable }
+            let volume = AVMutableAudioMixInputParameters(track: track)
+            volume.setVolume(0, at: .zero) // see `audioMix`
+            for index in stride(from: lane, to: bed.rounds.count, by: 2) {
+                let round = bed.rounds[index], curve = bed.curve(of: index)
+                try track.insertTimeRange(CMTimeRange(start: song.range.start, duration: time(round.count)), of: song.track, at: time(round.start))
+                for (one, other) in zip(curve, curve.dropFirst()) {
+                    volume.setVolumeRamp(fromStartVolume: Float(one.volume), toEndVolume: Float(other.volume),
+                                         timeRange: CMTimeRange(start: time(one.place), end: time(other.place)))
+                }
+            }
+            music.append(volume)
+        }
+    }
+
     func finished() throws -> AVComposition {
         for track in video { try track?.labelAsOrdinaryColors() }
         return composition
@@ -65,7 +86,7 @@ final class Lanes {
                 volume.setVolumeRamp(fromStartVolume: ramp.isRising ? 0 : 1, toEndVolume: ramp.isRising ? 1 : 0, timeRange: ramp.range)
             }
             return volume
-        }
+        } + music
         return mix.inputParameters.isEmpty ? nil : mix
     }
 }

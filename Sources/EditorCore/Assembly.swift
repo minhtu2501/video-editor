@@ -15,7 +15,7 @@ public struct Assembly: @unchecked Sendable {
 
     public let composition: AVComposition
     public let videoComposition: AVVideoComposition
-    /// How loud everything is while one part turns into the next. Nil if nothing ever does.
+    /// How loud everything is while one part turns into the next, and the music always. Nil if nothing ever changes.
     public let audioMix: AVAudioMix?
     /// The kept parts and cards in the order they are shown.
     public let pieces: [Piece]
@@ -51,6 +51,10 @@ public struct Assembly: @unchecked Sendable {
             case .photo(let url): sources.append(.photo(try Photo(url: url, file: clip.file)))
             }
         }
+        // Comes early, because without it there is no video, and what follows takes longer.
+        let song = if let music = plan.music { try await music.sound() } else { SoundTrack?.none }
+        /// The parts with sound that can be heard.
+        var talking: Set<Int> = []
         let pictureSize = Self.pictureSize(for: zip(clips, sources).map { clip, source in
             (source.pictureSize, clip.keptRanges.reduce(0) { $0 + Self.pictures(for: $1.duration) })
         })
@@ -65,7 +69,7 @@ public struct Assembly: @unchecked Sendable {
 
         var shots: [Shot] = []
         var pieces: [Piece] = []
-        for entry in schedule.entries {
+        for (place, entry) in schedule.entries.enumerated() {
             try Task.checkCancellation()
             let range = Self.time(entry.first, entry.count)
             // The next one begins before this one is over.
@@ -94,7 +98,14 @@ public struct Assembly: @unchecked Sendable {
                     // Wherever the clip has no sound, nothing is inserted and that stretch stays silent.
                     if !clip.isMuted, let sound = source.audio {
                         let wanted = Self.onSoundClock(sourceRange), audible = wanted.intersection(Self.onSoundClock(sound.range, isInside: true))
-                        if audible.duration > .zero { try lanes.play(audible, of: sound.track, at: range.start + (audible.start - wanted.start)) }
+                        if audible.duration > .zero {
+                            try lanes.play(audible, of: sound.track, at: range.start + (audible.start - wanted.start))
+                            if song != nil {
+                                goingOn()
+                                let sound = SoundTrack(asset: source.asset, track: sound.track, range: audible)
+                                if await sound.isHeard(in: clip.url, stamp: clip.file) { talking.insert(place) }
+                            }
+                        }
                     }
                     content = .video(track.trackID, source.colors)
                 }
@@ -102,6 +113,16 @@ public struct Assembly: @unchecked Sendable {
             shots.append(Shot(timeRange: range, content: content, placement: placement, grows: grows))
             pieces.append(Piece(content: piece, start: Self.time(entry.first + entry.fade, 0).start))
             lanes.soften(Self.time(entry.first, entry.fade))
+        }
+
+        if let song, let music = plan.music {
+            // From when nothing else is seen any more until the next one begins to come.
+            let talks = schedule.entries.indices.filter(talking.contains).map { index in
+                let entry = schedule.entries[index], next = index + 1 < schedule.entries.count ? schedule.entries[index + 1].first : schedule.pictureCount
+                return (entry.first + entry.fade) * MovieWriter.samplesPerPicture..<next * MovieWriter.samplesPerPicture
+            }
+            try lanes.play(MusicBed(under: schedule.pictureCount * MovieWriter.samplesPerPicture, songOf: Int(song.range.duration.value),
+                                    gain: music.gain, talks: talks), of: song)
         }
 
         let opening = Self.time(0, schedule.opening), closing = Self.time(schedule.pictureCount - schedule.closing, schedule.closing)
@@ -167,7 +188,7 @@ public struct Assembly: @unchecked Sendable {
     /// the sound, macOS plays a little too little of it, or stops reading it for good. Every part of the result begins on this
     /// clock, too, so nothing adds up, and parts that follow each other still do. With `isInside`, the result never reaches
     /// further than the stretch itself.
-    private static func onSoundClock(_ range: CMTimeRange, isInside: Bool = false) -> CMTimeRange {
+    static func onSoundClock(_ range: CMTimeRange, isInside: Bool = false) -> CMTimeRange {
         let clock = CMTimeScale(MovieWriter.sampleRate)
         return CMTimeRange(start: range.start.convertScale(clock, method: isInside ? .roundTowardPositiveInfinity : .default),
                            end: range.end.convertScale(clock, method: isInside ? .roundTowardNegativeInfinity : .default))

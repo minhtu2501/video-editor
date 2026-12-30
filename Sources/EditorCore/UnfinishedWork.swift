@@ -119,7 +119,9 @@ public final class UnfinishedWork {
 extension EditPlan {
     /// Whether all of it makes sense. A damaged file could say anything.
     fileprivate var isSound: Bool {
-        !clips.isEmpty && Set(clips.map(\.id)).count == clips.count && clips.allSatisfy { clip in
+        if case .own(let url, _) = music?.song, !url.isFileURL { return false }
+        if let music, !Music.gains.contains(music.gain) { return false }
+        return !clips.isEmpty && Set(clips.map(\.id)).count == clips.count && clips.allSatisfy { clip in
             func isTime(_ time: CMTime) -> Bool { time.isNumeric && time >= .zero && time <= clip.duration }
             guard clip.url.isFileURL, isTime(clip.duration), clip.duration > .zero else { return false }
             if clip.isPhoto { return clip.moments.isEmpty && clip.canShowLonger(by: 0) }

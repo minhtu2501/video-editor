@@ -1,14 +1,18 @@
 import CoreMedia
 import Foundation
 
-/// Everything the user has decided: which clips, in which order, which parts of each to keep, and how it should look.
+/// Everything the user has decided: which clips, in which order, which parts of each to keep, how it should look, and with
+/// which music.
 public struct EditPlan: Codable, Equatable, Sendable {
     public var clips: [Clip]
     public var look: Look
+    /// None unless the user chooses some.
+    public var music: Music?
 
-    public init(clips: [Clip] = [], look: Look = Look()) {
+    public init(clips: [Clip] = [], look: Look = Look(), music: Music? = nil) {
         self.clips = clips
         self.look = look
+        self.music = music
     }
 
     public init(from decoder: any Decoder) throws {
@@ -16,6 +20,8 @@ public struct EditPlan: Codable, Equatable, Sendable {
         clips = try container.decode([Clip].self, forKey: .clips)
         // Not there before version 1.3. A video that was begun then is finished like a new one.
         look = try container.decodeIfPresent(Look.self, forKey: .look) ?? decoder.userInfo[.newLook] as? Look ?? Look()
+        // Not there before version 1.4.
+        music = try container.decodeIfPresent(Music.self, forKey: .music)
     }
 
     public subscript(id: Clip.ID) -> Clip? {
@@ -352,8 +358,15 @@ public struct EditSession: Sendable {
         for index in past.indices { past[index][id]?.takeOver(found) }
     }
 
-    /// Whether the next thing to undo is about how the video looks, not about a clip.
-    public var undoesLook: Bool { past.last.map { $0.look != plan.look } == true }
+    /// The same for the user's own song, which was found again in another place.
+    public mutating func update(_ found: Music) {
+        func takeOver(_ plan: inout EditPlan) { if plan.music?.isSame(as: found) == true { plan.music = found } }
+        takeOver(&plan)
+        for index in past.indices { takeOver(&past[index]) }
+    }
+
+    /// Whether the next thing to undo is about how the whole video looks and sounds, not about a clip.
+    public var undoesLook: Bool { past.last.map { $0.look != plan.look || $0.music != plan.music } == true }
 
     /// Returns the clip whose kept parts or sound changed, or nil when clips were added, removed or reordered.
     @discardableResult
