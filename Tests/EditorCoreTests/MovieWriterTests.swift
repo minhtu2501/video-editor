@@ -431,20 +431,33 @@ import Testing
         expectTones(result.tones(), [usesSecond ? 0.3...0.4 : 0.1...0.2])
     }
 
-    /// Pictures as busy as they get, so that nothing but the settings keeps the file small.
-    /// The other side has all the room it wants, and nothing that is called ever fails to come back.
+    /// The other side goes on writing all the time, and nothing that is called ever fails to come back.
     @Test(arguments: [AVMediaType.video, .audio]) func aSideThatNeverHasRoomAgainIsStuck(side: AVMediaType) async throws {
-        let assembly = try await Assembly([try await Fixture(frames: 10, sound: .init()).clip(in: folder)])
-        let url = folder.url.appending(path: "result.mp4"), ended = AsyncStream.makeStream(of: Void.self)
+        let assembly = try await Assembly([try await Fixture(frames: 300, sound: .init()).clip(in: folder)])
+        let url = folder.url.appending(path: "result.mp4"), ended = AsyncStream.makeStream(of: Void.self), other = LastTime()
         await #expect(throws: Attempt.Stuck.self) {
             try await Attempt.run(patience: 3) { attempt in
                 defer { ended.continuation.finish() }
-                try await MovieWriter.write(assembly, to: url, for: attempt, hasRoom: { $0.mediaType != side && $0.isReadyForMoreMediaData })
+                try await MovieWriter.write(assembly, to: url, for: attempt, hasRoom: {
+                    guard $0.mediaType != side, $0.isReadyForMoreMediaData else { return false }
+                    usleep(250_000) // slowly enough that there is more to write all the time
+                    other.now()
+                    return true
+                })
             }
         }
+        #expect(other.age < .seconds(1.5)) // so it was not everything that had stopped
         for await _ in ended.stream {} // until it has let go of the file
     }
 
+    private final class LastTime: @unchecked Sendable {
+        private let lock = NSLock()
+        private var last = ContinuousClock.now
+        func now() { lock.withLock { last = .now } }
+        var age: Duration { lock.withLock { last.duration(to: .now) } }
+    }
+
+    /// Pictures as busy as they get, so that nothing but the settings keeps the file small.
     @Test func aBusyVideoStaysSmallEnoughToSend() async throws {
         let seconds = 4
         let clip = try await noise(seconds: seconds)

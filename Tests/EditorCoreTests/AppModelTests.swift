@@ -59,6 +59,7 @@ import Testing
         #expect(said == ["Three quarters are done.", AppModel.startedAgain.key, "A quarter is done.", "Almost done…", AppModel.finishing.key])
         // Whoever only hears about the end still hears that much.
         #expect(AppModel.news(in: .init(fraction: nil), after: .init(fraction: 0.5))?.key == AppModel.finishing.key)
+        #expect(AppModel.news(in: .init(fraction: nil, hasStartedAgain: true), after: .init(fraction: 0.5))?.key == AppModel.finishing.key)
         tell.finish()
         while model.isSaving { await Task.yield() }
         guard case .failed = model.saving else { Issue.record("\(model.saving as Any)"); return }
