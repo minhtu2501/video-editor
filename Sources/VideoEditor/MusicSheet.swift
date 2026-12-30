@@ -31,7 +31,9 @@ final class ListeningModel {
         let item = AVPlayerItem(url: url), center = NotificationCenter.default
         center.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item).map { _ in true }
             .merge(with: center.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item).map { _ in false },
-                   item.publisher(for: \.status).filter { $0 == .failed }.map { _ in false })
+                   item.publisher(for: \.status).filter { $0 == .failed }.map { _ in false },
+                   // A disk that no longer answers says nothing at all.
+                   Just(false).delay(for: 15, scheduler: DispatchQueue.main).filter { [weak item] _ in item?.status == .unknown })
             .receive(on: DispatchQueue.main).sink { [weak self] isOver in
                 MainActor.assumeIsolated {
                     guard let self, mine == self.turn else { return }

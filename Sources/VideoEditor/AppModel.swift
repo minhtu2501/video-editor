@@ -303,9 +303,13 @@ final class AppModel {
         panel.prompt = String(localized: "Choose")
         panel.begin { response in
             guard self.songPanel === panel else { return }
-            self.songPanel = nil
-            guard response == .OK, let url = panel.url else { return }
-            Task { await self.openSong(url) }
+            guard response == .OK, let url = panel.url else { return self.songPanel = nil }
+            Task {
+                // Even in this moment the user may decide something else.
+                guard self.songPanel === panel else { return }
+                self.songPanel = nil
+                await self.openSong(url)
+            }
         }
     }
 

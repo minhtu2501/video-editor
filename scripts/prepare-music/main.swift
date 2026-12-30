@@ -44,7 +44,10 @@ func listen(to sound: SoundTrack) throws -> (level: Double, peak: Double, heard:
 
 struct Different: Error, CustomStringConvertible { let description: String }
 
+func sum(_ url: URL) throws -> String { SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined() }
+
 do {
+    let original = try sum(song)
     let whole = try await SongFile(url: song).sound, before = try listen(to: whole)
     // Without the silence before it, and without the end once it is 20 dB quieter than the song: when the song begins again, that
     // would be heard as a hole.
@@ -55,7 +58,7 @@ do {
     guard abs(part.range.duration.seconds - made.range.duration.seconds) < 0.2, abs(before.level - after.level) < 0.5 else {
         throw Different(description: "it came out as \(made.range.duration.seconds) seconds, \(after) instead of \(before)")
     }
-    func sum(_ url: URL) throws -> String { SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined() }
+    guard try sum(song) == original else { throw Different(description: "it was changed meanwhile") }
     print("""
         {
           "id": "\(id)",
@@ -68,7 +71,7 @@ do {
           "source": "",
           "archive": "",
           "download": "",
-          "downloadSHA256": "\(try sum(song))",
+          "downloadSHA256": "\(original)",
           "verified": "",
           "loudness": \((after.level * 10).rounded() / 10),
           "peak": \((after.peak * 100).rounded(.up) / 100),
