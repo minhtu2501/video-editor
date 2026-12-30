@@ -315,17 +315,29 @@ struct PlayerScreen: View {
                 }
                 .padding(32)
                 .environment(\.colorScheme, .dark)
+            case .needsSong where model.opening != nil:
+                VStack(spacing: 16) {
+                    ProgressView(value: model.opening?.progress).frame(maxWidth: 300)
+                    Text("Getting the song…").textStyle(.body)
+                    Button("Stop") { model.stopOpeningSong() }.buttonStyle(.big())
+                }
+                .padding(32)
+                .environment(\.colorScheme, .dark)
             case .needsSong(let problem):
                 VStack(spacing: 16) {
-                    Warning(text: Text(problem.message))
+                    // What came of the last try says more.
+                    Warning(text: Text((model.songProblem ?? problem).message))
                     // Another song would not help there.
                     let isClip = problem == .clipNotHeard
+                    let online = problem == .notHereAnyMore ? model.music?.online : nil
                     Text(isClip ? "Try again, or go on without music. Everything else is as you left it."
+                        : online != nil ? "Get the song again, choose another one, or go on without music. Everything else is as you left it."
                         : "Choose the song again, choose another one, or go on without music. Everything else is as you left it.")
                         .textStyle(.body).multilineTextAlignment(.center)
                     Flow {
+                        if let online { Button("Get It Again") { Task { await model.use(online) } }.buttonStyle(.big(.primary)) }
                         Button(isClip ? "Try Again" : "Choose Music") { if isClip { model.watchAgain() } else { model.finishing = .music } }
-                            .buttonStyle(.big(.primary))
+                            .buttonStyle(.big(online == nil ? .primary : .plain))
                         Button("No Music") {
                             model.use(nil)
                             model.watchAgain()

@@ -90,11 +90,14 @@ extension SongProblem {
         case .notKept: "The song could not be kept on this Mac. There may not be enough free space."
         }
     }
+
+    /// Of a song from the internet.
+    fileprivate var isWorthAnotherTry: Bool { [.offline, .tooSlow, .notReachable, .damagedOnTheWay, .notKept].contains(self) }
 }
 
 /// Every choice is taken at once, and Undo takes it back.
 struct MusicSheet: View {
-    private enum Place { case builtIn, own }
+    private enum Place { case builtIn, online, own }
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -107,18 +110,21 @@ struct MusicSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
                 tab(.builtIn, "Built-in Music", systemImage: "music.note.list")
+                tab(.online, "More Online", systemImage: "globe")
                 tab(.own, "From This Mac", systemImage: "folder")
             }
-            if model.isOpeningSong {
+            // A song from the internet says it itself, as long as it can be seen.
+            if let opening = model.opening, opening.online == nil || place == .own {
                 HStack(spacing: 14) {
                     ProgressView().controlSize(.small).accessibilityHidden(true)
-                    Text("Listening to the song first…").textStyle(.body)
+                    Text(opening.online == nil ? "Listening to the song first…" : "Getting the song…").textStyle(.body)
                     Button("Stop") { model.stopOpeningSong() }.buttonStyle(.big())
                 }
             }
-            if let problem = model.songProblem { Warning(text: Text(problem.message)) }
+            if let problem = model.songProblem, model.missedSong == nil || place == .own { Warning(text: Text(problem.message)) }
             switch place {
             case .builtIn: builtIn
+            case .online: OnlineSongs()
             case .own: own
             }
         } buttons: {
@@ -133,9 +139,10 @@ struct MusicSheet: View {
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)
                 // Whoever has just picked out a song would lose it. The way out is above, whichever songs are shown.
-                .disabled(model.isOpeningSong)
+                .disabled(model.opening?.isForVideo == true)
         }
         .task {
+            // Never at the songs from the internet: only the user opens those.
             if model.music?.isOwn ?? SongCatalog.current.songs.isEmpty { place = .own }
             focus = place
         }
@@ -147,7 +154,7 @@ struct MusicSheet: View {
 
     private func tab(_ other: Place, _ title: LocalizedStringKey, systemImage: String) -> some View {
         Button {
-            model.listening.stop()
+            model.stopListening()
             place = other
         } label: { Label(title, systemImage: systemImage) }
             .buttonStyle(.big(fillsWidth: true))
@@ -158,15 +165,16 @@ struct MusicSheet: View {
 
     @ViewBuilder private var builtIn: some View {
         let songs = SongCatalog.current.songs, language = Locale.appLanguage
+        if let used = model.music?.online { OnlineRow(song: used) }
         if songs.isEmpty {
             Text("There is no built-in music yet. You can use a song of your own from this Mac.").textStyle(.body)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        ForEach(songs) { SongRow(song: Music($0), detail: Text(verbatim: $0.mood(in: language))) }
+        ForEach(songs) { MusicRow(song: Music($0), detail: Text(verbatim: $0.mood(in: language))) }
     }
 
     @ViewBuilder private var own: some View {
-        if let song = model.ownSong { SongRow(song: song, detail: nil) }
+        if let song = model.ownSong { MusicRow(song: song, detail: nil) }
         Text("Choose a song saved on your Mac. Songs from Apple Music and similar apps usually cannot be added.").textStyle(.body)
             .fixedSize(horizontal: false, vertical: true)
         Button { model.chooseSong() } label: {
@@ -180,15 +188,126 @@ struct MusicSheet: View {
     }
 }
 
-/// One song, to be listened to and then used.
-private struct SongRow: View {
+/// Asks for the list as soon as it is seen, which is the first time that anything about music goes through the internet.
+private struct OnlineSongs: View {
+    @Environment(AppModel.self) private var model
+    /// Nil for all of them.
+    @State private var mood: String?
+    @State private var tries = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            let songs = if case .found(let songs) = model.onlineSongs { songs } else { [OnlineSong]() }
+            if let used = model.music?.online, !songs.contains(where: { $0.id == used.id }) { OnlineRow(song: used) }
+            switch model.onlineSongs {
+            case .unknown, .looking:
+                HStack(spacing: 14) {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                    Text("Looking for more songs…").textStyle(.body)
+                }
+            case .problem(let problem):
+                Text(problem.message).textStyle(.body).fixedSize(horizontal: false, vertical: true)
+                Button("Try Again") { tries += 1 }.buttonStyle(.big(.primary))
+            case .found([]):
+                Text("There are no more songs yet. You can use the built-in music or a song from this Mac.").textStyle(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .found:
+                let moods = OnlineSong.moods.filter { mood in songs.contains { $0.mood == mood } }
+                if moods.count > 1 { Flow(ends: .leading) { ForEach([nil] + moods, id: \.self, content: choice) } }
+                ForEach(songs.filter { mood == nil || $0.mood == mood }) { OnlineRow(song: $0) }
+            }
+        }
+        .task(id: tries) { await model.lookForOnlineSongs() }
+    }
+
+    private func choice(_ other: String?) -> some View {
+        Button {
+            model.stopListening()
+            mood = other
+        } label: { Text(other.flatMap(OnlineSong.name) ?? "All") }
+            .buttonStyle(.big())
+            .overlay { if mood == other { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.ink.color, lineWidth: 4) } }
+            .accessibilityAddTraits(mood == other ? .isSelected : [])
+    }
+}
+
+extension OnlineSong {
+    /// In the order in which they are offered.
+    static let moods = ["gentle", "happy", "peaceful", "nostalgic", "festive"]
+
+    /// Nil for one that only a later version of the app knows.
+    static func name(of mood: String) -> LocalizedStringResource? {
+        switch mood {
+        case "gentle": "Gentle"
+        case "happy": "Happy"
+        case "peaceful": "Peaceful"
+        case "nostalgic": "Nostalgic"
+        case "festive": "Festive"
+        default: nil
+        }
+    }
+}
+
+/// A song that is not on this Mac before it is wanted.
+private struct OnlineRow: View {
+    @Environment(AppModel.self) private var model
+    let song: OnlineSong
+
+    var body: some View {
+        let opening = model.opening, isComing = opening?.online == song
+        let length = Text(verbatim: CMTime(seconds: song.seconds, preferredTimescale: 600).inWords)
+        SongRow(name: song.title(in: Locale.appLanguage),
+                detail: OnlineSong.name(of: song.mood).map { Text("\(Text($0)) · \(length)") } ?? length,
+                isPlaying: model.listening.song?.online == song, isUsed: model.music?.online?.id == song.id,
+                progress: isComing ? opening?.progress : nil, problem: model.missedSong?.song == song ? model.songProblem : nil) {
+            if isComing { model.stopOpeningSong() } else { Task { await model.listen(to: song) } }
+        } use: {
+            Task { await model.use(song) }
+        }
+        // Whoever has just picked out another one would lose it.
+        .disabled(!isComing && opening?.isForVideo == true)
+    }
+}
+
+private struct MusicRow: View {
     @Environment(AppModel.self) private var model
     let song: Music
     let detail: Text?
 
     var body: some View {
+        SongRow(name: song.name, detail: detail, isPlaying: model.listening.song == song, isUsed: model.music?.isSame(as: song) == true) {
+            Task { await model.listen(to: song) }
+        } use: {
+            model.use(song)
+            announce(String(localized: "“\(song.name)” is the music of your video now."))
+        }
+    }
+}
+
+/// One song, to be listened to and then used.
+private struct SongRow: View {
+    @Environment(AppModel.self) private var model
+    let name: String
+    let detail: Text?
+    let isPlaying: Bool
+    let isUsed: Bool
+    /// How much of it has arrived, as long as it is on its way.
+    var progress: Double?
+    var problem: SongProblem?
+    /// Or stop, if there is anything to stop.
+    let listen: () -> Void
+    let use: () -> Void
+
+    var body: some View {
         // The buttons of every song are in the same place, however long the words are.
-        VStack(alignment: .leading, spacing: 10) { title; buttons }
+        VStack(alignment: .leading, spacing: 10) {
+            title
+            buttons
+            if let problem {
+                Warning(text: Text(problem.message))
+                if problem.isWorthAnotherTry { Button("Try Again") { Task { await model.tryAgain() } }.buttonStyle(.big()) }
+            }
+        }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .card()
@@ -197,37 +316,37 @@ private struct SongRow: View {
 
     private var title: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: song.name).textStyle(.label).lineLimit(2)
+            Text(verbatim: name).textStyle(.label).lineLimit(2)
             detail.textStyle(.body)
         }
         .accessibilityElement(children: .combine)
     }
 
     private var buttons: some View {
-        let isPlaying = model.listening.song == song, isUsed = model.music?.isSame(as: song) == true
+        let isComing = progress != nil, canStop = isPlaying || isComing
         return HStack(spacing: 14) {
-            Button { Task { await model.listen(to: song) } } label: {
+            Button(action: listen) {
                 // Both labels are laid out so the button keeps its size.
                 ZStack {
-                    Label("Stop", systemImage: "stop.fill").opacity(isPlaying ? 1 : 0)
-                    Label("Listen", systemImage: "play.fill").opacity(isPlaying ? 0 : 1)
+                    Label("Stop", systemImage: "stop.fill").opacity(canStop ? 1 : 0)
+                    Label("Listen", systemImage: "play.fill").opacity(canStop ? 0 : 1)
                 }
             }
             .buttonStyle(.big())
-            .accessibilityLabel(isPlaying ? Text("Stop") : Text("Listen to “\(song.name)”"))
+            .accessibilityLabel(canStop ? Text("Stop") : Text("Listen to “\(name)”"))
             ZStack {
                 Label("In Your Video", systemImage: "checkmark.circle.fill").textStyle(.label)
-                    .opacity(isUsed ? 1 : 0)
-                    .accessibilityHidden(!isUsed)
-                Button("Use This Song") {
-                    model.use(song)
-                    announce(String(localized: "“\(song.name)” is the music of your video now."))
+                    .opacity(isUsed && !isComing ? 1 : 0)
+                    .accessibilityHidden(!isUsed || isComing)
+                Button("Use This Song", action: use)
+                    .buttonStyle(.big())
+                    .accessibilityLabel(Text("Use “\(name)”"))
+                    .opacity(isUsed || isComing ? 0 : 1)
+                    .disabled(isUsed || isComing)
+                    .accessibilityHidden(isUsed || isComing)
+                if let progress {
+                    ProgressView(value: progress) { Text("Getting the song…").textStyle(.body) }
                 }
-                .buttonStyle(.big())
-                .accessibilityLabel(Text("Use “\(song.name)”"))
-                .opacity(isUsed ? 0 : 1)
-                .disabled(isUsed)
-                .accessibilityHidden(isUsed)
             }
         }
         .fixedSize()

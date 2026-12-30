@@ -233,6 +233,7 @@ final class AppModel {
 
     func show(_ next: Step) {
         stopOpeningSong()
+        songProblem = nil
         player.stop()
         guard !clips.isEmpty || next == .choose, !videos.isEmpty || next != .pick else { return }
         step = next
@@ -267,15 +268,28 @@ final class AppModel {
     var music: Music? { session.plan.music }
     /// The last song of the user's own, so that they can come back to it.
     private(set) var ownSong: Music?
-    /// The song that is being listened to right now, as long as it is still wanted: until another decision about the music, the
-    /// end of the sheet, or another video.
-    private var opening: Task<Result<Music, SongProblem>, Never>?
+    /// The song that is on its way: listened to by the app before it is used, or coming from the internet.
+    struct Opening {
+        fileprivate let task: Task<Result<Music, SongProblem>, Never>
+        /// If it comes from the internet.
+        let online: OnlineSong?
+        /// Or only to be heard.
+        let isForVideo: Bool
+        /// How much of it has arrived, from 0 to 1.
+        var progress = 0.0
+    }
+    /// As long as it is still wanted: until another decision about the music, the end of the sheet, or another video.
+    private(set) var opening: Opening?
     var isOpeningSong: Bool { opening != nil }
     @ObservationIgnored private var songPanel: NSOpenPanel?
     /// The tests put one in its place that takes long.
     @ObservationIgnored var songOpener: @Sendable (URL) async throws(SongProblem) -> Music = { url throws(SongProblem) in try await Music(at: url) }
     /// Why the song that was chosen just now cannot be used.
-    var songProblem: SongProblem?
+    var songProblem: SongProblem? { didSet { missedSong = nil } }
+    /// The song from the internet that this is about, and what for, to try again.
+    private(set) var missedSong: (song: OnlineSong, isForVideo: Bool)?
+    enum OnlineSongs { case unknown, looking, found([OnlineSong]), problem(SongProblem) }
+    private(set) var onlineSongs = OnlineSongs.unknown
     let listening = ListeningModel()
 
     /// Nil for no music.
@@ -287,7 +301,7 @@ final class AppModel {
 
     /// Whatever comes of it now, nobody hears of it.
     func stopOpeningSong() {
-        opening?.cancel()
+        opening?.task.cancel()
         opening = nil
         let panel = songPanel
         songPanel = nil
@@ -316,30 +330,94 @@ final class AppModel {
     /// Whoever has just picked out a song wants it, so it is used at once.
     func openSong(_ url: URL) async {
         guard !updates.isBusy, !clips.isEmpty else { return }
-        stopOpeningSong()
-        listening.stop()
-        songProblem = nil
-        let task = Task { [songOpener] () -> Result<Music, SongProblem> in
-            do throws(SongProblem) { return .success(try await songOpener(url)) } catch { return .failure(error) }
-        }
-        opening = task
-        let result = await task.value
-        // Meanwhile the user may have decided something else, or begun another video.
-        guard opening == task else { return }
-        opening = nil
-        do throws(SongProblem) {
-            let found = try result.get()
-            ownSong = found
-            if music?.isSame(as: found) == true { session.update(found) } else { use(found) }
-            announce(String(localized: "“\(url.friendlyName)” is the music of your video now."))
-        } catch {
-            songProblem = error
-            announce(String(localized: error.message))
-        }
+        guard let found = await open(work: { [songOpener] () throws(SongProblem) in try await songOpener(url) }) else { return }
+        ownSong = found
+        take(found)
+    }
+
+    private func take(_ found: Music) {
+        if music?.isSame(as: found) == true { session.update(found) } else { use(found) }
+        announce(String(localized: "“\(found.name)” is the music of your video now."))
         if !isFinishing { watchAgain() }
     }
 
+    /// Nil if nothing came of it, or if nobody wants it any more.
+    private func open(_ online: OnlineSong? = nil, isForVideo: Bool = true, work: @escaping @Sendable () async throws(SongProblem) -> Music) async -> Music? {
+        stopOpeningSong()
+        listening.stop()
+        songProblem = nil
+        let task = Task { () -> Result<Music, SongProblem> in
+            do throws(SongProblem) { return .success(try await work()) } catch { return .failure(error) }
+        }
+        opening = Opening(task: task, online: online, isForVideo: isForVideo)
+        let result = await task.value
+        // Meanwhile the user may have decided something else, or begun another video.
+        guard opening?.task == task else { return nil }
+        opening = nil
+        do throws(SongProblem) { return try result.get() } catch {
+            songProblem = error
+            missedSong = online.map { ($0, isForVideo) }
+            announce(String(localized: error.message))
+            return nil
+        }
+    }
+
+    // MARK: Songs from the internet
+
+    /// Only for when the user opens the list. What was found once is good until the app is closed.
+    func lookForOnlineSongs() async {
+        if case .found(let songs) = onlineSongs, !songs.isEmpty { return }
+        onlineSongs = .looking
+        do throws(SongProblem) {
+            let songs = try await OnlineMusic.current.songs()
+            if !Task.isCancelled { onlineSongs = .found(songs) }
+        } catch {
+            guard !Task.isCancelled else { return } // left alone, and asked again next time
+            onlineSongs = .problem(error)
+            announce(String(localized: error.message))
+        }
+    }
+
+    private func get(_ song: OnlineSong, isForVideo: Bool) async -> Music? {
+        await open(song, isForVideo: isForVideo) { [weak self] () throws(SongProblem) in
+            try await OnlineMusic.current.get(song, needed: { [weak self] in await self?.neededSongs ?? [] }) { [weak self] progress in
+                Task { @MainActor [weak self] in
+                    guard let self, let opening = self.opening, opening.online == song, progress >= opening.progress + 0.01 else { return }
+                    if opening.progress == 0 { announce(String(localized: "Getting the song…")) }
+                    self.opening?.progress = progress
+                }
+            }
+        }
+    }
+
+    /// Those that must stay on this Mac. The work that is kept may be of another copy of the app, or not opened again yet.
+    private var neededSongs: [Music?] { [music, listening.song, unfinished?.music] }
+
+    func use(_ song: OnlineSong) async {
+        guard !updates.isBusy, !clips.isEmpty, let found = await get(song, isForVideo: true) else { return }
+        take(found)
+    }
+
+    /// Stops it if it is playing already.
+    func listen(to song: OnlineSong) async {
+        if listening.song?.online == song { return listening.stop() }
+        player.pause()
+        if let found = await get(song, isForVideo: false) { await listen(to: found) }
+    }
+
+    func tryAgain() async {
+        guard let missedSong else { return }
+        if missedSong.isForVideo { await use(missedSong.song) } else { await listen(to: missedSong.song) }
+    }
+
+    /// Another song that is only on its way to be heard would begin later.
+    func stopListening() {
+        listening.stop()
+        if opening?.isForVideo == false { stopOpeningSong() }
+    }
+
     func listen(to song: Music) async {
+        if opening?.isForVideo == false { stopOpeningSong() }
         player.pause()
         songProblem = nil
         do { try await listening.toggle(song) } catch { tellAboutListening(error) }
@@ -352,7 +430,7 @@ final class AppModel {
 
     /// The file may be back in its place, or gone from it. Better to hear of that now than when the video is saved.
     func lookForSong() async {
-        func canLook() -> Bool { step == .preview && !isFinishing }
+        func canLook() -> Bool { step == .preview && !isFinishing && !isOpeningSong }
         guard canLook(), let music else { return }
         if case .needsSong = player.state { return watchAgain() }
         do { _ = try await music.file() } catch {
