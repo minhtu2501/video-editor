@@ -55,10 +55,12 @@ final class Lanes {
         let mix = AVMutableAudioMix()
         mix.inputParameters = audio.enumerated().compactMap { index, track in
             var ramps = ramps[index]
-            if opening.duration > .zero { ramps.insert((opening, true), at: 0) }
+            if opening.duration > .zero, index == 0 { ramps.insert((opening, true), at: 0) }
             if closing.duration > .zero { ramps.append((closing, false)) }
             guard let track, !ramps.isEmpty else { return nil }
             let volume = AVMutableAudioMixInputParameters(track: track)
+            // A ramp only takes hold after the first sample. Without this, that one would be heard as loud as ever: a click.
+            if index > 0 { volume.setVolume(0, at: .zero) }
             for ramp in ramps {
                 volume.setVolumeRamp(fromStartVolume: ramp.isRising ? 0 : 1, toEndVolume: ramp.isRising ? 1 : 0, timeRange: ramp.range)
             }
