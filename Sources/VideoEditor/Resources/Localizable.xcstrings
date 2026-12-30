@@ -886,6 +886,57 @@
         }
       }
     },
+    "Download Again" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download Again"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tải lại bài nhạc"
+          }
+        }
+      }
+    },
+    "Download the song again when you are back online, choose another one, or go on without music. Everything else is as you left it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download the song again when you are back online, choose another one, or go on without music. Everything else is as you left it."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khi có mạng trở lại, hãy tải lại bài nhạc. Bạn cũng có thể chọn bài khác, hoặc làm tiếp mà không có nhạc. Những thứ khác vẫn còn nguyên."
+          }
+        }
+      }
+    },
+    "Download the song again, choose another one, or go on without music. Everything else is as you left it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download the song again, choose another one, or go on without music. Everything else is as you left it."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy tải lại bài nhạc, chọn bài khác, hoặc làm tiếp mà không có nhạc. Những thứ khác vẫn còn nguyên."
+          }
+        }
+      }
+    },
     "Drag" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1141,40 +1192,6 @@
         }
       }
     },
-    "Get It Again" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Get It Again"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tải lại bài nhạc"
-          }
-        }
-      }
-    },
-    "Get the song again, choose another one, or go on without music. Everything else is as you left it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Get the song again, choose another one, or go on without music. Everything else is as you left it."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hãy tải lại bài nhạc, chọn bài khác, hoặc làm tiếp mà không có nhạc. Những thứ khác vẫn còn nguyên."
-          }
-        }
-      }
-    },
     "Getting the song…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1205,6 +1222,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Đang chuẩn bị video để xem thử…"
+          }
+        }
+      }
+    },
+    "Getting “%@”…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting “%@”…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tải bài “%@”…"
           }
         }
       }
@@ -3385,6 +3419,23 @@
         }
       }
     },
+    "Stop “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop “%@”"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dừng “%@”"
+          }
+        }
+      }
+    },
     "The app could not be updated" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3432,6 +3483,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Đã hoàn tác thay đổi."
+          }
+        }
+      }
+    },
+    "The downloaded song could not be checked, so it is not used. Try again, or choose another song." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The downloaded song could not be checked, so it is not used. Try again, or choose another song."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không kiểm tra được bài nhạc vừa tải về nên ứng dụng không dùng. Hãy thử lại hoặc chọn bài khác."
           }
         }
       }
@@ -3517,23 +3585,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Không tìm thấy bài nhạc này nữa. Có thể đã được chuyển đi hoặc bị xóa."
-          }
-        }
-      }
-    },
-    "The song was damaged on its way, so it is not used. Try again, or choose another song." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The song was damaged on its way, so it is not used. Try again, or choose another song."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bài nhạc bị hỏng khi tải về nên không được dùng. Hãy thử lại, hoặc chọn bài khác."
           }
         }
       }
@@ -4656,6 +4707,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” giờ là nhạc nền của video."
+          }
+        }
+      }
+    },
+    "“%@”: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”: %2$@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”: %2$@"
           }
         }
       }

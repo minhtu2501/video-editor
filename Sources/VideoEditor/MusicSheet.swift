@@ -28,7 +28,7 @@ final class ListeningModel {
             throw error
         }
         guard mine == turn else { return }
-        let item = AVPlayerItem(url: url), center = NotificationCenter.default
+        let item = AVPlayerItem(asset: next.asset(at: url)), center = NotificationCenter.default
         center.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item).map { _ in true }
             .merge(with: center.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item).map { _ in false },
                    item.publisher(for: \.status).filter { $0 == .failed }.map { _ in false },
@@ -86,7 +86,7 @@ extension SongProblem {
         case .offline: "There is no internet connection right now. You can still use the built-in music or a song from this Mac."
         case .tooSlow: "The internet is too slow right now. Try again later, or use the built-in music."
         case .notReachable: "Songs from the internet cannot be reached right now. Try again later, or use the built-in music."
-        case .damagedOnTheWay: "The song was damaged on its way, so it is not used. Try again, or choose another song."
+        case .damagedOnTheWay: "The downloaded song could not be checked, so it is not used. Try again, or choose another song."
         case .notKept: "The song could not be kept on this Mac. There may not be enough free space."
         }
     }
@@ -105,7 +105,7 @@ struct MusicSheet: View {
     @FocusState private var focus: Place?
 
     var body: some View {
-        Finish(title: "Music for your video") { _ in
+        Finish(title: "Music for your video", status: model.opening != nil || model.songProblem != nil ? AnyView(MusicStatus()) : nil) { _ in
             Text("The music plays softly under the whole video, and more softly while your videos have sound of their own.").textStyle(.body)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
@@ -113,15 +113,6 @@ struct MusicSheet: View {
                 tab(.online, "More Online", systemImage: "globe")
                 tab(.own, "From This Mac", systemImage: "folder")
             }
-            // A song from the internet says it itself, as long as it can be seen.
-            if let opening = model.opening, opening.online == nil || place == .own {
-                HStack(spacing: 14) {
-                    ProgressView().controlSize(.small).accessibilityHidden(true)
-                    Text(opening.online == nil ? "Listening to the song first…" : "Getting the song…").textStyle(.body)
-                    Button("Stop") { model.stopOpeningSong() }.buttonStyle(.big())
-                }
-            }
-            if let problem = model.songProblem, model.missedSong == nil || place == .own { Warning(text: Text(problem.message)) }
             switch place {
             case .builtIn: builtIn
             case .online: OnlineSongs()
@@ -138,7 +129,7 @@ struct MusicSheet: View {
             Button("Done") { dismiss() }
                 .buttonStyle(.big(.primary))
                 .keyboardShortcut(.defaultAction)
-                // Whoever has just picked out a song would lose it. The way out is above, whichever songs are shown.
+                // Whoever has just picked out a song would lose it. The way out is just above, see `MusicStatus`.
                 .disabled(model.opening?.isForVideo == true)
         }
         .task {
@@ -188,6 +179,35 @@ struct MusicSheet: View {
     }
 }
 
+/// The song that is on its way, with the way to stop it, or what came of the last one. It is always in sight, whichever songs are
+/// shown and wherever they are scrolled to, so it must not know about any of that.
+struct MusicStatus: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let opening = model.opening {
+            HStack(spacing: 14) {
+                ProgressView().controlSize(.small).accessibilityHidden(true)
+                if let name = opening.online?.title(in: Locale.appLanguage) {
+                    Text("Getting “\(name)”…").textStyle(.body).lineLimit(1).truncationMode(.middle)
+                    stop.accessibilityLabel(Text("Stop “\(name)”"))
+                } else {
+                    Text("Listening to the song first…").textStyle(.body)
+                    stop
+                }
+            }
+        } else if let problem = model.songProblem {
+            let missed = model.missedSong?.song.title(in: Locale.appLanguage)
+            VStack(alignment: .leading, spacing: 10) {
+                Warning(text: missed.map { Text("“\($0)”: \(Text(problem.message))") } ?? Text(problem.message))
+                if missed != nil, problem.isWorthAnotherTry { Button("Try Again") { Task { await model.tryAgain() } }.buttonStyle(.big()) }
+            }
+        }
+    }
+
+    private var stop: some View { Button("Stop") { model.stopOpeningSong() }.buttonStyle(.big()).fixedSize() }
+}
+
 /// Asks for the list as soon as it is seen, which is the first time that anything about music goes through the internet.
 private struct OnlineSongs: View {
     @Environment(AppModel.self) private var model
@@ -198,7 +218,7 @@ private struct OnlineSongs: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             let songs = if case .found(let songs) = model.onlineSongs { songs } else { [OnlineSong]() }
-            if let used = model.music?.online, !songs.contains(where: { $0.id == used.id }) { OnlineRow(song: used) }
+            if let used = model.music?.online, !songs.contains(where: used.isSameRecording) { OnlineRow(song: used) }
             switch model.onlineSongs {
             case .unknown, .looking:
                 HStack(spacing: 14) {
@@ -258,8 +278,8 @@ private struct OnlineRow: View {
         let length = Text(verbatim: CMTime(seconds: song.seconds, preferredTimescale: 600).inWords)
         SongRow(name: song.title(in: Locale.appLanguage),
                 detail: OnlineSong.name(of: song.mood).map { Text("\(Text($0)) · \(length)") } ?? length,
-                isPlaying: model.listening.song?.online == song, isUsed: model.music?.online?.id == song.id,
-                progress: isComing ? opening?.progress : nil, problem: model.missedSong?.song == song ? model.songProblem : nil) {
+                isPlaying: model.listening.song?.online == song, isUsed: song.isSameRecording(as: model.music?.online),
+                progress: isComing ? opening?.progress : nil) {
             if isComing { model.stopOpeningSong() } else { Task { await model.listen(to: song) } }
         } use: {
             Task { await model.use(song) }
@@ -293,7 +313,6 @@ private struct SongRow: View {
     let isUsed: Bool
     /// How much of it has arrived, as long as it is on its way.
     var progress: Double?
-    var problem: SongProblem?
     /// Or stop, if there is anything to stop.
     let listen: () -> Void
     let use: () -> Void
@@ -303,10 +322,6 @@ private struct SongRow: View {
         VStack(alignment: .leading, spacing: 10) {
             title
             buttons
-            if let problem {
-                Warning(text: Text(problem.message))
-                if problem.isWorthAnotherTry { Button("Try Again") { Task { await model.tryAgain() } }.buttonStyle(.big()) }
-            }
         }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
@@ -333,7 +348,7 @@ private struct SongRow: View {
                 }
             }
             .buttonStyle(.big())
-            .accessibilityLabel(canStop ? Text("Stop") : Text("Listen to “\(name)”"))
+            .accessibilityLabel(canStop ? Text("Stop “\(name)”") : Text("Listen to “\(name)”"))
             ZStack {
                 Label("In Your Video", systemImage: "checkmark.circle.fill").textStyle(.label)
                     .opacity(isUsed && !isComing ? 1 : 0)

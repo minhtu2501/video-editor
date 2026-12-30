@@ -95,11 +95,13 @@ extension Look.Backdrop {
 }
 
 /// A sheet as wide as a question, that scrolls if the window is too low for it. The buttons stay in sight. `content` is told
-/// whether there is so little room that everything has to be closer together.
+/// whether there is so little room that everything has to be closer together. `status` stays in sight, too, just above the buttons.
 struct Finish<Content: View, Buttons: View>: View {
     @Environment(\.textScale) private var scale
     @State private var height: CGFloat = 0
+    @State private var statusHeight: CGFloat = 0
     let title: LocalizedStringKey
+    var status: AnyView?
     @ViewBuilder let content: (_ isTight: Bool) -> Content
     @ViewBuilder let buttons: Buttons
 
@@ -115,7 +117,8 @@ struct Finish<Content: View, Buttons: View>: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .padding(.horizontal, -8)
-            .frame(height: min(height, max(160, window - (isTight ? 168 : 230) * scale)))
+            .frame(height: min(height, max(160, window - (isTight ? 168 : 230) * scale - (status == nil ? 0 : statusHeight + gap))))
+            if let status { status.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { statusHeight = $0 } }
             Flow(ends: .apart, spacing: 24) { buttons }
         }
         .multilineTextAlignment(.leading)

@@ -60,7 +60,7 @@ The first release uses **visual selection by watching**—no written scripts, no
   - Nothing is asked of the internet before the user opens it (see the README for all that goes through the internet, and when).
   - Songs can be narrowed down by mood: **Gentle**, **Happy**, **Peaceful**, **Nostalgic**, **Festive**. **Listen** and **Use This Song** are the same as for the built-in ones. If the song is not on this Mac yet, it comes first, with a bar that shows how far it is, and **Stop** in the place of **Listen**.
   - Without a connection, with a very slow one, or if a song arrives damaged, the app says so in one calm sentence, with **Try Again**, and reminds of the built-in music.
-  - A song that was listened to or used stays on this Mac, so the video can be watched and saved later without a connection. If it is gone all the same, the app says so where the video is watched, with **Get It Again**, **Choose Music** and **No Music**.
+  - A song that was listened to or used stays on this Mac, so the video can be watched and saved later without a connection. If it is gone all the same, the app says so where the video is watched, with **Download Again**, **Choose Music** and **No Music**.
   - No songs are online yet. Until the owner has decided which ones, it says that there are no more songs yet.
 - **Why this fits v1**: 100% offline, tiny app size, instant on any Apple Silicon Mac, works identically on talking and silent family/travel videos, and produces zero AI-cutting surprises.
 - **Later possibilities (out of v1 scope)**: Transcript-based cutting, written-script matching, or natural-language editing could be explored in a future version only if users later ask for them.

@@ -331,11 +331,12 @@ struct PlayerScreen: View {
                     let isClip = problem == .clipNotHeard
                     let online = problem == .notHereAnyMore ? model.music?.online : nil
                     Text(isClip ? "Try again, or go on without music. Everything else is as you left it."
-                        : online != nil ? "Get the song again, choose another one, or go on without music. Everything else is as you left it."
+                        : online != nil && model.songProblem == .offline ? "Download the song again when you are back online, choose another one, or go on without music. Everything else is as you left it."
+                        : online != nil ? "Download the song again, choose another one, or go on without music. Everything else is as you left it."
                         : "Choose the song again, choose another one, or go on without music. Everything else is as you left it.")
                         .textStyle(.body).multilineTextAlignment(.center)
                     Flow {
-                        if let online { Button("Get It Again") { Task { await model.use(online) } }.buttonStyle(.big(.primary)) }
+                        if let online { Button("Download Again") { Task { await model.use(online) } }.buttonStyle(.big(.primary)) }
                         Button(isClip ? "Try Again" : "Choose Music") { if isClip { model.watchAgain() } else { model.finishing = .music } }
                             .buttonStyle(.big(online == nil ? .primary : .plain))
                         Button("No Music") {
