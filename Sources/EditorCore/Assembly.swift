@@ -77,12 +77,12 @@ public struct Assembly: @unchecked Sendable {
 
                 // Wherever the clip has no sound, nothing is inserted and that stretch stays silent.
                 if let sound = source.audio {
-                    let audible = sourceRange.intersection(sound.range)
+                    let wanted = Self.onSoundClock(sourceRange), audible = wanted.intersection(Self.onSoundClock(sound.range, isInside: true))
                     if audible.duration > .zero {
                         if audio == nil {
                             audio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
                         }
-                        try audio?.insertTimeRange(audible, of: sound.track, at: cursor + (audible.start - sourceRange.start))
+                        try audio?.insertTimeRange(audible, of: sound.track, at: cursor + (audible.start - wanted.start))
                     }
                 }
 
@@ -132,6 +132,16 @@ public struct Assembly: @unchecked Sendable {
         let rounding = CMTime(value: 2, timescale: 1000)
         return max(1, Int(CMTimeConvertScale(duration - rounding, timescale: frameDuration.timescale,
                                              method: .roundTowardPositiveInfinity).value))
+    }
+
+    /// The same stretch on the clock of the result's sound. Cut at times that no clock can count together with the samples of
+    /// the sound, macOS plays a little too little of it, or stops reading it for good. Every part of the result begins on this
+    /// clock, too, so nothing adds up, and parts that follow each other still do. With `isInside`, the result never reaches
+    /// further than the stretch itself.
+    private static func onSoundClock(_ range: CMTimeRange, isInside: Bool = false) -> CMTimeRange {
+        let clock = CMTimeScale(MovieWriter.sampleRate)
+        return CMTimeRange(start: range.start.convertScale(clock, method: isInside ? .roundTowardPositiveInfinity : .default),
+                           end: range.end.convertScale(clock, method: isInside ? .roundTowardNegativeInfinity : .default))
     }
 
     /// Whichever orientation is on screen longest wins; landscape when it is a tie.

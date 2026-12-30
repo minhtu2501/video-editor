@@ -26,6 +26,9 @@ struct Fixture: Sendable {
         var delay = 0.0
         /// Of the left channel. The right one is half as high again, so the two cannot be mixed up.
         var pitch = 1000.0
+        /// Stores every fiftieth of a second by itself, far from the next one. Many files from the web have it that way,
+        /// between large pictures, while phones store half a second or more together.
+        var isScattered = false
     }
 
     var id = 1
@@ -105,6 +108,7 @@ struct Fixture: Sendable {
                                 AVLinearPCMIsNonInterleaved: false, AVChannelLayoutKey: sound.layoutData]) { $1 }
             }
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
+            if sound.isScattered { input.preferredMediaChunkDuration = CMTime(value: 1, timescale: 100) }
             writer.add(input)
             audioInput = input
         }
@@ -148,6 +152,7 @@ struct Fixture: Sendable {
         writer.endSession(atSourceTime: end)
         await writer.finishWriting()
         if let error = writer.error { throw error }
+        if sound?.isScattered == true { try scatterSound(in: url) }
         return url
     }
 
@@ -246,6 +251,28 @@ extension Fixture.Sound {
             packetDescriptions: nil, sampleBufferOut: &buffer)
         return buffer!
     }
+}
+
+/// Moves the pieces of sound in a file apart: copies of them go to its end, with nothing but room between them.
+private func scatterSound(in url: URL) throws {
+    var file = try Data(contentsOf: url)
+    func place(of name: String, after start: Int) -> Int { file.range(of: Data(name.utf8), in: start..<file.count)!.upperBound }
+    func number(at place: Int) -> Int { file[place..<place + 4].reduce(0) { $0 << 8 | Int($1) } }
+    func bytes(_ number: Int) -> Data { withUnsafeBytes(of: UInt32(number).bigEndian) { Data($0) } }
+    // The tables of the sound: how large each packet is, and where each piece begins, which here is a single packet.
+    let sound = place(of: "soun", after: file.range(of: Data("moov".utf8), options: .backwards)!.upperBound)
+    let sizes = place(of: "stsz", after: sound) + 12, places = place(of: "stco", after: sound) + 8
+    let count = number(at: places - 4)
+    precondition(count > 1 && count == number(at: sizes - 4))
+    let end = file.count
+    var copies = Data()
+    for index in 0..<count {
+        let start = number(at: places + index * 4), size = number(at: sizes + index * 4)
+        copies += file[start..<start + size]
+        file.replaceSubrange(places + index * 4..<places + index * 4 + 4, with: bytes(end + 8 + copies.count - size))
+        copies += Data(count: 13_000)
+    }
+    try (file + bytes(copies.count + 8) + Data("mdat".utf8) + copies).write(to: url)
 }
 
 /// Changes when things are shown without touching the pictures and sounds themselves, as trimming on a phone does.

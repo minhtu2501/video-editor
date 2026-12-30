@@ -5,7 +5,7 @@
 /// `AVAssetExportSession` cut pictures correctly, but its sound copied the source's rate and channels and
 /// left out silent stretches at the end, so every picture and sample is scheduled here instead.
 enum MovieWriter {
-    private static let sampleRate = 48_000
+    static let sampleRate = 48_000
     private static let samplesPerPicture = sampleRate / 30
     private static let bytesPerSample = 4 // two 16-bit channels
 

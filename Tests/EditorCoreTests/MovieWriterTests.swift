@@ -52,6 +52,53 @@ import Testing
                                      2.0 + 2.5 - 2.0...2.0 + 2.6 - 2.0])
     }
 
+    /// Like a video from the web that could not be saved: its pictures are counted 220,999 times a second. When sound is cut
+    /// at such times, macOS leaves out some of it, or stops reading for good if the file has the sound scattered between its pictures.
+    private func clipWithAnOddClock(soundAt sampleRate: Double) async throws -> Clip {
+        let clip = try await Fixture(frameDuration: CMTime(value: 7374, timescale: 220_999), frames: 90,
+                                     sound: .init(sampleRate: sampleRate, tones: [0.5...0.6, 2.5...2.6], isScattered: true)).clip(in: folder)
+        #expect(try await SourceTracks(url: clip.url).video.load(.naturalTimeScale) == 220_999)
+        return clip
+    }
+
+    @Test(arguments: [44_100.0, 48_000]) func aVideoWithAnOddClockIsSavedWithItsSoundInStep(sampleRate: Double) async throws {
+        var clip = try await clipWithAnOddClock(soundAt: sampleRate)
+        let times = clip.pictureStarts
+        clip.moments = [Moment(start: times[10], end: times[40]), Moment(start: times[40], end: times[89])]
+        let video = try await MovieSaver.save([clip], to: .init(folder: folder.url, name: "odd"), patience: 5, progress: { _ in }) { _ in }
+        let result = try await DecodedVideo(video.url)
+        #expect(result.markers.count == 79 && result.left.count == 79 * 1600)
+        let first = times[10].seconds, second = times[40].seconds - 1 // where the first part, which lasts 30 pictures, is over
+        expectTones(result.tones(), [0.5 - first...0.6 - first, 2.5 - second...2.6 - second])
+    }
+
+    /// Each part begins where its picture does, so whatever is rounded never adds up. Five minutes, in 400 parts that
+    /// follow each other in the clip without a gap. Only the plan for it is looked at, nothing is saved.
+    @Test(arguments: [44_100.0, 48_000]) func roundingTheSoundNeverAddsUpOrOpensAGap(sampleRate: Double) async throws {
+        var clip = try await clipWithAnOddClock(soundAt: sampleRate)
+        let times = clip.pictureStarts, sample = CMTime(value: 1, timescale: 48_000), half = CMTime(value: 1, timescale: 96_000)
+        clip.moments = [(0, 7), (7, 31), (31, 50), (50, 89)].map { Moment(start: times[$0], end: times[$1]) }
+        let assembly = try await Assembly(Array(repeating: clip, count: 100))
+        func parts(_ type: AVMediaType) -> [CMTimeMapping] {
+            assembly.composition.tracks(withMediaType: type)[0].segments.filter { !$0.isEmpty }.map(\.timeMapping)
+        }
+        let pictures = parts(.video), sounds = parts(.audio)
+        #expect(pictures.count == 400 && sounds.count == 400)
+        for (picture, sound) in zip(pictures, sounds) {
+            #expect(sound.target.start == picture.target.start)
+            #expect(sound.target.duration == sound.source.duration) // neither faster nor slower
+            for time in [sound.source.start, sound.source.end, sound.target.end] {
+                #expect(CMTimeConvertScale(time, timescale: sample.timescale, method: .default) == time)
+            }
+            #expect(CMTimeAbsoluteValue(sound.source.start - picture.source.start) <= half)
+            #expect(CMTimeAbsoluteValue(sound.source.end - picture.source.end) <= half)
+        }
+        for (sound, next) in zip(sounds, sounds.dropFirst()) {
+            // Up to a picture of silence is there by intention, because parts last whole pictures. There is no overlap.
+            #expect(sound.target.end <= next.target.start && next.target.start - sound.target.end < Assembly.frameDuration)
+        }
+    }
+
     /// The picture at the edge of a part is the one the finished video begins or ends with, whatever the rhythm of the clip.
     @Test(arguments: [(60, false), (50, false), (30, false), (25, false), (600, true)], [0, 7, 13])
     func theEdgesShowTheFirstAndTheLastPictureOfTheSavedVideo(rate: (perSecond: Int32, isUneven: Bool), offset: Int) async throws {
