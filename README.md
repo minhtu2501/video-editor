@@ -56,9 +56,9 @@ There are only these requests, all of them to GitHub, encrypted, and without an 
 | at every start of the app | the number of the latest release | `api.github.com` |
 | after **Cập nhật** (Update) | that release, see above | `github.com`, which passes it on to its storage |
 | when the user opens **Nhạc trên mạng** (More Online) in the music window, once until the app is closed; again if there was nothing or if it failed, when they open it again or press **Thử lại** (Try Again) | the list of songs | the same |
-| after **Nghe thử** (Listen), **Dùng bài này** (Use This Song), **Tải lại bài nhạc** (Get It Again) or **Thử lại** at one of these songs, unless it is on this Mac already | that song | the same |
+| after **Nghe thử** (Listen), **Dùng bài này** (Use This Song), **Tải lại bài nhạc** (Download Again) or **Thử lại** at one of these songs, unless it is on this Mac already | that song | the same |
 
-GitHub sees what every website sees: the address of the internet connection, which file is asked for, and the name and version of the app and of parts of macOS, which macOS adds by itself. Nothing is sent about the user, their photos, videos or songs, and nothing is counted. Nobody who stays away from the online songs causes any request about music, not even if a song in unfinished work is missing: the app only says so and offers to get it.
+GitHub sees what every website sees: the address of the internet connection, which file is asked for (so also which of the songs on the list), and the name and version of the app and of parts of macOS, which macOS adds by itself. Nothing is sent about the user, their photos, videos or songs, and nothing is counted. Nobody who stays away from the online songs causes any request about music, not even if a song in unfinished work is missing: the app only says so and offers to get it.
 
 The app has one single function that uses the network, `ReleaseServer.data` in `AppUpdate.swift`. A test goes through choosing, watching, saving and opening unfinished work with an online song that is gone, and makes sure that nothing is asked before the list is opened.
 
@@ -105,29 +105,33 @@ It is in `Sources/VideoEditor/Resources/Music`: one `.m4a` file per song, and `c
 
 ### Music that the app offers online
 
-It is meant for a GitHub Release of this project that is only for music, with the tag `music-v1`. **As long as there is no such release, or its list is empty, the app says that there are no more songs yet.** Which songs go online is the owner's decision. The rules are the same as above: CC0 only, with a complete record.
+It is meant for a repository of its own, `minhtu2501/video-editor-music`, with one GitHub Release that has the tag `music-v1`. The installer and the updates ask `minhtu2501/video-editor` for its latest release, so nothing that is done with the music can come between them. The address is part of the app: once a version with it is published, it has to stay. **As long as there is no such release, or its list is empty, the app says that there are no more songs yet.** Which songs go online is the owner's decision. The rules are the same as above: CC0 only, with a complete record.
 
-The songs are not in the repository. They are prepared in a folder of their own, anywhere else:
+The songs are not in this repository. They are prepared in a folder of their own, anywhere else:
 
 1. `scripts/prepare-music.sh <song> <id> <folder>` puts the song there and prints its record. In addition to the above it has the size in bytes and the length in seconds. The mood is one of `gentle`, `happy`, `peaceful`, `nostalgic` and `festive`; the app has the words for them.
 2. Complete the record and add it to `catalog.json` in that folder (`{"songs": [ … ]}`).
 3. `scripts/check-music.py --online <folder> --write` writes `LICENSES.md` there and checks everything.
 4. `scripts/pack-online-music.sh <folder>` checks once more, has the app's own code read the list and listen to every song, and writes `build/online-music` with `music-catalog.json`, `music-licenses.md` and the songs. It publishes nothing.
 
-To publish it for the first time, and to add songs later (the list comes last, so that it never names a song that is not there yet):
+To publish it for the first time (the first line makes the repository), and to add songs later (the list comes last, so that it never names a song that is not there yet):
 
 ```sh
-gh release create music-v1 --latest=false --repo minhtu2501/video-editor --title "Music" --notes "Songs for My Video, all of them CC0" build/online-music/*
-gh release upload music-v1 --clobber --repo minhtu2501/video-editor <new songs> build/online-music/music-licenses.md &&
-    gh release upload music-v1 --clobber --repo minhtu2501/video-editor build/online-music/music-catalog.json
+gh repo create minhtu2501/video-editor-music --public --add-readme --description "Songs for My Video"
+gh release create music-v1 --repo minhtu2501/video-editor-music --title "Music" --notes "Songs for My Video, all of them CC0" build/online-music/*
+
+gh release upload music-v1 --repo minhtu2501/video-editor-music <new songs> &&
+    gh release upload music-v1 --clobber --repo minhtu2501/video-editor-music build/online-music/music-licenses.md &&
+    gh release upload music-v1 --clobber --repo minhtu2501/video-editor-music build/online-music/music-catalog.json
 ```
 
-- **`--latest=false` must not be forgotten.** The installer and the updates ask GitHub for the latest release. If that were the one with the music, nobody could install or update the app any more until it is put right.
-- A song that is online never changes. Another recording gets another id, because unfinished work remembers a song with its checksum. A song that is taken off the list should stay in the release for the same reason, unless it has to go.
+- A song that is online never changes, so only the list and the licences are uploaded with `--clobber`, which replaces a file. Another recording gets another id, because unfinished work remembers a song with its checksum. A song that is taken off the list should stay in the release for the same reason, unless it has to go.
 
-What protects the user: only this address and GitHub's own storage, as for updates. The list may have 500 kB. An entry that is not right makes the whole list count as unreachable. A song may have exactly the size that the list says, at most 15 MB, and is only used if its checksum is right and the app has listened to all of it, like to a song of the user's own; how loud it is played comes from that, not from the list. If nothing arrives for 20 seconds (or less than 4 kB), or if it takes longer than 10 minutes, the app gives up and says that the internet is too slow. The list has no checksum of its own, so, as with updates, none of this protects against someone who gets into the GitHub account.
+What protects the user: only this address and GitHub's own storage, as for updates. The list may have 500 kB and 200 songs. An entry that is not right makes the whole list count as unreachable. A song may have exactly the size that the list says, at most 15 MB, and is only used if its checksum is right, if it is as long as the list says (5 seconds to 15 minutes, which is looked up before anything is played or read to the end), if its sound is in the file itself and not in another one, and if the app has listened to all of it, like to a song of the user's own; how loud it is played comes from that, not from the list. If nothing arrives for 20 seconds (or less than 4 kB), or if it takes longer than 10 minutes, the app gives up and says that the internet is too slow. The list has no checksum of its own, so, as with updates, none of this protects against someone who gets into the GitHub account.
 
-Songs that were listened to or used stay in `~/Library/Application Support/com.minhtu2501.video-editor/Online Music`, each named after its checksum, which is compared every time before it is used. All of them together may take 150 MB. Before a new one gets in, those go that were not used for the longest time, but never the one in the video, the one that is playing, or the one in the unfinished work that is kept, even if another open copy of the app keeps it.
+Songs that were listened to or used stay in `~/Library/Application Support/com.minhtu2501.video-editor/Online Music`, each named after its checksum. All of them together may take 150 MB. Before a new one gets in, those go that were not used for the longest time, but never the one in the video, the one that is playing, or the one in the unfinished work that is kept, even if another open copy of the app keeps it. If there is no room even so, or if the folder cannot be read, the new one is not kept, and the app says so. Only one open copy of the app at a time changes this folder.
+
+Nothing is played or saved from there. Each open copy of the app has a temporary folder of its own, with copies of the few songs that it uses, made from exactly what was checked. So another open copy may make room as it likes, and whatever happens to a file in the shared folder, the song in the video stays the one that was heard. The checksum is compared again every time before a song is used, and no more is ever read than the size that the list gave. If another open copy has removed the song of this one from the shared folder, it is put back there the next time it is used, as long as no other has to go for that. A folder whose app is gone is removed the next time an online song is used.
 
 ### How the music is mixed
 

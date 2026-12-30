@@ -10,7 +10,7 @@
 With `--online <songs>` in front, all of this is about the songs in the folder <songs>, which the app offers online. They are
 held to the same rules. The new folder is then what goes online, see scripts/pack-online-music.sh.
 """
-import datetime, hashlib, json, pathlib, re, sys
+import datetime, hashlib, json, pathlib, re, sys, unicodedata
 
 arguments = sys.argv[1:]
 is_online = arguments[:1] == ["--online"]
@@ -61,14 +61,16 @@ fields = {
 if is_online:
     # The app says these in its own words, and lets people choose by them.
     fields["mood"] = lambda value: value in ("gentle", "happy", "peaceful", "nostalgic", "festive")
-    # More than this the app does not download. `Song` in OnlineMusic.swift has the same limits.
+    # Nothing that cannot be seen, and nothing longer than a row can show.
+    fields["title"] = lambda value: in_both(value) and all(len(text) <= 100 and not any(unicodedata.category(letter) in ("Cc", "Cf", "Zl", "Zp") for letter in text) for text in value.values())
+    # More than this the app does not download. `OnlineSong` in OnlineMusic.swift has the same limits.
     fields["size"] = lambda value: type(value) is int and 0 < value <= 15_000_000
     fields["seconds"] = lambda value: type(value) in (int, float) and 5 <= value <= 900
 
 
 def described(songs):
     lines = ["# Music that the app offers online" if is_online else "# Music that comes with the app", "",
-             "Written by `scripts/check-music.py --write` from `catalog.json`. Do not change it by hand.", "",
+             f"Written by `scripts/check-music.py {'--online <songs> ' if is_online else ''}--write` from `catalog.json`. Do not change it by hand.", "",
              "Each song was offered under the licence below, on the page named as its source, on the day it was verified. The licence asks for no credit.",
              "Nothing else is claimed here. In particular, nobody has checked how other websites treat these songs."]
     if not songs:
@@ -96,6 +98,8 @@ try:
 except (OSError, ValueError, KeyError, TypeError, AssertionError) as error:
     sys.exit(f"{refusal}: catalog.json cannot be read ({error or 'it is not a list of songs'}).")
 
+if is_online and len(songs) > 200:
+    problems.append(f"there are {len(songs)} songs, and the app takes a list of 200")
 files = {}
 for number, song in enumerate(songs, 1):
     name = song.get("id") if fields["id"](song.get("id")) else f"song {number}"

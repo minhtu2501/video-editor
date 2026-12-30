@@ -13,9 +13,9 @@ func checkOnlineMusic(in folder: URL) async -> Never {
     do {
         let list = try Data(contentsOf: folder.appending(path: OnlineMusic.listName))
         for (song, record) in zip(try OnlineMusic.songs(in: list), try JSONDecoder().decode(Records.self, from: list).songs) {
-            let file = folder.appending(path: "\(song.id).m4a"), sound = try await SongFile(url: file).sound, music = try await Music(at: file)
+            let file = folder.appending(path: "\(song.id).m4a"), sound = try await SongFile(url: file, isClosed: true).sound, music = try await Music(at: file, as: song)
             let heard = try listen(to: sound), length = sound.range.duration.seconds
-            guard abs(heard.level - record.loudness) < 0.2, abs(heard.peak - record.peak) < 0.02, abs(length - song.seconds) < 0.2, music.gain > 0 else {
+            guard abs(heard.level - record.loudness) < 0.2, abs(heard.peak - record.peak) < 0.02, song.lasts(sound.range.duration), music.gain > 0 else {
                 throw Different(description: "\(song.id) is \(length) seconds long, with \(heard.level) LUFS and a peak of \(heard.peak)")
             }
         }

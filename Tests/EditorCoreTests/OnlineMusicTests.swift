@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import CryptoKit
+import SwiftUI
 import Testing
 @testable import EditorCore
 @testable import VideoEditor
@@ -25,7 +26,7 @@ private final class StandIn: URLProtocol, @unchecked Sendable {
     static var requests: [URLRequest] { lock.withLock { asked } }
     static var addresses: [String] { requests.compactMap { $0.url?.absoluteString } }
 
-    static let release = "https://github.com/minhtu2501/video-editor/releases/download/music-v1/"
+    static let release = "https://github.com/minhtu2501/video-editor-music/releases/download/music-v1/"
     static let list = release + "music-catalog.json"
     static let storage = "https://release-assets.githubusercontent.com/"
 
@@ -170,7 +171,12 @@ private final class StandIn: URLProtocol, @unchecked Sendable {
             [Self.record("sea", data, changing: ["size": 15_000_001])], [Self.record("sea", data, changing: ["size": 0])],
             [Self.record("sea", data, changing: ["title": ["en": "Sea"]])], [Self.record("sea", data, changing: ["mood": Any?.none])],
             [Self.record("sea", data, changing: ["seconds": 3])], [Self.record("Sea", data)], [Self.record("", data)], [Self.record("sea?x=1", data)],
+            [Self.record("sea", data, changing: ["title": ["en": "Sea", "vi": String(repeating: "a", count: 101)]])], [Self.record("sea", data, changing: ["title": ["en": "Sea\n", "vi": "Biển"]])],
+            [Self.record("sea", data, changing: ["title": ["en": "Sea\u{202e}", "vi": "Biển"]])], (0...200).map { Self.record("sea-\($0)", data) },
         ]
+        // So that the tool that packs the songs refuses it, too.
+        #expect(throws: (any Error).self) { try OnlineMusic.songs(in: Self.list([good]) + Data(repeating: 32, count: 500_000)) }
+        #expect(try OnlineMusic.songs(in: Self.list((0..<200).map { Self.record("sea-\($0)", data) })).count == 200)
         for list in try bad.map(Self.list) + [Data("<html>".utf8), Data("{}".utf8), Data()] {
             StandIn.play([StandIn.list: .data(list, promising: list.count)])
             await #expect(throws: SongProblem.notReachable, "\(String(decoding: list, as: UTF8.self))") { try await music().songs() }
@@ -274,14 +280,14 @@ private final class StandIn: URLProtocol, @unchecked Sendable {
             StandIn.change(address, .data(wrong, promising: wrong.count))
             await #expect(throws: SongProblem.damagedOnTheWay) { try await music().get(song, needed: nobody) }
         }
-        for (data, problem) in [(Data("This is not a song.".utf8), SongProblem.unreadable), (try tone(seconds: 2), .tooShort), (try tone(height: 0), .unreadable)] {
+        // Nor one that is shorter than was said, or longer.
+        for (data, problem) in [(Data("This is not a song.".utf8), SongProblem.unreadable), (try tone(seconds: 2), .tooShort), (try tone(seconds: 7), .damagedOnTheWay), (try tone(height: 0), .unreadable)] {
             let song = try #require(try publish([("sea", data)]).first)
             await #expect(throws: problem) { try await music().get(song, needed: nobody) }
         }
         try await settle()
         #expect(names() == [])
         // There is no place for it.
-        try FileManager.default.removeItem(at: kept)
         try Data().write(to: kept)
         try publish([("sea", data)])
         await #expect(throws: SongProblem.notKept) { try await music().get(song, needed: nobody) }
@@ -289,9 +295,28 @@ private final class StandIn: URLProtocol, @unchecked Sendable {
 
     @Test func aFileThatWasChangedOnThisMacIsFetchedAgain() async throws {
         let data = try tone(), song = try #require(try publish([("sea", data)]).first), music = music()
-        let found = try await music.get(song, needed: nobody), file = try #require(try music.file(of: song))
-        try Data("other".utf8).write(to: file)
-        #expect(try music.file(of: song) == nil)
+        let found = try await music.get(song, needed: nobody), file = kept.appending(path: Self.sum(data) + ".m4a"), own = try #require(try music.file(of: song))
+        #expect(own != file)
+        var other = data
+        other[other.count / 2] ^= 1
+        // What is played is what was checked, whatever happens in the shared folder. And if macOS has tidied up, it comes from there again.
+        try other.write(to: file)
+        #expect(try music.file(of: song) == own && Data(contentsOf: own) == data)
+        try data.write(to: file)
+        try FileManager.default.removeItem(at: own.deletingLastPathComponent())
+        let next = try #require(try music.file(of: song))
+        #expect(try Data(contentsOf: next) == data)
+        // Neither is what it was: another recording, a much larger file, another file altogether, something that never ends.
+        for change in [{ try other.write(to: $0) }, { try (data + Data(count: 50_000_000)).write(to: $0) },
+                       { try data.write(to: folder.url.appending(path: "real.m4a")); try FileManager.default.createSymbolicLink(at: $0, withDestinationURL: folder.url.appending(path: "real.m4a")) },
+                       { #expect(mkfifo($0.path, 0o600) == 0) }, { try FileManager.default.createDirectory(at: $0, withIntermediateDirectories: false) }] as [(URL) throws -> Void] {
+            for place in [file, next] {
+                try? FileManager.default.removeItem(at: place)
+                try change(place)
+            }
+            #expect(try music.file(of: song) == nil)
+        }
+        for place in [file, next] { try FileManager.default.removeItem(at: place) }
         await OnlineMusic.$current.withValue(music) { await #expect(throws: SongProblem.notHereAnyMore) { try await found.file() } }
         #expect(try await music.get(song, needed: nobody) == found)
         #expect(try Data(contentsOf: file) == data)
@@ -311,7 +336,107 @@ private final class StandIn: URLProtocol, @unchecked Sendable {
         #expect(names() == [])
     }
 
+    /// All of it but the last few bytes, which are too few to count as a sign that nothing comes any more.
+    @Test func theTimeIsUpEvenIfOnlyTheVeryEndIsMissing() async throws {
+        let data = try tone(), song = try #require(try publish([("sea", data)]).first), clock = ContinuousClock(), begin = clock.now
+        StandIn.change(StandIn.storage + "sea", .part(data.dropLast(100), of: data.count, then: .silence))
+        await #expect(throws: SongProblem.tooSlow) { try await music(patience: 20, longest: 1).get(song, needed: nobody) }
+        #expect(clock.now - begin < .seconds(5))
+    }
+
+    /// A small file that says that its sound is in another one, next to it. The checksum of the small one says nothing about that.
+    @Test func theSoundIsInTheVeryFile() async throws {
+        let far = folder.url.appending(path: "far.m4a"), near = folder.url.appending(path: "near.m4a"), written = folder.url.appending(path: "near.mov")
+        try tone().write(to: far)
+        let movie = AVMutableMovie(), asset = AVURLAsset(url: far)
+        try movie.insertTimeRange(CMTimeRange(start: .zero, duration: try await asset.load(.duration)), of: asset, at: .zero, copySampleData: false)
+        try movie.writeHeader(to: written, fileType: .mov, options: .addMovieHeaderToDestination)
+        try FileManager.default.moveItem(at: written, to: near)
+        // Otherwise it is a song like any other, and macOS plays it.
+        #expect(try Data(contentsOf: near).count < 10_000)
+        #expect(try await Music(at: near).gain > 0)
+        let song = try #require(try publish([("sea", try Data(contentsOf: near))]).first)
+        await #expect(throws: SongProblem.unreadable) { try await SongFile(url: near, isClosed: true) }
+        await #expect(throws: SongProblem.unreadable) { try await music().get(song, needed: nobody) }
+    }
+
     // MARK: How much is kept
+
+    private func name(_ data: Data) -> String { Self.sum(data) + ".m4a" }
+
+    /// There is room for one. Each of them uses its own, whoever came first, and nobody loses anything.
+    @Test func twoOpenCopiesOfTheAppDoNotTakeAwayEachOthersSongs() async throws {
+        let data = try [tone(), tone(500)], songs = try publish([("sea", data[0]), ("boat", data[1])]), room = data.map(\.count).max()! + 1000
+        let one = music(room: room), other = music(room: room)
+        let first = try await one.get(songs[0], needed: nobody), second = try await other.get(songs[1], needed: nobody)
+        #expect(names() == [name(data[1])])
+        StandIn.play([:])
+        for (music, song, content) in [(one, first, data[0]), (other, second, data[1])] {
+            try await OnlineMusic.$current.withValue(music) {
+                let file = try await song.file()
+                #expect(try Data(contentsOf: file) == content)
+            }
+        }
+        // Not put back in place of the other one, but as soon as there is room.
+        #expect(names() == [name(data[1])])
+        try FileManager.default.removeItem(at: kept.appending(path: name(data[1])))
+        #expect(try one.file(of: songs[0]) != nil && names() == [name(data[0])])
+        // At the same time, both want room.
+        try publish([("sea", data[0]), ("boat", data[1])])
+        try FileManager.default.removeItem(at: kept)
+        let (three, four) = (music(room: room), music(room: room))
+        async let a = three.get(songs[0], needed: nobody), b = four.get(songs[1], needed: nobody)
+        _ = try await (a, b)
+        #expect(names().count == 1)
+        for (music, song) in [(three, songs[0]), (four, songs[1])] { #expect(try music.file(of: song) != nil) }
+    }
+
+    /// What it used goes with it. What was left by one that ended otherwise goes later, and nothing that is in use.
+    @Test func theFoldersOfAppsThatAreGoneGo() async throws {
+        let data = try tone(), song = try #require(try publish([("sea", data)]).first), one = music()
+        _ = try await one.get(song, needed: nobody)
+        let mine = try #require(try one.file(of: song)).deletingLastPathComponent()
+        #expect(try FileManager.default.attributesOfItem(atPath: mine.path)[.posixPermissions] as? Int == 0o700)
+        let left = FileManager.default.temporaryDirectory.appending(path: "com.minhtu2501.video-editor.songs-left\(UUID())")
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: false)
+        try data.write(to: left.appending(path: name(data)))
+        var other: OnlineMusic? = music()
+        let theirs = try #require(try other?.file(of: song)).deletingLastPathComponent()
+        #expect(!FileManager.default.fileExists(atPath: left.path) && FileManager.default.fileExists(atPath: mine.path) && theirs != mine)
+        other = nil
+        #expect(!FileManager.default.fileExists(atPath: theirs.path) && FileManager.default.fileExists(atPath: mine.path))
+    }
+
+    @Test func nothingIsKeptThatDoesNotFit() async throws {
+        let data = try [tone(), tone(500)], songs = try publish([("sea", data[0]), ("boat", data[1])]), files = FileManager.default
+        let music = music(room: data.map(\.count).max()! + 1000), first = try await music.get(songs[0], needed: nobody), old = kept.appending(path: name(data[0]))
+        func refuses(_ needed: @escaping @Sendable () async -> [Music?]) async {
+            await #expect(throws: SongProblem.notKept) { try await music.get(songs[1], needed: needed) }
+            #expect(files.fileExists(atPath: old.path) && !files.fileExists(atPath: kept.appending(path: name(data[1])).path))
+        }
+        await refuses { [first] }
+        // One that cannot be deleted still takes its room.
+        try files.setAttributes([.immutable: true], ofItemAtPath: old.path)
+        await refuses(nobody)
+        try files.setAttributes([.immutable: false], ofItemAtPath: old.path)
+        // Nobody can tell how much is there.
+        try files.setAttributes([.posixPermissions: 0o300], ofItemAtPath: kept.path)
+        await refuses(nobody)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: kept.path)
+        // Another copy of the app is at it, and does not come to an end.
+        let hold = open(kept.path, O_RDONLY | O_EXLOCK)
+        await refuses(nobody)
+        close(hold)
+        // Stopped while it was being found out what is needed.
+        let told = Told()
+        let getting = Task { try await music.get(songs[1], needed: { told.add(1); try? await Task.sleep(for: .seconds(0.3)); return [] }) }
+        while told.all.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        getting.cancel()
+        await #expect(throws: (any Error).self) { try await getting.value }
+        #expect(names() == [name(data[0])])
+        _ = try await music.get(songs[1], needed: nobody)
+        #expect(names() == [name(data[1])])
+    }
 
     @Test func onlySoManyAreKeptAndNeverWithoutThoseThatAreNeeded() async throws {
         let data = try (0..<5).map { try tone(300 + 100 * Double($0)) }
@@ -328,15 +453,14 @@ private final class StandIn: URLProtocol, @unchecked Sendable {
         }
         // Not a song, and what a download that was cut short has left.
         try Data("x".utf8).write(to: kept.appending(path: "notes.txt"))
-        try Data("x".utf8).write(to: kept.appending(path: ".left.m4a"))
-        try FileManager.default.setAttributes([.modificationDate: Date.now - 7200], ofItemAtPath: kept.appending(path: ".left.m4a").path)
+        let left = ".\(UUID()).m4a"
+        for name in [left, ".mine.m4a"] { try Data("x".utf8).write(to: kept.appending(path: name)) }
         #expect(here() == [0, 1, 2])
         // The oldest is needed, so the next one goes.
         let first = found[0]
         _ = try await music.get(songs[3], needed: { [nil, first] })
-        try await settle()
         #expect(here() == [0, 2, 3])
-        #expect(names().contains("notes.txt") && !names().contains(".left.m4a"))
+        #expect(names().contains("notes.txt") && names().contains(".mine.m4a") && !names().contains(left))
         // Used again, so it is not the oldest any more.
         #expect(try music.file(of: songs[0]) != nil)
         _ = try await music.get(songs[4], needed: nobody)
@@ -481,6 +605,7 @@ private final class StandIn: URLProtocol, @unchecked Sendable {
             #expect(model.songProblem == nil && model.missedSong == nil && model.music?.online == songs[1])
 
             // Stopped, or something else decided, while it is on its way.
+            try FileManager.default.removeItem(at: #require(try OnlineMusic.current.file(of: songs[0])))
             try FileManager.default.removeItem(at: kept)
             StandIn.change(StandIn.storage + "sea", .part(data.prefix(40_000), of: data.count, then: .silence))
             let decisions: [(Bool, @MainActor () -> Void)] = [(true, { model.stopOpeningSong() }), (true, { model.finishing = nil }), (true, { model.show(.save) }), (false, { model.stopListening() })]
@@ -488,24 +613,36 @@ private final class StandIn: URLProtocol, @unchecked Sendable {
                 model.show(.preview)
                 model.finishing = .music
                 let coming = Task { if isForVideo { await model.use(songs[0]) } else { await model.listen(to: songs[0]) } }
-                while model.opening?.progress ?? 0 == 0 { try await Task.sleep(for: .milliseconds(5)) }
+                let deadline = ContinuousClock.now + .seconds(10)
+                while model.opening?.progress ?? 0 == 0, .now < deadline { try await Task.sleep(for: .milliseconds(5)) }
                 #expect(model.opening?.online == songs[0] && model.opening?.isForVideo == isForVideo)
                 decide()
                 #expect(!model.isOpeningSong)
                 await coming.value
                 #expect(model.music?.online == songs[1] && model.songProblem == nil && model.listening.song == nil && !model.isOpeningSong, "\(index)")
             }
-            // Looking for something to hear does not take away what was picked out.
+            // Looking for something to hear does not take away what was picked out. That is what the tabs and the moods do, and the
+            // way to stop it stays in sight, because that knows nothing about them.
+            @MainActor func status() -> CGFloat { NSHostingView(rootView: MusicStatus().environment(model)).fittingSize.height }
             model.finishing = .music
+            #expect(status() == 0)
             let coming = Task { await model.use(songs[0]) }
             while model.opening == nil { await Task.yield() }
             model.stopListening()
-            #expect(model.isOpeningSong)
+            #expect(model.isOpeningSong && status() > 0)
             model.stopOpeningSong()
             await coming.value
+            #expect(status() == 0)
+            // And so does what came of it.
+            StandIn.change(StandIn.storage + "sea", .failing(.notConnectedToInternet))
+            await model.use(songs[0])
+            model.stopListening()
+            #expect(model.songProblem == .offline && model.missedSong?.song == songs[0] && status() > 0)
 
             // It is gone, and there is no network: like a song of the user's own.
             model.finishing = nil
+            try FileManager.default.removeItem(at: #require(try OnlineMusic.current.file(of: songs[1])).deletingLastPathComponent())
+            try FileManager.default.removeItem(at: kept)
             model.show(.preview)
             try await waitUntilReady(model.player)
             #expect(model.player.state == .needsSong(.notHereAnyMore))
@@ -522,10 +659,10 @@ private final class StandIn: URLProtocol, @unchecked Sendable {
         }
     }
 
-    /// Two songs do not fit, but one is in the video, and one in the work that was not opened again.
+    /// There is room for two, but one is in the video, and one in the work that was not opened again.
     @MainActor @Test func theAppSaysWhichSongsAreNeeded() async throws {
-        let data = try [tone(), tone(500), tone(600), tone(700)], songs = try publish(data.enumerated().map { ("song-\($0.offset)", $0.element) })
-        try await OnlineMusic.$current.withValue(music(room: 1000)) {
+        let data = try [tone(), tone(500), tone(600)], songs = try publish(data.enumerated().map { ("song-\($0.offset)", $0.element) })
+        try await OnlineMusic.$current.withValue(music(room: data.map(\.count).max()! * 2 + 1000)) {
             let file = folder.url.appending(path: "support/unfinished.json"), picture = try Fixture().writePhoto(in: folder)
             func here() -> [Int] { data.indices.filter { names().contains(Self.sum(data[$0]) + ".m4a") } }
             let first = AppModel(unfinished: UnfinishedWork(file: file))
@@ -536,9 +673,10 @@ private final class StandIn: URLProtocol, @unchecked Sendable {
             await second.open([picture])
             await second.use(songs[1])
             await second.use(songs[2])
-            #expect(here() == [0, 1, 2]) // the one that is replaced was still in the video while the next one came
-            await second.use(songs[3])
-            #expect(here() == [0, 2, 3])
+            #expect(here() == [0, 1] && second.songProblem == .notKept && second.music?.online == songs[1])
+            second.use(nil)
+            await second.use(songs[2])
+            #expect(here() == [0, 2] && second.songProblem == nil && second.music?.online == songs[2])
         }
     }
 }

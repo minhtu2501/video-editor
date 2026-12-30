@@ -152,6 +152,11 @@ for field in id title mood author work licence licenceURL source archive downloa
     bad_online "a song without “${field}”" "del songs[0]['$field']"
 done
 bad_online "a song under another licence" 'songs[0]["licence"] = "CC BY 4.0"'
+bad_online "a title that is too long" 'songs[0]["title"]["vi"] = "a" * 101'
+bad_online "a title with something in it that nobody sees" 'songs[0]["title"]["en"] = "Tone\u202e"'
+bad_online "too many songs" 'songs = [dict(songs[0], id=f"tone-{number}") for number in range(201)]' '' "there are 201 songs"
+bad_online "a list that is too long for the app" 'songs[0]["work"] = "a" * 500000' '' "The app could not use this"
+bad_online "a song that is not as long as it says" 'songs[0]["seconds"] = 600' '' "The app could not use this"
 bad_online "a mood the app does not know" 'songs[0]["mood"] = "sad"'
 bad_online "a song that is too large" 'songs[0]["size"] = 15000001'
 bad_online "a song that is not as large as it says" 'songs[0]["size"] += 1'
