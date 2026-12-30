@@ -11,7 +11,7 @@ final class AppModel {
         static func < (one: Self, other: Self) -> Bool { one.rawValue < other.rawValue }
     }
     enum Saving {
-        case working(Double), done(URL), failed(any Error)
+        case working(MovieSaver.Progress), done(URL), failed(any Error)
         /// It was saved here, but this file is no longer there, or it is another one.
         case gone(URL)
     }
@@ -46,6 +46,9 @@ final class AppModel {
     let updates: UpdateModel
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// The tests put one in its place that gets stuck.
+    @ObservationIgnored var saver: @Sendable ([Clip], MovieSaver.Destination, @escaping @Sendable (MovieSaver.Progress) -> Void) async throws -> SavedVideo =
+        { try await MovieSaver.save($0, to: $1, progress: $2) }
     /// What the user had decided when the last video was saved, its name included.
     private var saved: (plan: EditPlan, name: String?)?
     /// That video, to tell it from anything else that gets its name later.
@@ -417,17 +420,19 @@ final class AppModel {
 
     func save(to destination: MovieSaver.Destination) {
         guard !isSaving else { return }
-        saving = .working(0)
+        saving = .working(MovieSaver.Progress())
         show(.save)
         let plan = session.plan, name = typedName
         saveTask = Task {
             let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
                                                                  reason: "Saving a video")
             defer { ProcessInfo.processInfo.endActivity(activity) }
+            // In the order it happened, and never into a later save. Only the newest counts.
+            let (news, tell) = AsyncStream.makeStream(of: MovieSaver.Progress.self, bufferingPolicy: .bufferingNewest(1))
+            let listening = Task { for await progress in news where !Task.isCancelled { show(progress) } }
+            defer { listening.cancel() }
             do {
-                let video = try await MovieSaver.save(plan.clips, to: destination) { fraction in
-                    Task { @MainActor in self.show(progress: fraction) }
-                }
+                let video = try await saver(plan.clips, destination) { tell.yield($0) }
                 savedVideo = video
                 saved = (plan, name)
                 keepWork()
@@ -456,11 +461,20 @@ final class AppModel {
         return false
     }
 
-    private func show(progress fraction: Double) {
+    private func show(_ progress: MovieSaver.Progress) {
         guard case .working(let before) = saving else { return }
-        saving = .working(fraction)
-        if let milestone = Milestone(reached: fraction, after: before) { announce(String(localized: milestone.text)) }
+        saving = .working(progress)
+        if let news = Self.news(in: progress, after: before) { announce(String(localized: news)) }
     }
+
+    /// What VoiceOver says when this follows that.
+    static func news(in progress: MovieSaver.Progress, after before: MovieSaver.Progress) -> LocalizedStringResource? {
+        if progress.hasStartedAgain, !before.hasStartedAgain { return startedAgain }
+        return Milestone(reached: progress.fraction ?? 1, after: before.fraction ?? 1)?.text
+    }
+
+    static let startedAgain: LocalizedStringResource =
+        "Saving had stopped moving, so it has started again from the beginning. You do not need to do anything."
 
     /// Said along the way, so that nobody has to guess whether anything is still happening.
     enum Milestone: Double, CaseIterable {

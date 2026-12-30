@@ -36,6 +36,57 @@ import Testing
         #expect(try names(in: movies) == [])
     }
 
+    /// A save that got stuck: what the window shows, and what is said.
+    @Test func startingAgainIsShownAndSaid() async throws {
+        let model = AppModel(), (steps, tell) = AsyncStream.makeStream(of: MovieSaver.Progress.self)
+        model.saver = { _, _, progress in
+            for await step in steps { progress(step) }
+            throw SaveProblem.failed
+        }
+        model.save(to: .init(folder: folder.url, name: "x"))
+        var before = MovieSaver.Progress(), said: [String?] = []
+        for step in [MovieSaver.Progress(fraction: 0.8), .init(hasStartedAgain: true), .init(fraction: 0.3, hasStartedAgain: true),
+                     .init(fraction: 1, hasStartedAgain: true), .init(fraction: nil, hasStartedAgain: true)] {
+            tell.yield(step)
+            while true {
+                guard case .working(let shown) = model.saving else { Issue.record("no longer saving"); return }
+                if shown == step { break }
+                await Task.yield()
+            }
+            said.append(AppModel.news(in: step, after: before)?.key)
+            before = step
+        }
+        #expect(said == ["Three quarters are done.", AppModel.startedAgain.key, "A quarter is done.", "Almost done…", nil])
+        // Whoever only hears about the end still hears that much.
+        #expect(AppModel.news(in: .init(fraction: nil), after: .init(fraction: 0.5))?.key == "Almost done…")
+        tell.finish()
+        while model.isSaving { await Task.yield() }
+        guard case .failed = model.saving else { Issue.record("\(model.saving as Any)"); return }
+    }
+
+    @Test func newsOfAnEarlierSaveNeverShowsUpInTheNext() async throws {
+        let model = AppModel(), earlier = Earlier()
+        model.saver = { _, _, progress in
+            earlier.tell = progress
+            progress(.init(fraction: 0.9))
+            throw SaveProblem.failed
+        }
+        model.save(to: .init(folder: folder.url, name: "x"))
+        while model.isSaving { await Task.yield() }
+        model.saver = { _, _, _ in
+            try await Task.sleep(for: .seconds(100))
+            throw SaveProblem.failed
+        }
+        model.save(to: .init(folder: folder.url, name: "x"))
+        earlier.tell?(.init(fraction: 0.95))
+        for _ in 0..<1000 { await Task.yield() }
+        guard case .working(let shown) = model.saving, shown == .init() else { Issue.record("\(model.saving as Any)"); return }
+        await model.stopSaving()
+        #expect(!model.isSaving)
+    }
+
+    private final class Earlier: @unchecked Sendable { var tell: (@Sendable (MovieSaver.Progress) -> Void)? }
+
     @Test func closingWhileSavingStopsFirst() async throws {
         let model = try await modelWithOneVideo(frames: 300)
         let movies = try startSaving(model)

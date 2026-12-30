@@ -11,7 +11,7 @@ struct SaveView: View {
         Fitting {
             VStack(spacing: 22) {
                 switch model.saving {
-                case .working(let fraction): working(fraction)
+                case .working(let progress): working(progress)
                 case .done(let url): done(url)
                 case .failed(let error): failed(error)
                 case .gone(let url): gone(url)
@@ -26,14 +26,22 @@ struct SaveView: View {
         }
     }
 
-    @ViewBuilder private func working(_ fraction: Double) -> some View {
+    @ViewBuilder private func working(_ progress: MovieSaver.Progress) -> some View {
         Text("Saving your video…").textStyle(.title)
-        ProgressView(value: fraction)
+        ProgressView(value: progress.fraction ?? 1)
             .controlSize(.large)
             .frame(maxWidth: 520)
             .accessibilityLabel("Saving your video…")
-        Text(AppModel.Milestone(reached: fraction, after: 0)?.text ?? "It has just begun.")
-            .textStyle(.heading)
+        if let fraction = progress.fraction {
+            Text(AppModel.Milestone(reached: fraction, after: 0)?.text ?? "It has just begun.").textStyle(.heading)
+        } else {
+            // Nobody knows how long the end takes, only that all of the video is written.
+            HStack(spacing: 12) {
+                ProgressView().controlSize(.small).accessibilityHidden(true)
+                Text("Finishing your video…").textStyle(.heading)
+            }
+        }
+        if progress.hasStartedAgain { Text(AppModel.startedAgain).textStyle(.body) }
         Text("Please leave this window open until the video is ready.").textStyle(.body)
         Button("Stop Saving") { Task { await model.stopSaving() } }.buttonStyle(.big())
     }

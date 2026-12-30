@@ -56,45 +56,73 @@ public enum MovieSaver {
         }
     }
 
+    public struct Progress: Equatable, Sendable {
+        /// How much of the video is written. Nil while the finished file is put together, which nobody can measure.
+        public var fraction: Double? = 0
+        /// Nothing had moved on for a long time, so the video is written once more from the beginning.
+        public var hasStartedAgain = false
+
+        public init(fraction: Double? = 0, hasStartedAgain: Bool = false) {
+            self.fraction = fraction
+            self.hasStartedAgain = hasStartedAgain
+        }
+    }
+
+    /// `progress` hears everything in the right order, and nothing any more from a try that was given up.
     public static func save(_ clips: [Clip], to destination: Destination,
-                            progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> SavedVideo {
+                            progress: @escaping @Sendable (Progress) -> Void = { _ in }) async throws -> SavedVideo {
         try await save(clips, to: destination, progress: progress) { _ in }
     }
 
-    /// Moments near the end of a save. The tests stop a save exactly there. `publishing` comes before every name it tries.
-    enum Stage { case finishing, publishing, published }
+    /// Moments of a save. The tests stop or hold up a save exactly there. `publishing` comes before every name it tries.
+    enum Stage: Equatable { case writing(MovieWriter.Stage), publishing, published }
 
-    static func save(_ clips: [Clip], to destination: Destination,
-                     patience: Double = MovieWriter.patience, composer: () -> Composer = { Composer() },
-                     progress: @escaping @Sendable (Double) -> Void,
-                     reaching: (Stage) -> Void) async throws -> SavedVideo {
-        // On the same disk as the result, so that publishing is a single rename. A folder of its own,
-        // because AVFoundation adds scratch files next to the one it writes.
-        let workFolder = destination.folder.appending(path: ".unfinished-\(UUID())")
-        defer { try? FileManager.default.removeItem(at: workFolder) }
+    static func save(_ clips: [Clip], to destination: Destination, patience: Double = Attempt.patience,
+                     progress: @escaping @Sendable (Progress) -> Void,
+                     reaching: @escaping @Sendable (Stage) -> Void) async throws -> SavedVideo {
+        var workFolders: [URL] = []
+        func cleanUp() { for folder in workFolders { try? FileManager.default.removeItem(at: folder) } }
+        defer { cleanUp() }
+
+        func write(again: Bool) async throws -> URL {
+            // On the same disk as the result, so that publishing is a single rename. A folder of its own, because
+            // AVFoundation adds scratch files next to the one it writes, and because a try that was given up may go on late.
+            let workFolder = destination.folder.appending(path: ".unfinished-\(UUID())")
+            try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: false)
+            workFolders.append(workFolder)
+            let file = workFolder.appending(path: "video.mp4")
+            try await Attempt.run(patience: patience) { attempt in
+                // Then it may have put something there after everything was cleaned up.
+                defer { if attempt.isLeftBehind { try? FileManager.default.removeItem(at: workFolder) } }
+                let assembly = try await Assembly(clips) { attempt.isAlive() }
+                attempt.isAlive()
+                try await MovieWriter.write(assembly, to: file, for: attempt, progress: {
+                    progress(Progress(fraction: $0, hasStartedAgain: again))
+                }, reaching: { reaching(.writing($0)) })
+            }
+            return file
+        }
+
         do {
             try Task.checkCancellation()
             let folder = try destination.folder.resourceValues(forKeys: [.volumeSupportsExclusiveRenamingKey])
             guard folder.volumeSupportsExclusiveRenaming == true else { throw SaveProblem.unsafeFolder }
-            try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: false)
-            var unfinished = workFolder.appending(path: "video.mp4")
-            func write() async throws {
-                try await MovieWriter.write(try await Assembly(clips), to: unfinished, patience: patience, composer: composer(), progress: progress) {
-                    reaching(.finishing)
-                }
-            }
+            let finished: URL
             do {
-                try await write()
-            } catch is MovieWriter.Stuck {
-                // It rarely happens, and hardly twice. The first file may still be open.
-                unfinished = workFolder.appending(path: "video again.mp4")
-                try await write()
+                finished = try await write(again: false)
+            } catch is Attempt.Stuck {
+                try Task.checkCancellation()
+                // It rarely happens, and hardly twice.
+                cleanUp()
+                progress(Progress(hasStartedAgain: true))
+                finished = try await write(again: true)
             }
-            let video = try publish(unfinished, to: destination) { reaching(.publishing) }
+            let video = try publish(finished, to: destination) { reaching(.publishing) }
             reaching(.published)
             return video
         } catch {
-            throw problem(for: error)
+            // Whatever else went wrong at the same moment, the user wanted it to stop.
+            throw Task.isCancelled ? CancellationError() : problem(for: error)
         }
     }
 

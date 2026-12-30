@@ -682,6 +682,23 @@
         }
       }
     },
+    "Finishing your video…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finishing your video…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang hoàn tất video…"
+          }
+        }
+      }
+    },
     "From %@ to %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1902,6 +1919,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lưu video"
+          }
+        }
+      }
+    },
+    "Saving had stopped moving, so it has started again from the beginning. You do not need to do anything." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving had stopped moving, so it has started again from the beginning. You do not need to do anything."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Việc lưu bị dừng giữa chừng nên ứng dụng đã tự lưu lại từ đầu. Bạn không cần làm gì cả."
           }
         }
       }

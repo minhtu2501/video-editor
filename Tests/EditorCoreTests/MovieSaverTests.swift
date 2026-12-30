@@ -114,15 +114,17 @@ import Testing
 
     enum End: CaseIterable { case secondTry, givingUp, stopping }
 
-    /// With much else going on, macOS sometimes stops handing over pictures, without an error, and never goes on.
-    @Test(arguments: End.allCases) func aSaveThatGetsStuckComesToAnEnd(end: End) async throws {
-        let clip = try await clip(), destination = try destination(), tries = Counter()
+    /// With much else going on, macOS sometimes stops handing over pictures, without an error, and never goes on. Any other
+    /// step that waits for it could do the same.
+    @Test(arguments: [MovieWriter.Stage.opening, .drawing, .closing, .finishing], End.allCases)
+    func aSaveThatGetsStuckComesToAnEnd(stage: MovieWriter.Stage, end: End) async throws {
+        let clip = try await clip(), destination = try destination()
         let taken = destination.folder.appending(path: "My Video.mp4")
         try Data("someone else's".utf8).write(to: taken)
+        let macOS = StandsStill(at: stage, tries: end == .secondTry ? 1 : 2)
+        defer { macOS.goOn() }
         let save = Task {
-            try await MovieSaver.save([clip], to: destination, patience: end == .stopping ? 1000 : 5, composer: {
-                tries.next() == 1 || end != .secondTry ? FallsSilent() : Composer()
-            }, progress: { _ in }) { _ in }
+            try await MovieSaver.save([clip], to: destination, patience: end == .stopping ? 1000 : 5, progress: { _ in }) { macOS.reach($0) }
         }
         switch end {
         case .secondTry:
@@ -130,21 +132,100 @@ import Testing
         case .givingUp:
             await #expect(throws: SaveProblem.failed) { try await save.value }
         case .stopping:
-            while !FallsSilent.isSilent { try await Task.sleep(for: .milliseconds(10)) }
+            while macOS.waiting == 0 { try await Task.sleep(for: .milliseconds(10)) }
             save.cancel()
             let stopped = ContinuousClock.now
             await #expect(throws: CancellationError.self) { try await save.value }
             #expect(.now - stopped < .seconds(10))
         }
-        #expect(tries.next() == (end == .stopping ? 2 : 3))
+        #expect(macOS.waiting == (end == .givingUp ? 2 : 1))
         let there = end == .secondTry ? ["My Video 2.mp4", "My Video.mp4"] : ["My Video.mp4"]
         #expect(try saved == there)
         // What comes too late changes nothing.
-        let late = FallsSilent.goOn()
-        #expect(late > 0)
+        macOS.goOn()
         try await Task.sleep(for: .seconds(1))
         #expect(try saved == there)
         #expect(try String(contentsOf: taken, encoding: .utf8) == "someone else's")
+    }
+
+    /// Giving up a file is one more thing macOS may never finish.
+    @Test func stoppingDoesNotWaitForTheFileToBeGivenUp() async throws {
+        let clip = try await clip(), destination = try destination(), remote = Remote(), macOS = StandsStill(at: .givingUp, tries: 1)
+        defer { macOS.goOn() }
+        let save = Task {
+            try await MovieSaver.save([clip], to: destination, progress: { _ in }) { stage in
+                if stage == .writing(.finishing) {
+                    remote.stop()
+                    Thread.sleep(forTimeInterval: 0.5) // until the save has heard of it
+                }
+                macOS.reach(stage)
+            }
+        }
+        remote.controls(save)
+        await #expect(throws: CancellationError.self) { try await save.value }
+        #expect(macOS.waiting == 1)
+        #expect(try saved == [])
+    }
+
+    /// Whoever stopped does not want to hear that something else went wrong as well, or see it all begin again.
+    @Test func stoppingWinsOverEverythingElse() async throws {
+        let clip = try await clip(frames: 300), destination = try destination()
+        let again = Remote(), macOS = StandsStill(at: .drawing, tries: 1)
+        defer { macOS.goOn() }
+        let stuck = Task {
+            try await MovieSaver.save([clip], to: destination, patience: 5, progress: { if $0.hasStartedAgain { again.stop() } }) { macOS.reach($0) }
+        }
+        again.controls(stuck)
+        await #expect(throws: CancellationError.self) { try await stuck.value }
+
+        try damage(clip)
+        let failing = Remote()
+        let broken = Task {
+            try await MovieSaver.save([clip], to: destination, progress: { _ in }) { if $0 == .writing(.givingUp) { failing.stop() } }
+        }
+        failing.controls(broken)
+        await #expect(throws: CancellationError.self) { try await broken.value }
+        #expect(try saved == [])
+    }
+
+    @Test func startingAgainIsToldAndNothingOfTheFirstTryComesAfterIt() async throws {
+        let clip = try await clip(), destination = try destination(), macOS = StandsStill(at: .finishing, tries: 1)
+        let (steps, continuation) = AsyncStream.makeStream(of: MovieSaver.Progress.self)
+        _ = try await MovieSaver.save([clip], to: destination, patience: 5, progress: { continuation.yield($0) }) { macOS.reach($0) }
+        macOS.goOn()
+        try await Task.sleep(for: .seconds(1))
+        continuation.finish()
+        let heard = await steps.reduce(into: []) { $0.append($1) }
+        let written: [Double?] = (1...10).map { Double($0) / 10 } + [nil]
+        #expect(heard.filter { !$0.hasStartedAgain }.map(\.fraction) == written)
+        #expect(heard.filter(\.hasStartedAgain).map(\.fraction) == [0] + written)
+        #expect(heard.firstIndex(where: \.hasStartedAgain) == written.count)
+    }
+
+    /// In place of a macOS that never comes back, as often as wanted, until it is told to go on.
+    final class StandsStill: @unchecked Sendable {
+        private let lock = NSCondition(), stage: MovieWriter.Stage
+        private var tries: Int, mayGoOn = false, count = 0
+        /// How many threads it has kept waiting.
+        var waiting: Int { lock.withLock { count } }
+
+        init(at stage: MovieWriter.Stage, tries: Int) { (self.stage, self.tries) = (stage, tries) }
+
+        func reach(_ reached: MovieSaver.Stage) {
+            lock.withLock {
+                guard reached == .writing(stage), tries > 0 else { return }
+                tries -= 1
+                count += 1
+                while !mayGoOn { lock.wait() }
+            }
+        }
+
+        func goOn() {
+            lock.withLock {
+                mayGoOn = true
+                lock.broadcast()
+            }
+        }
     }
 
     private final class Counter: @unchecked Sendable {
@@ -153,38 +234,23 @@ import Testing
         func next() -> Int { lock.withLock { count += 1; return count } }
     }
 
-    /// Draws three pictures and then never comes back, until it is told to go on.
-    private final class FallsSilent: Composer, @unchecked Sendable {
-        private static let lock = NSCondition()
-        nonisolated(unsafe) private static var waiting = 0, mayGoOn = false
-        static var isSilent: Bool { lock.withLock { waiting > 0 } }
+    /// Stops a save from wherever it has got to.
+    private final class Remote: @unchecked Sendable {
+        private let lock = NSCondition()
+        private var save: Task<SavedVideo, any Error>?
 
-        private var left = 3
-
-        override init() {
-            super.init()
-            Self.lock.withLock { Self.mayGoOn = false }
-        }
-
-        /// How many had been waiting.
-        static func goOn() -> Int {
+        func controls(_ save: Task<SavedVideo, any Error>) {
             lock.withLock {
-                mayGoOn = true
+                self.save = save
                 lock.broadcast()
-                return waiting
             }
         }
 
-        override func draw(_ shot: Shot, from source: CVPixelBuffer?, into result: CVPixelBuffer) throws {
-            left -= 1
-            if left < 0 {
-                Self.lock.withLock {
-                    Self.waiting += 1
-                    while !Self.mayGoOn { Self.lock.wait() }
-                    Self.waiting -= 1
-                }
+        func stop() {
+            lock.withLock {
+                while save == nil { lock.wait() }
+                save?.cancel()
             }
-            try super.draw(shot, from: source, into: result)
         }
     }
 
@@ -241,21 +307,25 @@ import Testing
 
     @Test func aDamagedOriginalFailsPartWayAndLeavesNothingBehind() async throws {
         let clip = try await clip(frames: 300), destination = try destination()
-        // Wipe the middle of the pictures but keep the file's index, so trouble starts after saving has begun.
+        try damage(clip)
+        #expect(await failure(of: clip, to: destination) as? SaveProblem == .failed)
+        #expect(try saved == [])
+    }
+
+    /// Wipes the middle of the pictures but keeps the file's index, so trouble starts after saving has begun.
+    private func damage(_ clip: Clip) throws {
         let handle = try FileHandle(forUpdating: clip.url)
         let size = try handle.seekToEnd()
         try handle.seek(toOffset: size / 4)
         try handle.write(contentsOf: Data(count: Int(size / 4)))
         try handle.close()
-        #expect(await failure(of: clip, to: destination) as? SaveProblem == .failed)
-        #expect(try saved == [])
     }
 
     @Test func stoppingASaveLeavesNothingBehind() async throws {
         let clip = try await clip(frames: 300), destination = try destination()
-        let (steps, continuation) = AsyncStream.makeStream(of: Double.self)
+        let (steps, continuation) = AsyncStream.makeStream(of: MovieSaver.Progress.self)
         let task = Task { try await MovieSaver.save([clip, clip, clip], to: destination) { continuation.yield($0) } }
-        for await step in steps where step > 0 { break }
+        for await step in steps where step.fraction != 0 { break }
         #expect(try saved.count == 1) // the unfinished work, hidden from the user
         #expect(try saved[0].hasPrefix("."))
         task.cancel()
@@ -263,14 +333,13 @@ import Testing
         #expect(try saved == [])
     }
 
-    @Test(arguments: [MovieSaver.Stage.finishing, .publishing])
+    @Test(arguments: [MovieSaver.Stage.writing(.closing), .writing(.finishing), .publishing])
     func stoppingLateStillLeavesNothingBehind(stage: MovieSaver.Stage) async throws {
-        let clip = try await clip(), destination = try destination()
+        let clip = try await clip(), destination = try destination(), remote = Remote()
         let task = Task {
-            try await MovieSaver.save([clip], to: destination, progress: { _ in }) { reached in
-                if reached == stage { withUnsafeCurrentTask { $0?.cancel() } }
-            }
+            try await MovieSaver.save([clip], to: destination, progress: { _ in }) { if $0 == stage { remote.stop() } }
         }
+        remote.controls(task)
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(try saved == [])
     }
@@ -279,11 +348,11 @@ import Testing
     @Test(.timeLimit(.minutes(5))) func stoppingWhileTheFileIsFinishedNeverGetsStuck() async throws {
         let clip = try await clip(frames: 3), destination = try destination()
         for _ in 0..<60 {
+            let remote = Remote()
             let task = Task {
-                try await MovieSaver.save([clip], to: destination, progress: { _ in }) { reached in
-                    if reached == .finishing { withUnsafeCurrentTask { $0?.cancel() } }
-                }
+                try await MovieSaver.save([clip], to: destination, progress: { _ in }) { if $0 == .writing(.finishing) { remote.stop() } }
             }
+            remote.controls(task)
             await #expect(throws: CancellationError.self) { try await task.value }
         }
         #expect(try saved == [])
@@ -308,13 +377,13 @@ import Testing
         for name in ["My Video.mp4", "My Video 2.mp4"] {
             try Data("old".utf8).write(to: destination.folder.appending(path: name))
         }
+        let tries = Counter(), remote = Remote()
         let task = Task {
-            var tries = 0
-            return try await MovieSaver.save([clip], to: destination, progress: { _ in }) { reached in
-                if reached == .publishing { tries += 1 }
-                if tries == 3 { withUnsafeCurrentTask { $0?.cancel() } } // the third name is free
+            try await MovieSaver.save([clip], to: destination, progress: { _ in }) { reached in
+                if reached == .publishing, tries.next() == 3 { remote.stop() } // the third name is free
             }
         }
+        remote.controls(task)
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(try saved == ["My Video 2.mp4", "My Video.mp4"])
     }
@@ -343,12 +412,12 @@ import Testing
     }
 
     @Test func progressRisesToTheEnd() async throws {
-        let (steps, continuation) = AsyncStream.makeStream(of: Double.self)
+        let (steps, continuation) = AsyncStream.makeStream(of: MovieSaver.Progress.self)
         _ = try await MovieSaver.save([try await clip()], to: destination()) { continuation.yield($0) }
         continuation.finish()
         let all = await steps.reduce(into: []) { $0.append($1) }
-        #expect(all == all.sorted())
-        #expect(all.last == 1)
+        #expect(all.dropLast().map { $0.fraction ?? -1 } == (1...10).map { Double($0) / 10 })
+        #expect(all.last == .init(fraction: nil))
     }
 
     @Test(arguments: [("Tết ở quê", "Tết ở quê"), ("  Tết  ", "Tết"), ("1/1/2026 10:30", "1-1-2026 10-30"), ("Hai\ndòng\tchữ", "Hai dòng chữ"),

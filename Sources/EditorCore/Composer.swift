@@ -37,7 +37,7 @@ final class Shot: NSObject, AVVideoCompositionInstructionProtocol, Sendable {
 /// macOS could do this by itself, but each time it starts converting HDR colours to ordinary ones, it leaves the first
 /// picture unconverted: a flash at every cut to an iPhone clip. So `Assembly` labels everything in the composition as
 /// ordinary, which makes macOS pass the stored colours on untouched, and they are converted here by their true label.
-class Composer: NSObject, AVVideoCompositing, @unchecked Sendable {
+final class Composer: NSObject, AVVideoCompositing, @unchecked Sendable {
     let sourcePixelBufferAttributes: [String: any Sendable]? = [kCVPixelBufferPixelFormatTypeKey as String: [
         kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
     ]]

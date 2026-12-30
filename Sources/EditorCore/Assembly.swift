@@ -28,7 +28,8 @@ public struct Assembly: @unchecked Sendable {
         public let start: CMTime
     }
 
-    public init(_ clips: [Clip]) async throws {
+    /// `goingOn` is called before every clip that is looked at, because each may take a while.
+    public init(_ clips: [Clip], goingOn: () -> Void = {}) async throws {
         let composition = AVMutableComposition()
         guard let video = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
         else { throw ClipProblem.unreadable }
@@ -40,6 +41,7 @@ public struct Assembly: @unchecked Sendable {
         var sources: [Source] = []
         for clip in clips {
             try Task.checkCancellation()
+            goingOn()
             try clip.checkFile()
             switch clip.media {
             case .video(let url): sources.append(.video(try await SourceTracks(url: url)))
