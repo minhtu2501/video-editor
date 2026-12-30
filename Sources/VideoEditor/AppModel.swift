@@ -382,7 +382,7 @@ final class AppModel {
     private func get(_ song: OnlineSong, isForVideo: Bool) async -> Music? {
         // Those that must stay on this Mac. The work that is kept may be of another copy of the app, or not opened again yet. It is
         // read elsewhere, because the disk may not answer.
-        let needed = { @Sendable [weak self, unfinished] in (await self?.songsInUse ?? []) + [unfinished?.music] }
+        let needed = { @Sendable [weak self, unfinished] in (await self?.songsInUse ?? []) + [try unfinished?.music()] }
         return await open(song, isForVideo: isForVideo) { [weak self] () throws(SongProblem) in
             try await OnlineMusic.current.get(song, needed: needed) { [weak self] progress in
                 Task { @MainActor [weak self] in

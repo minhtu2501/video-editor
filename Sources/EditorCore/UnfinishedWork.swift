@@ -56,10 +56,11 @@ public final class UnfinishedWork {
         return .plan(contents.plan)
     }
 
-    /// The music of the work that is kept here, whoever has kept it. Changes nothing, and needs no lock. The disk may not answer.
-    public nonisolated var music: Music? {
+    /// The music of the work that is kept here, whoever has kept it. Nil if there is no work, or none with music, and an error if
+    /// that cannot be found out. Changes nothing, and needs no lock. The disk may not answer.
+    public nonisolated func music() throws -> Music? {
         struct Contents: Decodable { struct Plan: Decodable { let music: Music? }; let plan: Plan }
-        return (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Contents.self, from: $0) }?.plan.music
+        return try read().map { try JSONDecoder().decode(Contents.self, from: $0) }?.plan.music
     }
 
     public func keep(_ plan: EditPlan) throws {
@@ -102,7 +103,7 @@ public final class UnfinishedWork {
         guard lock >= 0 else { throw Problem.inUse }
     }
 
-    private func read() throws -> Data? {
+    private nonisolated func read() throws -> Data? {
         do { return try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return nil }
     }
 

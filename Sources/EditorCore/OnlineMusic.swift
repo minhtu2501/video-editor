@@ -110,12 +110,14 @@ public struct OnlineMusic: Sendable {
     }
 
     /// The song, ready for a video. Only asks the network if it is not on this Mac yet. To make room for it, others may go that
-    /// were not used for the longest time, but none that are `needed` at that moment. `tell` hears how much of it has arrived,
-    /// from 0 to 1.
-    public func get(_ song: OnlineSong, needed: @escaping @Sendable () async -> [Music?], tell: @escaping @Sendable (Double) -> Void = { _ in }) async throws(SongProblem) -> Music {
+    /// were not used for the longest time, but none that are `needed` at that moment. If that cannot be found out, none go. `tell`
+    /// hears how much of it has arrived, from 0 to 1.
+    ///
+    /// The song is safe from other open copies of the app from here until the plan that it gets into is written, see `settle`.
+    public func get(_ song: OnlineSong, needed: @escaping @Sendable () async throws -> [Music?], tell: @escaping @Sendable (Double) -> Void = { _ in }) async throws(SongProblem) -> Music {
         if let file = try await Music.timed({ _ in try file(of: song) }) {
             let music = try await Music(at: file, as: song)
-            try await Music.timed { _ in copies.tidy(keeping: Self.sums(await needed()).union([song.sha256])) }
+            try await Music.timed { try await settle(song, needed: needed, attempt: $0) }
             return music
         }
         let data: Data
@@ -140,12 +142,28 @@ public struct OnlineMusic: Sendable {
         defer { DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(at: new) } }
         let music = try await Music(at: new, as: song)
         try await Music.timed { attempt in
-            let needed = Self.sums(await needed()).union([song.sha256])
-            try keep(data, of: song, needed: needed, isWanted: attempt.checkIsWanted)
-            guard rename(new.path, try copies.place(of: song.sha256).path) == 0 else { throw SongProblem.notKept }
-            copies.tidy(keeping: needed)
+            try await settle(song, data, from: new, needed: needed, attempt: attempt)
         }
         return music
+    }
+
+    /// Puts the song into the shared folder if it is not there, and `new` in the place where this app uses it. All of that happens
+    /// while no other copy of the app makes room, and so does finding out what must stay: first what the others that are open have
+    /// in use, and only then what the plan that is kept says. Whoever closes in between has written its plan before. So a song
+    /// that was just chosen stays, whether its plan has been written yet or not.
+    private func settle(_ song: OnlineSong, _ data: Data? = nil, from new: URL? = nil, needed: @Sendable () async throws -> [Music?], attempt: Attempt) async throws {
+        let lock = try hold(isWanted: attempt.checkIsWanted)
+        defer { Self.release(lock) }
+        let others = copies.ofOthers(), own = (try? await needed()).map { Self.sums($0).union([song.sha256]) }
+        try attempt.checkIsWanted()
+        if new != nil || Self.contents(of: place(of: song), if: song) == nil {
+            guard let data = try data ?? copies.contents(of: song) else { throw SongProblem.notKept }
+            var needed: Set<String>?
+            if let others, let own { needed = own.union(others) }
+            try put(data, of: song, needed: needed, isWanted: attempt.checkIsWanted)
+        }
+        if let new { guard rename(new.path, try copies.place(of: song.sha256).path) == 0 else { throw SongProblem.notKept } }
+        if let own { copies.tidy(keeping: own) }
     }
 
     private static func sums(_ songs: [Music?]) -> Set<String> { Set(songs.compactMap { $0?.online?.sha256 }) }
@@ -176,7 +194,7 @@ public struct OnlineMusic: Sendable {
     private static func sum(of data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
     /// All of a song, or nil if the file is anything else. Whatever is there, no more than the size of the song is read.
-    private static func contents(of file: URL, if song: OnlineSong) -> Data? {
+    fileprivate static func contents(of file: URL, if song: OnlineSong) -> Data? {
         let descriptor = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
@@ -198,7 +216,10 @@ public struct OnlineMusic: Sendable {
         if let data = Self.contents(of: own, if: song) {
             // Another copy of the app may have made room, or somebody has tidied up. The work may still need it the next time.
             if (try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: shared.path)) == nil {
-                try? keep(data, of: song, needed: nil)
+                if let lock = try? hold() {
+                    defer { Self.release(lock) }
+                    try? put(data, of: song, needed: nil)
+                }
             }
             return own
         }
@@ -211,23 +232,28 @@ public struct OnlineMusic: Sendable {
         return own
     }
 
-    /// Puts it into the shared folder. For that, those go that were not used for the longest time, but only as many as it takes, and
-    /// none if it would not fit even so, or if it is not known which of them are `needed`. One copy of the app at a time does this.
-    private func keep(_ data: Data, of song: OnlineSong, needed: Set<String>?, isWanted: () throws -> Void = {}) throws {
-        let files = FileManager.default, keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
-        do { try files.createDirectory(at: folder, withIntermediateDirectories: true) } catch { throw SongProblem.notKept }
-        var lock: Int32 = -1
-        for _ in 0..<250 where lock < 0 {
+    /// One copy of the app at a time changes the shared folder. The others wait for a few seconds.
+    private func hold(isWanted: () throws -> Void = {}) throws -> Int32 {
+        do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) } catch { throw SongProblem.notKept }
+        for _ in 0..<250 {
             try isWanted()
-            lock = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_EXLOCK | O_NONBLOCK)
-            if lock < 0 {
-                guard errno == EWOULDBLOCK else { throw SongProblem.notKept }
-                usleep(20_000)
-            }
+            let lock = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_EXLOCK | O_NONBLOCK)
+            if lock >= 0 { return lock }
+            guard errno == EWOULDBLOCK else { throw SongProblem.notKept }
+            usleep(20_000)
         }
-        guard lock >= 0 else { throw SongProblem.notKept }
-        defer { flock(lock, LOCK_UN); close(lock) }
-        try isWanted()
+        throw SongProblem.notKept
+    }
+
+    private static func release(_ lock: Int32) {
+        flock(lock, LOCK_UN)
+        close(lock)
+    }
+
+    /// Puts it into the shared folder. For that, those go that were not used for the longest time, but only as many as it takes, and
+    /// none if it would not fit even so, or if it is not known which of them are `needed`. Only for whoever has the lock.
+    private func put(_ data: Data, of song: OnlineSong, needed: Set<String>?, isWanted: () throws -> Void = {}) throws {
+        let files = FileManager.default, keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
         do {
             var others: [(file: URL, sum: String, size: Int, used: Date)] = []
             for file in try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys)) {
@@ -241,6 +267,7 @@ public struct OnlineMusic: Sendable {
             }
             func isNeeded(_ sum: String) -> Bool { needed?.contains(sum) ?? true }
             guard others.filter({ isNeeded($0.sum) }).reduce(song.size, { $0 + $1.size }) <= room else { throw SongProblem.notKept }
+            try isWanted() // the disk may have taken long
             var total = others.reduce(song.size) { $0 + $1.size }
             for other in others.sorted(by: { $0.used < $1.used }) where total > room && !isNeeded(other.sum) {
                 if (try? files.removeItem(at: other.file)) != nil { total -= other.size }
@@ -249,15 +276,18 @@ public struct OnlineMusic: Sendable {
             let new = folder.appending(path: ".\(UUID()).m4a")
             defer { try? files.removeItem(at: new) }
             try Self.write(data, to: new)
+            try isWanted()
             guard rename(new.path, place(of: song).path) == 0 else { throw SongProblem.notKept }
         } catch { throw SongProblem.notKept }
     }
 }
 
 /// The songs that this open copy of the app uses, in a temporary folder of its own. What was checked is what is played and saved,
-/// whatever happens to the shared folder meanwhile. Once the app is closed, the next one that uses such a song removes the folder.
+/// whatever happens to the shared folder meanwhile. What is in here also tells the others which songs they must leave in the shared
+/// folder. Once the app is closed, the next one that uses such a song removes the folder.
 final class SongCopies: @unchecked Sendable {
     private static let prefix = "com.minhtu2501.video-editor.songs-"
+    private static var parent: URL { FileManager.default.temporaryDirectory }
     private let lock = NSLock()
     /// Held as long as the folder is in use, so that others can tell.
     private var mine: (folder: URL, hold: Int32)?
@@ -272,6 +302,12 @@ final class SongCopies: @unchecked Sendable {
 
     private static func hold(_ folder: URL) -> Int32 { open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_EXLOCK | O_NONBLOCK) }
 
+    /// Those of all open copies of the app, and what is left of closed ones. Nobody else gives a folder such a name.
+    private static func folders() throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix(prefix) && $0.lastPathComponent.dropFirst(prefix.count).wholeMatch(of: /[A-Za-z0-9]{6}/) != nil }
+    }
+
     private func folder() throws -> URL {
         try lock.withLock {
             // macOS deletes temporary files after some days.
@@ -280,14 +316,13 @@ final class SongCopies: @unchecked Sendable {
                 Self.remove(mine.folder, mine.hold)
                 self.mine = nil
             }
-            let parent = FileManager.default.temporaryDirectory
-            for left in (try? FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil)) ?? [] where left.lastPathComponent.hasPrefix(Self.prefix) {
+            for left in (try? Self.folders()) ?? [] {
                 let hold = Self.hold(left)
                 if hold >= 0 { Self.remove(left, hold) }
             }
             // Another copy of the app may take it for one that was left, in the moment before it is held.
             for _ in 0..<5 {
-                var template = Array(parent.appending(path: Self.prefix + "XXXXXX").path.utf8CString)
+                var template = Array(Self.parent.appending(path: Self.prefix + "XXXXXX").path.utf8CString)
                 guard mkdtemp(&template) != nil else { break }
                 let folder = URL(filePath: template.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }), hold = Self.hold(folder)
                 if hold >= 0 {
@@ -303,6 +338,29 @@ final class SongCopies: @unchecked Sendable {
 
     /// Named like a song, because macOS goes by that.
     func newFile() throws -> URL { try folder().appending(path: "\(UUID()).m4a") }
+
+    func contents(of song: OnlineSong) throws -> Data? { OnlineMusic.contents(of: try place(of: song.sha256), if: song) }
+
+    /// The songs that other open copies of the app have in use at the moment, by their checksums. Nil if that cannot be found out.
+    func ofOthers() -> Set<String>? {
+        guard let folders = try? Self.folders() else { return nil }
+        let mine = lock.withLock { self.mine?.folder.lastPathComponent }
+        var result: Set<String> = []
+        for folder in folders where folder.lastPathComponent != mine {
+            let hold = Self.hold(folder)
+            if hold >= 0 { // left by one that is closed
+                flock(hold, LOCK_UN)
+                close(hold)
+                continue
+            }
+            if errno == ENOENT { continue }
+            guard errno == EWOULDBLOCK else { return nil }
+            do {
+                result.formUnion(try FileManager.default.contentsOfDirectory(atPath: folder.path).compactMap { $0.wholeMatch(of: /([0-9a-f]{64})\.m4a/).map { String($0.1) } })
+            } catch CocoaError.fileReadNoSuchFile {} catch { return nil } // closed at this very moment
+        }
+        return result
+    }
 
     /// Everything else can be copied again if it is wanted.
     func tidy(keeping sums: Set<String>) {

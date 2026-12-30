@@ -28,16 +28,24 @@ extension Music {
         }
     }
 
-    /// To be played by itself, from where `file()` says.
-    public func asset(at url: URL) -> AVAsset { SongFile.asset(url, isClosed: online != nil) }
+    /// To be played by itself. It is exactly what was listened to when the song was opened, and what a video gets: one track, from
+    /// its first sound to its last. A file may hold more than that, such as a long silence before it or another track.
+    public func recording() async throws(SongProblem) -> AVAsset {
+        try await Self.timed { attempt in
+            let sound = try await openedSound(attempt), result = AVMutableComposition()
+            guard let track = result.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw SongProblem.unreadable }
+            try track.insertTimeRange(sound.range, of: sound.track, at: .zero)
+            return result
+        }
+    }
 
     /// What is to be played, from a file that is still the chosen one.
-    func sound() async throws(SongProblem) -> SoundTrack {
-        try await Self.timed { attempt in
-            let url = try self.place()
-            attempt.isAlive()
-            return try await SongFile(url: url, isClosed: online != nil).sound
-        }
+    func sound() async throws(SongProblem) -> SoundTrack { try await Self.timed(openedSound) }
+
+    @Sendable private func openedSound(_ attempt: Attempt) async throws -> SoundTrack {
+        let url = try place()
+        attempt.isAlive()
+        return try await SongFile(url: url, isClosed: online != nil).sound
     }
 }
 
@@ -57,15 +65,15 @@ struct SongFile {
 
     init(url: URL, isClosed: Bool = false) async throws {
         let asset = Self.asset(url, isClosed: isClosed)
-        // Should macOS not even get far enough to say so, the name does: music apps lend their songs as “m4p”.
-        if (try? await asset.load(.hasProtectedContent)) ?? (url.pathExtension.lowercased() == "m4p") { throw SongProblem.protected }
-        guard let track = try await SourceTracks.mainTrack(of: .audio, in: asset),
-              let range = try await SourceTracks.presentedRange(of: track) else { throw SongProblem.unreadable }
         if isClosed {
             for track in try await asset.load(.tracks) {
                 guard try await track.load(.isSelfContained) else { throw SongProblem.unreadable }
             }
         }
+        // Should macOS not even get far enough to say so, the name does: music apps lend their songs as “m4p”.
+        if (try? await asset.load(.hasProtectedContent)) ?? (url.pathExtension.lowercased() == "m4p") { throw SongProblem.protected }
+        guard let track = try await SourceTracks.mainTrack(of: .audio, in: asset),
+              let range = try await SourceTracks.presentedRange(of: track) else { throw SongProblem.unreadable }
         _ = try await track.load(.formatDescriptions) // for `SoundTrack.edge`
         sound = SoundTrack(asset: asset, track: track, range: Assembly.onSoundClock(range, isInside: true))
         guard sound.range.duration >= Self.shortest else { throw SongProblem.tooShort }

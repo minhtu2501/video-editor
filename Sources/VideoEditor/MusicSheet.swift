@@ -21,14 +21,14 @@ final class ListeningModel {
         stop()
         guard !wasPlaying else { return }
         song = next
-        let mine = turn, url: URL
-        do { url = try await next.file() } catch {
+        let mine = turn, recording: AVAsset
+        do { recording = try await next.recording() } catch {
             guard mine == turn else { return }
             stop()
             throw error
         }
         guard mine == turn else { return }
-        let item = AVPlayerItem(asset: next.asset(at: url)), center = NotificationCenter.default
+        let item = AVPlayerItem(asset: recording), center = NotificationCenter.default
         center.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item).map { _ in true }
             .merge(with: center.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item).map { _ in false },
                    item.publisher(for: \.status).filter { $0 == .failed }.map { _ in false },

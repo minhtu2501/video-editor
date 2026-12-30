@@ -9,7 +9,7 @@ extension Music {
 }
 
 /// The song under the video. The songs are made here and are nothing but tones.
-@Suite(.serialized) struct MusicTests {
+@Suite(.serialized, .timeLimit(.minutes(5))) struct MusicTests {
     let folder = try! TemporaryFolder()
     private let second = MovieWriter.sampleRate
 
@@ -641,7 +641,10 @@ extension Music {
     /// Lets a song be opened only when the test says so, and then even if nobody wants it any more.
     private final class Gate: @unchecked Sendable {
         private let (stream, open) = AsyncStream.makeStream(of: Void.self)
-        func wait() async { await Task.detached { [stream] in for await _ in stream { return } }.value }
+        func wait() async {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 60) { [open] in open.yield() } // a test that went wrong comes to an end, too
+            await Task.detached { [stream] in for await _ in stream { return } }.value
+        }
         func pass() { open.yield() }
     }
 
@@ -665,7 +668,7 @@ extension Music {
                     return slow
                 }
                 let choosing = Task { await model.openSong(self.folder.url) }
-                while !model.isOpeningSong { await Task.yield() }
+                try await waitUntil(pause: nil) { model.isOpeningSong }
                 await decide(model)
                 #expect(!model.isOpeningSong, "\(name)")
                 gate.pass()
@@ -682,7 +685,7 @@ extension Music {
             return slow
         }
         let choosing = Task { await model.openSong(self.folder.url) }
-        while !model.isOpeningSong { await Task.yield() }
+        try await waitUntil(pause: nil) { model.isOpeningSong }
         await model.openSong(quick)
         gate.pass()
         await choosing.value
@@ -711,7 +714,7 @@ extension Music {
         await model.openSong(url)
         try FileManager.default.removeItem(at: url)
         model.save(to: .init(folder: folder.url, name: "x"))
-        while model.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !model.isSaving }
         guard case .failed(SongProblem.missing) = model.saving else { Issue.record("\(model.saving as Any)"); return }
         model.goBackAndChange()
         #expect(model.step == .preview)
@@ -742,17 +745,19 @@ extension Music {
         try FileManager.default.removeItem(at: url)
         await model.listen(to: one)
         #expect(model.songProblem == .missing && model.listening.song == nil)
-        // One that cannot be played after all, which only shows once it should begin.
+        // One that cannot be played after all, and one that breaks off in the middle.
         let text = folder.url.appending(path: "text.mp3")
         try Data("This is not a song.".utf8).write(to: text)
         await model.listen(to: try untested(text))
-        #expect(model.songProblem == nil)
-        let deadline = ContinuousClock.now + .seconds(20)
-        while model.songProblem == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(model.songProblem == .unreadable && model.listening.song == nil)
+        model.songProblem = nil
+        await model.listen(to: other)
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: model.listening.player.currentItem)
+        try await waitUntil(within: .seconds(20)) { model.songProblem != nil }
         #expect(model.songProblem == .unreadable && model.listening.song == nil)
         // Stopped before the file was even open: nothing starts later.
         async let started: Void = model.listen(to: other)
-        while model.listening.song == nil { await Task.yield() }
+        try await waitUntil(pause: nil) { model.listening.song != nil }
         model.listening.stop()
         await started
         #expect(model.listening.song == nil && model.listening.player.currentItem == nil)
