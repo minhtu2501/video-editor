@@ -4218,6 +4218,23 @@
         }
       }
     },
+    "The other video has been thrown away. You can choose again now." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The other video has been thrown away. You can choose again now."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã bỏ video đó. Giờ bạn có thể chọn lại."
+          }
+        }
+      }
+    },
     "The song could not be kept on this Mac. There may not be enough free space." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5489,6 +5506,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ghi “%@”"
+          }
+        }
+      }
+    },
+    "Your Mac has not finished throwing the other video away. It may still go later, or it may stay. You can close this message and keep working." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Mac has not finished throwing the other video away. It may still go later, or it may stay. You can close this message and keep working."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy chưa bỏ xong video đó. Lát nữa video đó có thể mất, hoặc vẫn còn. Bạn có thể đóng thông báo này và làm video tiếp."
           }
         }
       }

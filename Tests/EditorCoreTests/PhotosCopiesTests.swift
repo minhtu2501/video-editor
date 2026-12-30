@@ -16,8 +16,8 @@ import UniformTypeIdentifiers
     private func copies(most: Int64 = 30_000_000_000, patience: Double = 20, longest: Double = 60, free: Int64 = 100_000_000_000) -> PhotosCopies {
         PhotosCopies(folder: place, most: most, spare: 2_000_000_000, patience: patience, longest: longest) { _, _ in free }
     }
-    private func open(_ copies: PhotosCopies) -> AppModel {
-        AppModel(updates: UpdateModel(updater: nil), unfinished: UnfinishedWork(file: work), copies: copies, reducesMotion: { false })
+    private func open(_ copies: PhotosCopies, beforeRemoving: @escaping @Sendable () -> Void = {}) -> AppModel {
+        AppModel(updates: UpdateModel(updater: nil), unfinished: UnfinishedWork(file: work, beforeRemoving: beforeRemoving), copies: copies, reducesMotion: { false })
     }
     /// As quitting does it. The app itself has to be gone as well before the next one gets its folder.
     private func quit(_ model: AppModel) {
@@ -630,7 +630,7 @@ import UniformTypeIdentifiers
         let before = try Data(contentsOf: offer.work.file)
         try (before + Data(" ".utf8)).write(to: offer.work.file)
         await model.makeRoom()
-        #expect(there.count == 4 && aside.count == 3 && model.offer == nil && model.hasOfferFailed && !model.isMakingRoom && model.photosRequest == nil)
+        #expect(there.count == 4 && aside.count == 3 && model.offer == nil && model.throwingAway == .failed && !model.isMakingRoom && model.photosRequest == nil)
         try before.write(to: offer.work.file)
 
         // While one of them cannot be read, nobody knows whose copies they are.
@@ -644,7 +644,7 @@ import UniformTypeIdentifiers
         for left in [1, 0] {
             await model.take([try picked("E"), try picked("F"), try picked("G")], for: .more)
             offer = try #require(model.offer)
-            #expect(offer.work.isSetAside && !model.hasOfferFailed)
+            #expect(offer.work.isSetAside && model.throwingAway == nil)
             let gone = there.count
             await model.makeRoom()
             #expect(there.count == gone - offer.count && aside.count == left + 1 && !files.fileExists(atPath: offer.work.file.path) && model.photosRequest != nil)
@@ -686,6 +686,71 @@ import UniformTypeIdentifiers
         await copies.elsewhere {}
         #expect(there == ["A.jpeg"])
         model.updates.handOver()
+    }
+
+    /// The last video takes all the room, and the user begins a new one and wants to choose something.
+    private func offered(_ copies: PhotosCopies, beforeRemoving: @escaping @Sendable () -> Void = {}) async throws -> AppModel {
+        var last: AppModel? = open(self.copies())
+        await last?.take([try picked("A"), try picked("B")], for: .more)
+        last.map(quit)
+        last = nil
+        let model = open(copies, beforeRemoving: beforeRemoving)
+        model.startFresh()
+        await model.take([try picked("C")], for: .more)
+        #expect(model.offer?.count == 2 && there == ["A.jpeg", "B.jpeg"])
+        return model
+    }
+
+    /// The user was told that it did not work, so it must not happen later.
+    @Test func whatWasGivenUpIsNotThrownAwayLater() async throws {
+        let size = Int64(try Data(contentsOf: photo()).count), gate = Gate(), isStuck = OSAllocatedUnfairLock(initialState: false)
+        let copies = PhotosCopies(folder: place, most: size * 2 + 10, free: { _, _ in 100_000_000_000 }, beforeDisk: { if isStuck.withLock({ $0 }) { gate.pass() } })
+        let model = try await offered(copies), before = try Data(contentsOf: work)
+        isStuck.withLock { $0 = true }
+        await model.makeRoom()
+        #expect(gate.isReached && model.throwingAway == .failed && model.offer == nil && !model.isMakingRoom && model.photosRequest == nil)
+        isStuck.withLock { $0 = false }
+        gate.open()
+        await copies.elsewhere {}
+        #expect(try Data(contentsOf: work) == before && there == ["A.jpeg", "B.jpeg"] && model.throwingAway == .failed)
+        // It can be tried again.
+        await model.take([try picked("C")], for: .more)
+        #expect(model.offer?.count == 2 && model.throwingAway == nil)
+        await model.makeRoom()
+        #expect(!FileManager.default.fileExists(atPath: work.path) && there == [] && model.photosRequest != nil)
+        quit(model)
+    }
+
+    enum Meanwhile: CaseIterable { case waits, waitsInVain, goesOn }
+    /// It had begun when the time was over, so nobody can say what becomes of it until the disk answers.
+    @Test(arguments: Meanwhile.allCases) func throwingAwayThatHasBegunIsLeftOpen(_ user: Meanwhile) async throws {
+        let size = Int64(try Data(contentsOf: photo()).count), gate = Gate(), files = FileManager.default, support = work.deletingLastPathComponent().path
+        let copies = copies(most: size * 2 + 10), model = try await offered(copies, beforeRemoving: gate.pass), before = try Data(contentsOf: work)
+        let making = Task { await model.makeRoom() }
+        try await waitUntil(within: .seconds(20)) { model.throwingAway != nil }
+        #expect(gate.isReached && model.throwingAway == .open && model.offer == nil && model.isMakingRoom && model.photosRequest == nil)
+        if user == .goesOn {
+            // This belongs into the same file, and must not go with what was there.
+            let taking = Task { await model.open([try photo()]) }
+            try await waitUntil(within: .seconds(5)) { !model.clips.isEmpty }
+            #expect(try Data(contentsOf: work) == before && !model.isEverythingChosenKept && model.throwingAway == nil)
+            gate.open()
+            try await taking.value
+        } else {
+            if user == .waitsInVain { try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: support) }
+            gate.open()
+        }
+        await making.value
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: support)
+        #expect(!model.isMakingRoom && model.photosRequest == nil)
+        switch user {
+        case .waits: #expect(model.throwingAway == .done && !files.fileExists(atPath: work.path) && there == [])
+        case .waitsInVain: #expect(try model.throwingAway == .failed && Data(contentsOf: work) == before && there == ["A.jpeg", "B.jpeg"])
+        case .goesOn:
+            #expect(model.throwingAway == nil && model.isEverythingChosenKept && there == [])
+            #expect(try UnfinishedWork(file: work).all().first?.text.contains(model.clips[0].url.lastPathComponent) == true)
+        }
+        quit(model)
     }
 
     /// Tidying up that was asked for before something arrived, and comes late.

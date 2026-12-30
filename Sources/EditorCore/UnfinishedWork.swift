@@ -1,5 +1,6 @@
 import CoreMedia
 import Foundation
+import os
 
 /// A small file with everything the user has decided, so that closing the app loses nothing. It only says where the photos
 /// and videos are, and never holds any of them.
@@ -27,7 +28,10 @@ public final class UnfinishedWork {
     private var known: Data?
     private var isUnreadable = false
 
-    public init(file: URL) { self.file = file }
+    /// The tests let deleting take as long as a disk that does not answer.
+    private nonisolated let beforeRemoving: @Sendable () -> Void
+
+    public init(file: URL, beforeRemoving: @escaping @Sendable () -> Void = {}) { (self.file, self.beforeRemoving) = (file, beforeRemoving) }
 
     deinit { Self.release(lock) }
 
@@ -85,11 +89,22 @@ public final class UnfinishedWork {
     /// Whether this copy of the app is the one that looks after all of it. Does not ask the disk.
     public var isMine: Bool { lock >= 0 }
 
-    /// Deletes this one for good, but only if it is still what the user was asked about. Only if it `isMine`. The disk may not answer.
-    public nonisolated func throwAway(_ work: Kept) throws {
+    /// Between whoever does something that cannot be taken back and whoever does not want to wait for it any longer. Only the first
+    /// of them gets it. So either it never begins, or it is known that it has begun.
+    public final class LastWord: Sendable {
+        private let isTaken = OSAllocatedUnfairLock(initialState: false)
+        public init() {}
+        public func take() -> Bool { isTaken.withLock { isTaken in defer { isTaken = true }; return !isTaken } }
+    }
+
+    /// Deletes this one for good, but only if it is still what the user was asked about, and if nobody has the last word yet. Only if
+    /// it `isMine`. The disk may not answer.
+    public nonisolated func throwAway(_ work: Kept, unless lastWord: LastWord) throws {
         let now: Data
         do { now = try Data(contentsOf: work.file) } catch CocoaError.fileReadNoSuchFile { return }
         guard now == work.contents else { throw Problem.inUse }
+        guard lastWord.take() else { throw CancellationError() }
+        beforeRemoving()
         try FileManager.default.removeItem(at: work.file)
     }
 

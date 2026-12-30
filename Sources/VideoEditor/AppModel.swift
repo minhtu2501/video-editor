@@ -2,6 +2,7 @@ import AppKit
 import CoreMedia
 import EditorCore
 import Observation
+import os
 import UniformTypeIdentifiers
 
 @MainActor @Observable
@@ -37,7 +38,7 @@ final class AppModel {
     private(set) var currentClipID: Clip.ID?
     private(set) var isOpeningFiles = false
     private(set) var saving: Saving?
-    var rejections: [Rejection] = [] { didSet { (offer, hasOfferFailed) = (nil, false) } }
+    var rejections: [Rejection] = [] { didSet { (offer, throwingAway) = (nil, nil) } }
     /// Whether the rejections are about work of last time, or about files that were just chosen.
     private(set) var isAboutLastTime = false
     /// Clips whose files cannot be used right now. They stay in the list, because a file may come back.
@@ -216,9 +217,14 @@ final class AppModel {
     }
     /// What the user could throw away to make room. It belongs to the `rejections` that are shown, and goes with them.
     private(set) var offer: Offer?
+    /// Until it is known what became of it, which may be long after the user was told that this is open.
     private(set) var isMakingRoom = false
-    /// The user wanted that, and it did not work.
-    private(set) var hasOfferFailed = false
+    /// What the user has to know about it. Nil if there is nothing, or once the `rejections` are gone.
+    enum ThrowingAway { case failed, open, done }
+    private(set) var throwingAway: ThrowingAway? { didSet { if let throwingAway { announce(String(localized: throwingAway.words)) } } }
+    /// The unfinished work may be deleted at any moment. What is written there now could go with it, so that waits.
+    @ObservationIgnored private var isWorkGoing = false
+    @ObservationIgnored private var isWorkWaiting = false
 
     struct Fetching {
         let count: Int
@@ -275,7 +281,7 @@ final class AppModel {
     /// Everything that is kept and has copies which nothing else needs. If any of it cannot be read, nobody knows whose they are, and
     /// nothing is offered. The same goes if another copy of the app looks after it.
     private func findOffers() async -> [Offer] {
-        guard let copies, let unfinished, unfinished.isMine else { return [] }
+        guard let copies, let unfinished, unfinished.isMine, !isMakingRoom else { return [] }
         let here = session.files
         return await copies.elsewhere {
             guard let all = try? unfinished.all() else { return [] }
@@ -288,17 +294,39 @@ final class AppModel {
         } ?? []
     }
 
-    /// Throws away what is offered, for good, and nothing else, and lets the user choose once more.
+    /// Throws away what is offered, for good, and nothing else, and lets the user choose once more. If the disk does not answer in
+    /// time, it does not happen at all. If it had begun by then, nobody can say, and the user hears what became of it later.
     func makeRoom() async {
         guard let offer, let copies, let unfinished, unfinished.isMine, !isMakingRoom else { return }
         isMakingRoom = true
         defer { isMakingRoom = false }
-        guard await copies.elsewhere({ (try? unfinished.throwAway(offer.work)) != nil }) == true else {
-            (self.offer, hasOfferFailed) = (nil, true)
-            return announce(String(localized: "The other video could not be thrown away just now. Please try again later."))
+        isWorkGoing = !offer.work.isSetAside
+        let lastWord = UnfinishedWork.LastWord(), isGone = OSAllocatedUnfairLock(initialState: false)
+        let isAnswered = await copies.elsewhere { () -> Void in
+            let hasWorked = (try? unfinished.throwAway(offer.work, unless: lastWord)) != nil
+            isGone.withLock { $0 = hasWorked }
+        } != nil
+        let isLate = !isAnswered && !lastWord.take()
+        if isLate {
+            (self.offer, throwingAway) = (nil, .open)
+            // One after the other, so this is only done after that.
+            await copies.elsewhere(patience: .infinity) {}
         }
+        isWorkGoing = false
+        if isWorkWaiting {
+            isWorkWaiting = false
+            keepWork()
+        }
+        let isDone = isGone.withLock { $0 }
+        if isLate {
+            // The user may have closed the message, and that one said that either may happen.
+            if throwingAway == .open { throwingAway = isDone ? .done : .failed }
+        } else if !isDone {
+            (self.offer, throwingAway) = (nil, .failed)
+        }
+        guard isDone else { return }
         await tidyCopies()
-        chooseFromPhotosAgain()
+        if !isLate { chooseFromPhotosAgain() }
     }
 
     /// For the same reason as before, unless the clip that it was about is gone.
@@ -769,6 +797,10 @@ final class AppModel {
 
     private func keepWork() {
         guard let unfinished else { return }
+        guard !isWorkGoing else {
+            (isWorkWaiting, isWorkKept) = (true, false)
+            return
+        }
         do {
             unfinished.name = typedName
             if isFinished { try unfinished.forget() } else { try unfinished.keep(session.plan) }

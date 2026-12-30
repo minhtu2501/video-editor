@@ -227,23 +227,30 @@ private struct RejectionSheet: View {
                 }
                 .disabled(model.isMakingRoom)
             } else {
-                Text(model.hasOfferFailed ? "The other video could not be thrown away just now. Please try again later."
-                     : model.clips.isEmpty && model.rejections.contains { $0.problem == .roomTaken }
+                Text(model.throwingAway?.words ?? (model.clips.isEmpty && model.rejections.contains { $0.problem == .roomTaken }
                      ? "If the app is open a second time, finish the video there and close it. Then there is more room here."
-                     : "What you already added is still here.")
+                     : "What you already added is still here."))
                     .textStyle(.body).fixedSize(horizontal: false, vertical: true)
-                Flow(ends: .apart) {
-                    Button("Choose Another Photo or Video") {
-                        let isFromPhotos = model.rejections.contains { $0.isFromPhotos }
-                        model.rejections = []
-                        // Let the sheet go away before the file window appears.
-                        Task { if isFromPhotos { model.chooseFromPhotosAgain() } else { model.chooseFiles() } }
-                    }
-                    .buttonStyle(.big(.primary))
-                    .focused($leadsOn)
+                if model.throwingAway == .open {
+                    // Before that is over, there is nothing else to offer.
                     Button("Close") { model.rejections = [] }
-                        .buttonStyle(.big())
+                        .buttonStyle(.big(.primary))
                         .keyboardShortcut(.cancelAction)
+                        .focused($leadsOn)
+                } else {
+                    Flow(ends: .apart) {
+                        Button("Choose Another Photo or Video") {
+                            let isFromPhotos = model.rejections.contains { $0.isFromPhotos }
+                            model.rejections = []
+                            // Let the sheet go away before the file window appears.
+                            Task { if isFromPhotos { model.chooseFromPhotosAgain() } else { model.chooseFiles() } }
+                        }
+                        .buttonStyle(.big(.primary))
+                        .focused($leadsOn)
+                        Button("Close") { model.rejections = [] }
+                            .buttonStyle(.big())
+                            .keyboardShortcut(.cancelAction)
+                    }
                 }
             }
         }
@@ -252,6 +259,17 @@ private struct RejectionSheet: View {
         .foregroundStyle(Palette.ink.color)
         .background(Palette.canvas.color)
         .task { leadsOn = true }
+        .onChange(of: model.throwingAway) { Task { leadsOn = true } } // with other buttons
+    }
+}
+
+extension AppModel.ThrowingAway {
+    var words: LocalizedStringResource {
+        switch self {
+        case .failed: "The other video could not be thrown away just now. Please try again later."
+        case .open: "Your Mac has not finished throwing the other video away. It may still go later, or it may stay. You can close this message and keep working."
+        case .done: "The other video has been thrown away. You can choose again now."
+        }
     }
 }
 
