@@ -226,9 +226,76 @@ import UniformTypeIdentifiers
             let begins = entry.first * 1600 + 24_000
             try #require(sound.count > begins + 48_000)
             let first = try #require((begins - 4000...begins + 4000).first { abs(sound[$0]) > 0.1 })
-            // 5 ms, which nobody notices. What matters is that it does not add up: without the silence it was 28 ms after a minute.
-            #expect(abs(first - begins) < 240, "clip \(index / 2): \(first - begins)")
+            // 1 ms. Without the silence it was 28 ms after a minute, and with a volume of exactly 0 in the gaps 14 ms.
+            #expect(abs(first - begins) < 48, "clip \(index / 2): \(first - begins)")
         }
+    }
+
+    struct Joined: CustomTestStringConvertible, Sendable {
+        var testDescription: String
+        var hasFades = false, isMuted = false, isAAC = false, isHalfAAC = false
+        /// Samples a second of the song under it.
+        var song: Double?
+    }
+
+    /// Clips with 44,100 and 48,000 samples a second, next to each other and with photos between them. Each is
+    /// within 1 ms of its place and otherwise, sample by sample, what it is in its file, and where there is no sound it is silent
+    /// all the time: nothing is lost or heard twice. In 1.4 the first moment of a clip was often heard a second or two before it.
+    @Test(arguments: [Joined(testDescription: "cuts"), Joined(testDescription: "fades", hasFades: true), Joined(testDescription: "a muted clip", isMuted: true),
+                      Joined(testDescription: "AAC", isAAC: true), Joined(testDescription: "HE-AAC", isAAC: true, isHalfAAC: true),
+                      Joined(testDescription: "a song at 48,000", hasFades: true, song: 48_000), Joined(testDescription: "a song at 44,100", hasFades: true, song: 44_100)])
+    func everySoundIsWhereThePlanHasIt(_ joined: Joined) async throws {
+        let rhythm = CMTime(value: 1, timescale: 25), pitch = 200.0, height = 16_000.0 / 32_768
+        func clip(_ sampleRate: Double, _ count: Int32) async throws -> Clip {
+            var clip = try await Fixture(size: CGSize(width: 160, height: 90), frameDuration: rhythm, frames: 40, sound: .init(
+                sampleRate: sampleRate, isAAC: joined.isAAC, isHalfAAC: joined.isHalfAAC && sampleRate == 44_100, tones: [0...2], pitch: pitch)).clip(in: folder)
+            clip.keepFromHere(at: CMTimeMultiply(rhythm, multiplier: 10))
+            clip.stopKeepingHere(at: CMTimeMultiply(rhythm, multiplier: 10 + count))
+            return clip
+        }
+        let phone = try await clip(44_100, 12), other = try await clip(48_000, 10), short = try await clip(44_100, 3)
+        var muted = other
+        muted.isMuted = joined.isMuted
+        var plan = EditPlan(clips: [phone, try photo(0.5, shown: 150), phone, other, phone, muted, short, muted, phone,
+                                    try photo(0.5, shown: 60), other, try photo(0.5, shown: 90), phone], look: look { $0.hasFades = joined.hasFades })
+        if joined.isHalfAAC, case .video(let url) = phone.media {
+            let track = try #require(await AVURLAsset(url: url).loadTracks(withMediaType: .audio).first)
+            #expect(try await track.load(.formatDescriptions).first?.audioStreamBasicDescription?.mSampleRate == 22_050)
+            #expect(try await Silence.sampleRate(of: track) == 44_100)
+        }
+        var level = 1.0
+        if let sampleRate = joined.song {
+            // Nothing is heard of it, but it has tracks of its own, and the clips are turned down for it.
+            let url = folder.url.appending(path: "song.wav")
+            func write() throws { // the file is only complete once nobody has it any more
+                let file = try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2])
+                let silence = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(9 * sampleRate))!
+                silence.frameLength = silence.frameCapacity
+                try file.write(from: silence)
+            }
+            try write()
+            plan.music = Music(song: .own(url, try FileStamp(of: url)), gain: 1)
+            level = MusicBed.level(for: 1, besideClips: height)
+        }
+
+        let schedule = Schedule(plan), entries = schedule.entries
+        var sound = try await mixedSound(of: Assembly(plan)), silent = IndexSet(0..<schedule.pictureCount * 1600)
+        // What macOS leaves out at the very end is silent in the file.
+        sound += [Float](repeating: 0, count: max(0, silent.count - sound.count))
+        for (index, entry) in entries.enumerated() {
+            guard case .part(let place, let kept) = entry.content, case .video = plan.clips[place].media, !plan.clips[place].isMuted else { continue }
+            let begin = entry.first * 1600, end = begin + Int((kept.duration.seconds * 48_000).rounded())
+            silent.remove(integersIn: max(begin - 48, 0)..<end + 48)
+            // Where nothing else is heard, and it is as loud as it gets.
+            let rise = index == 0 ? schedule.opening : entry.fade, fall = index + 1 == entries.count ? schedule.closing : entries[index + 1].fade
+            let alone = begin + rise * 1600 + 48..<min(end, (entry.end - fall) * 1600) - 48
+            let shift = (-48...48).first { shift in
+                alone.allSatisfy { abs(Double(sound[$0 + shift]) - height * level * sin((kept.start.seconds + Double($0 - begin) / 48_000) * 2 * .pi * pitch)) < 0.03 }
+            }
+            #expect(shift != nil, "part \(index) is not within 1 ms of its place, or not as it should be")
+        }
+        let heard = IndexSet(silent.filter { abs(sound[$0]) > 0.02 })
+        #expect(heard.isEmpty, "sound where there should be none: \(heard.rangeView.map(\.description)), parts begin at \(entries.map { $0.first * 1600 })")
     }
 
     /// There and back again through both pairs of tracks, with a plain cut among the fades.

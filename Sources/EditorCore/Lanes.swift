@@ -5,47 +5,54 @@
 /// pair and back.
 final class Lanes {
     private let composition = AVMutableComposition()
-    private var video: [AVMutableCompositionTrack?] = [nil, nil], audio: [AVMutableCompositionTrack?] = [nil, nil]
+    private var video: [AVMutableCompositionTrack?] = [nil, nil]
+    /// One for each number of samples a second. Where that changes within a track, macOS tears off the first moment of what
+    /// follows, plays it a second or two too early, and puts the rest a little beside its place.
+    private var audio: [[Int: AVMutableCompositionTrack]] = [[:], [:]]
     private var lane = 0
-    private var blank: (asset: AVURLAsset, track: AVAssetTrack)?, silence: (asset: AVURLAsset, track: AVAssetTrack)?
+    private var blank: (asset: AVURLAsset, track: AVAssetTrack)?, silence: [Int: (asset: AVURLAsset, track: AVAssetTrack)] = [:]
     /// When the sound of a lane becomes louder or quieter, in the order it happens.
     private var ramps: [[(range: CMTimeRange, isRising: Bool)]] = [[], []]
+    /// The volume of what cannot be heard, about -80 dB. After a fade to exactly 0 macOS no longer counts right in a gap of more
+    /// than two seconds, and sound with 44,100 samples a second came back up to 14 ms beside its place, and further every time.
+    private static let nothing: Float = 0.0001
     /// What clips and music are both turned down to, so that they fit into the file together.
     var level = 1.0
     /// Whether there is any sound of clips.
-    var hasSound: Bool { audio.contains { $0 != nil } }
+    var hasSound: Bool { audio.contains { !$0.isEmpty } }
     /// How loud the music is, on tracks of its own.
     private var music: [AVMutableAudioMixInputParameters] = []
 
-    init() throws { _ = try track(.video) }
+    init() throws { video[0] = try newTrack(.video) }
 
     /// What comes next goes to the other pair.
     func change() { lane = 1 - lane }
 
-    private func track(_ type: AVMediaType) throws -> AVMutableCompositionTrack {
-        if let found = type == .video ? video[lane] : audio[lane] { return found }
+    private func newTrack(_ type: AVMediaType) throws -> AVMutableCompositionTrack {
         guard let new = composition.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw ClipProblem.unreadable }
-        if type == .video { video[lane] = new } else { audio[lane] = new }
         return new
     }
 
     func show(_ range: CMTimeRange, of source: AVAssetTrack, at time: CMTime) throws -> AVCompositionTrack {
-        let track = try track(.video)
+        let track = try video[lane] ?? newTrack(.video)
+        video[lane] = track
         try track.insertTimeRange(range, of: source, at: time)
         return track
     }
 
     func play(_ range: CMTimeRange, of source: AVAssetTrack, at time: CMTime) async throws {
-        try await play(range, of: source, at: time, on: track(.audio))
+        let sampleRate = try await Silence.sampleRate(of: source), track = try audio[lane][sampleRate] ?? newTrack(.audio)
+        audio[lane][sampleRate] = track
+        try await play(range, of: source, at: time, on: track)
     }
 
     /// With silence before it, if there is nothing yet for a while.
     private func play(_ range: CMTimeRange, of source: AVAssetTrack, at time: CMTime, on track: AVMutableCompositionTrack) async throws {
         var end = track.segments.last?.timeMapping.target.end ?? .zero
-        let isLong = time - end >= Silence.leastGap
+        let isLong = time - end >= Silence.leastGap, sampleRate = try await Silence.sampleRate(of: source)
         while isLong, end < time {
-            let silence = if let silence { silence } else { try await Silence.track() }
-            self.silence = silence
+            let silence = if let known = silence[sampleRate] { known } else { try await Silence.track(sampleRate) }
+            self.silence[sampleRate] = silence
             let count = Silence.piece(of: time - end)
             try track.insertTimeRange(CMTimeRange(start: .zero, duration: count), of: silence.track, at: end)
             end = end + count
@@ -93,20 +100,20 @@ final class Lanes {
 
     func audioMix(opening: CMTimeRange, closing: CMTimeRange) -> AVAudioMix? {
         let mix = AVMutableAudioMix()
-        mix.inputParameters = audio.enumerated().compactMap { index, track in
+        mix.inputParameters = audio.enumerated().flatMap { index, tracks in tracks.values.compactMap { track in
             var ramps = ramps[index]
             if opening.duration > .zero, index == 0 { ramps.insert((opening, true), at: 0) }
             if closing.duration > .zero { ramps.append((closing, false)) }
-            guard let track, !ramps.isEmpty || level < 1 else { return nil }
+            guard !ramps.isEmpty || level < 1 else { return nil }
             let volume = AVMutableAudioMixInputParameters(track: track)
             // A ramp only takes hold after the first sample. Without this, that one would be heard as loud as ever: a click.
             let full = Float(level), beginsSoftly = index > 0 || opening.duration > .zero
-            volume.setVolume(beginsSoftly ? 0 : full, at: .zero)
+            volume.setVolume(beginsSoftly ? Self.nothing : full, at: .zero)
             for ramp in ramps {
-                volume.setVolumeRamp(fromStartVolume: ramp.isRising ? 0 : full, toEndVolume: ramp.isRising ? full : 0, timeRange: ramp.range)
+                volume.setVolumeRamp(fromStartVolume: ramp.isRising ? Self.nothing : full, toEndVolume: ramp.isRising ? full : Self.nothing, timeRange: ramp.range)
             }
             return volume
-        } + music
+        } } + music
         return mix.inputParameters.isEmpty ? nil : mix
     }
 }

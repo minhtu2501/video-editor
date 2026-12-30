@@ -259,10 +259,14 @@ import Testing
         for (index, begin) in begins.enumerated() {
             for (name, sound) in [("mixed", mixed), ("saved", saved)] {
                 let first = try #require((max(begin - 4800, 0)..<begin + 4800).first { abs(sound[$0]) > 0.2 }, "\(name) \(index)")
-                // 5 ms. Of 44,100 samples a second, up to 111 were seen here, which nobody notices.
-                #expect(abs(first - begin) < 240, "\(name) \(index): \(first - begin)")
+                // 1 ms, and 5 for compressed sound.
+                #expect(abs(first - begin) < (name == "mixed" ? 48 : 240), "\(name) \(index): \(first - begin)")
                 let part = sound[begin + 240..<begin + Int(length) * 1920 - 240]
                 #expect(strength(of: Double(index + 1) * 1000, in: part) > 0.4, "\(name) \(index)")
+                // And before it nothing, however long the gap. Compressed sound smears a little around a sudden start.
+                let room = name == "saved" ? 2400 : 48, silent = (index == 0 ? 0 : begins[index - 1] + Int(length) * 1920) + room
+                let heard = (silent..<max(silent, begin - room)).filter { abs(sound[$0]) > 0.02 }
+                #expect(heard.isEmpty, "\(name) \(index): \(heard.count) loud samples in the gap, from \((heard.first ?? 0) - begin) to \((heard.last ?? 0) - begin)")
             }
         }
     }

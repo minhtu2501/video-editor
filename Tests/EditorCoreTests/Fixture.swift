@@ -19,6 +19,8 @@ struct Fixture: Sendable {
         var sampleRate = 48_000.0
         var channels = 2
         var isAAC = true
+        /// The kind of AAC that stores half as many samples a second and makes up the other half.
+        var isHalfAAC = false
         /// Without AAC: stores numbers that may be higher than 1.
         var isFloat = false
         /// When a tone is heard, in seconds on the clip's clock. Everything else is silent.
@@ -105,7 +107,7 @@ struct Fixture: Sendable {
 
         var audioInput: AVAssetWriterInput?
         if let sound {
-            var settings: [String: Any] = [AVFormatIDKey: sound.isAAC ? kAudioFormatMPEG4AAC : kAudioFormatLinearPCM,
+            var settings: [String: Any] = [AVFormatIDKey: sound.isHalfAAC ? kAudioFormatMPEG4AAC_HE : sound.isAAC ? kAudioFormatMPEG4AAC : kAudioFormatLinearPCM,
                                            AVSampleRateKey: sound.sampleRate, AVNumberOfChannelsKey: sound.channels]
             if !sound.isAAC {
                 settings.merge([AVLinearPCMBitDepthKey: sound.isFloat ? 32 : 16, AVLinearPCMIsFloatKey: sound.isFloat, AVLinearPCMIsBigEndianKey: false,

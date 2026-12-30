@@ -94,7 +94,8 @@ struct DecodedVideo {
     }
 }
 
-/// The left side of an assembly's sound, as preview and saving get it. Empty without any.
+/// The left side of an assembly's sound, as preview and saving get it. Empty without any. Read as slowly as while saving, which
+/// waits for the encoder: what macOS hands over depends on that.
 func mixedSound(of assembly: Assembly) async throws -> [Float] { try mixedSound(of: assembly.composition, with: assembly.audioMix) }
 
 func mixedSound(of composition: AVComposition, with mix: AVAudioMix?) throws -> [Float] {
@@ -114,6 +115,7 @@ func mixedSound(of composition: AVComposition, with mix: AVAudioMix?) throws -> 
             let values = bytes.bindMemory(to: Float.self)
             samples += stride(from: 0, to: values.count, by: 2).map { values[$0] }
         }
+        usleep(2000)
     }
     if let error = reader.error { throw error }
     return samples
